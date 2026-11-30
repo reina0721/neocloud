@@ -89,9 +89,9 @@ test('紧凑导航、路径、搜索及选择菜单真实可用', async ({ page,
   await fileCollectionAction(page, '降序', 'menuitemradio');
   await expect(size).toHaveAttribute('aria-sort', 'descending');
   await fileCollectionAction(page, '复制当前路径');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
-    '/' + String(f.root.name) + '/' + String(f.from.name),
-  );
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toBe('/' + String(f.root.name) + '/' + String(f.from.name));
   await page.getByRole('button', { name: '完整目录路径', exact: true }).click();
   await page
     .getByRole('menu', { name: '完整目录路径', exact: true })
@@ -99,9 +99,10 @@ test('紧凑导航、路径、搜索及选择菜单真实可用', async ({ page,
     .click();
   await expect(row(page, f.from.id)).toBeVisible();
   await fileCollectionAction(page, '全选');
-  await expect(page.getByText('已选择 2 项', { exact: true })).toBeVisible();
+  const selection = page.getByRole('region', { name: '选择操作', exact: true });
+  await expect(selection.getByText('已选择 2 项', { exact: true })).toBeVisible();
   await fileCollectionAction(page, '反选本页');
-  await expect(page.getByText('已选择 2 项', { exact: true })).toHaveCount(0);
+  await expect(selection).toHaveCount(0);
   await choose(page, f.from.name);
   await fileCollectionAction(page, '反选本页');
   await expect(row(page, f.dest.id).getByRole('checkbox')).toBeChecked();
@@ -109,9 +110,7 @@ test('紧凑导航、路径、搜索及选择菜单真实可用', async ({ page,
   await fileCollectionAction(page, '取消选择');
   await open(page, f.from.name);
   await choose(page, f.file.name);
-  await expect(page.getByRole('region', { name: '选择操作' })).toContainText(
-    /已选择 1 项\s*·\s*5 B/,
-  );
+  await expect(selection).toContainText(/已选择 1 项\s*·\s*5 B/);
   const search = page.getByRole('searchbox', { name: '搜索文件', exact: true });
   await search.fill('未提交草稿');
   await search.press('Escape');

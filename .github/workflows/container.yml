@@ -292,7 +292,7 @@ jobs:
           npx --yes pnpm@10.22.0 --dir frontend exec playwright test --config playwright.files.config.ts \
             file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts \
             file-tests/direct-links.spec.ts file-tests/annotations.spec.ts file-tests/downloads.spec.ts \
-            file-tests/management-density.spec.ts \
+            file-tests/management-density.spec.ts file-tests/sharing-experience.spec.ts \
             --forbid-only --quiet --reporter=json --output "$RUNNER_TEMP/neocloud-files-test-results" \
             > "$RUNNER_TEMP/neocloud-files-playwright.log" 2>&1 || result=$?
           if [[ ! -s "$PLAYWRIGHT_JSON_OUTPUT_FILE" ]]; then
@@ -300,6 +300,24 @@ jobs:
             exit 1
           fi
           jq -r '.stats | "文件验收：通过 \(.expected)，失败 \(.unexpected)，跳过 \(.skipped)。"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
-          jq -r '.. | objects | select(.tests? and .title?) | select(any(.tests[]; .status == "unexpected")) | "\(.file):\(.line) \(.title)"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+          # Only report source locations. Error messages, screenshots and traces may contain access credentials.
+          node --input-type=module - "$PLAYWRIGHT_JSON_OUTPUT_FILE" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          function reportFailures(suite) {
+            for (const spec of suite.specs ?? []) {
+              for (const test of spec.tests.filter(({ status }) => status === 'unexpected')) {
+                const result = test.results.at(-1);
+                const location = result?.errorLocation ?? result?.error?.location;
+                const file = location?.file?.match(/(?:^|[/\\])file-tests[/\\]([a-z0-9-]+\.(?:spec\.)?ts)$/)?.[1];
+                const source = file && Number.isInteger(location.line) && Number.isInteger(location.column)
+                  ? ` → file-tests/${file}:${location.line}:${location.column}` : '';
+                console.log(`${spec.file}:${spec.line} ${spec.title}${source}`);
+              }
+            }
+            for (const child of suite.suites ?? []) reportFailures(child);
+          }
+          reportFailures(report);
+          NODE
           if (( result != 0 )); then exit "$result"; fi
           jq -e '.stats.expected > 0 and .stats.skipped == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE" >/dev/null
