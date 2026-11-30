@@ -113,11 +113,12 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(draftBuild ?? "", /^\s+GORELEASER_CURRENT_TAG: \$\{\{ github\.ref_name \}\}$/m);
   assert.match(release, /go test[^\n]+TestSignedFullReleaseBoot/);
   assert.match(release, /\$env:NEOCLOUD_COSIGN = \$cosign[\s\S]+go test[^\n]+TestSignedFullReleaseBoot/);
-  assert.equal([...release.matchAll(/test-docker-release\.mjs/g)].length, 2);
+  assert.equal([...release.matchAll(/test-docker-release\.mjs/g)].length, 1);
   assert.match(release, /test-docker-release\.mjs --artifact-smoke --release-dir/);
   assert.match(release, /build-docker-managed-release\.sh[^\n]+--arch/);
   assert.match(release, /sha256sum[^\n]+_docker-managed\.tar\.gz[\s\S]+sign-blob/);
   assert.match(release, /docker-acceptance:[\s\S]+test-docker-managed-release\.mjs --release-dir/);
+  assert.match(release, /--pattern "neocloud-maintenance_\$\{PREVIOUS_STABLE\}_linux_\$\{ARCH\}"/);
   assert.doesNotMatch(release, /NEOCLOUD_RELEASE_PROFILE|clouddrive_/);
   const managed = /baseline_assets=([\s\S]*?)node scripts\/build-managed-go-release\.mjs/.exec(release)?.[1];
   assert.match(managed ?? "", /grep -Eq '\^neocloud_/);
@@ -130,10 +131,20 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(publish, /verify-release\.mjs assets[\s\S]+verify-blob[\s\S]+gh release edit/);
   assert.match(publish, /--certificate-identity "https:\/\/github\.com\/\$GITHUB_REPOSITORY\/\.github\/workflows\/release\.yml@\$GITHUB_REF"/);
   assert.match(publish, /gh release edit[^\n]+--draft=false[^\n]+--latest/);
-  assert.match(publish, /gh release edit[\s\S]+cmp -- "[^"]+\/release-assets\/install\.sh" "[^"]+\/public-install\.sh"[\s\S]+test-docker-release\.mjs --artifact-smoke --public-installer/);
-  assert.match(publish, /gh release edit[\s\S]+test-docker-managed-release\.mjs[\s\S]+--apply-public-update/);
-  assert.equal([...release.matchAll(/\bplaywright install\b/g)].length, 1);
-  assert.match(publish, /Upgrade a managed Docker instance from the owner Web page[\s\S]+playwright install --with-deps chromium[\s\S]+--apply-public-update/);
+  assert.doesNotMatch(publish, /playwright install|--apply-public-update|--public-installer/);
+  assert.match(release, /public-acceptance:\n    needs: \[release, publish\][\s\S]+uses: \.\/\.github\/workflows\/managed-docker-acceptance\.yml[\s\S]+baseline: \$\{\{ needs\.release\.outputs\.previous-stable \}\}[\s\S]+target: \$\{\{ github\.ref_name \}\}/);
+});
+
+test("公开签名包验收可独立重跑且没有发布权限", async () => {
+  const workflow = await readWorkflow("managed-docker-acceptance");
+  assert.deepEqual(triggers(workflow), ["workflow_call", "workflow_dispatch"]);
+  assert.match(workflow, /^permissions:\n  contents: read$/m);
+  assert.doesNotMatch(workflow, /gh release (?:create|edit|upload)|sign-blob|contents: write|id-token:/);
+  assert.match(workflow, /gh release view "\$tag" --json tagName,isDraft,isPrerelease[\s\S]+releases\/latest/);
+  assert.match(workflow, /verify-blob[^\n]+--offline[\s\S]+cmp -- "[^"]+\/docker-target\/install\.sh" "[^"]+\/public-install\.sh"[\s\S]+test-docker-release\.mjs --artifact-smoke --public-installer/);
+  assert.match(workflow, /for profile in managed-go managed-full[\s\S]+--stage-online/);
+  assert.match(workflow, /playwright install --with-deps chromium[\s\S]+--apply-public-update --trace "\$RUNNER_TEMP\/docker-managed-public\.json"/);
+  assert.match(workflow, /GITHUB_STEP_SUMMARY[\s\S]+upload-artifact[^\n]+\n\s+if: \$\{\{ always\(\) \}\}/);
 });
 test("从完整分页列表读取 draft，保留 REST 附件元数据", () => {
   const draft = {

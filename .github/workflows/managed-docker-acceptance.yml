@@ -1,0 +1,173 @@
+name: Public managed Docker acceptance
+
+on:
+  workflow_call:
+    inputs:
+      baseline:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 已公开的前序正式标签
+        required: true
+        type: string
+      target:
+        description: 已公开的目标正式标签，须为当前最新版本
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  public-linux:
+    name: Signed public Docker and Chromium / Linux amd64
+    if: github.repository == 'reina0721/neocloud'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    concurrency:
+      group: managed-docker-public-${{ inputs.target }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BASELINE_TAG: ${{ inputs.baseline }}
+      TARGET_TAG: ${{ inputs.target }}
+    steps:
+      - name: Verify the requested public release pair
+        run: |
+          stable='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          [[ "$BASELINE_TAG" =~ $stable && "$TARGET_TAG" =~ $stable && "$BASELINE_TAG" != "$TARGET_TAG" ]]
+          test "$(printf '%s\n' "$BASELINE_TAG" "$TARGET_TAG" | sort -V | tail -n1)" = "$TARGET_TAG"
+          for tag in "$BASELINE_TAG" "$TARGET_TAG"; do
+            gh release view "$tag" --json tagName,isDraft,isPrerelease | jq -e --arg tag "$tag" \
+              '.tagName == $tag and .isDraft == false and .isPrerelease == false' > /dev/null
+          done
+          test "$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)" = "$TARGET_TAG"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: refs/tags/${{ inputs.target }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve annotated source commits
+        run: |
+          baseline="refs/tags/$BASELINE_TAG"
+          target="refs/tags/$TARGET_TAG"
+          test "$(git cat-file -t "$baseline")" = tag
+          test "$(git cat-file -t "$target")" = tag
+          previous_commit="$(git rev-parse "$baseline^{commit}")"
+          target_commit="$(git rev-parse "$target^{commit}")"
+          test "$(git rev-parse HEAD)" = "$target_commit"
+          git merge-base --is-ancestor "$previous_commit" "$target_commit"
+          printf 'BASELINE_COMMIT=%s\nTARGET_COMMIT=%s\n' "$previous_commit" "$target_commit" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.11.1
+      - name: Download the public packages and verify the installer signature
+        id: signed
+        run: |
+          export GOBIN="$RUNNER_TEMP/release-tools"
+          go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.5
+          export NEOCLOUD_COSIGN="$GOBIN/cosign"
+          export NEOCLOUD_OFFLINE_TRUST_DIR="$RUNNER_TEMP/offline-trust"
+          bash scripts/prepare-offline-trust.sh "$NEOCLOUD_OFFLINE_TRUST_DIR"
+          printf 'NEOCLOUD_COSIGN=%s\nNEOCLOUD_OFFLINE_TRUST_DIR=%s\n' \
+            "$NEOCLOUD_COSIGN" "$NEOCLOUD_OFFLINE_TRUST_DIR" >> "$GITHUB_ENV"
+          target="$RUNNER_TEMP/docker-target"
+          gh release download "$TARGET_TAG" --dir "$target" \
+            --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
+            --pattern "neocloud_${TARGET_TAG}_linux_amd64_docker-managed.tar.gz" \
+            --pattern "neocloud_${TARGET_TAG}_linux_amd64_managed-full.zip"
+          gh release download "$BASELINE_TAG" --dir "$RUNNER_TEMP/docker-previous" \
+            --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
+            --pattern "neocloud_${BASELINE_TAG}_linux_amd64_docker.tar.gz" \
+            --pattern "neocloud-maintenance_${BASELINE_TAG}_linux_amd64" \
+            --pattern "neocloud_${BASELINE_TAG}_linux_amd64_managed-full.zip"
+          "$NEOCLOUD_COSIGN" verify-blob --offline --new-bundle-format \
+            --trusted-root "$NEOCLOUD_OFFLINE_TRUST_DIR/trusted_root.json" \
+            --bundle "$target/checksums.txt.sigstore.json" \
+            --certificate-identity "https://github.com/${GH_REPO}/.github/workflows/release.yml@refs/tags/${TARGET_TAG}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$target/checksums.txt"
+          digest=$(awk '$2 == "install.sh" {print $1}' "$target/checksums.txt")
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          (cd "$target" && printf '%s  install.sh\n' "$digest" | sha256sum --check --strict)
+      - name: Verify public download propagation
+        id: propagation
+        run: |
+          for attempt in {1..6}; do
+            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+              --connect-timeout 10 --max-time 20 \
+              "https://github.com/${GH_REPO}/releases/latest/download/install.sh" \
+              --output "$RUNNER_TEMP/public-install.sh" &&
+              cmp --silent "$RUNNER_TEMP/docker-target/install.sh" "$RUNNER_TEMP/public-install.sh"; then
+              break
+            fi
+            sleep 5
+          done
+          cmp -- "$RUNNER_TEMP/docker-target/install.sh" "$RUNNER_TEMP/public-install.sh"
+          for profile in managed-go managed-full; do
+            native_verified=false
+            for attempt in {1..6}; do
+              if go run ./internal/tools/native-archive --profile "$profile" \
+                --stage-online "$RUNNER_TEMP/verified-native-${profile}-${attempt}" \
+                --version "$TARGET_TAG" --commit "$TARGET_COMMIT"; then
+                native_verified=true
+                break
+              fi
+              sleep 5
+            done
+            test "$native_verified" = true
+          done
+      - name: Install the public signed legacy Docker package online
+        timeout-minutes: 40
+        run: |
+          node scripts/test-docker-release.mjs --artifact-smoke --public-installer "$RUNNER_TEMP/public-install.sh" \
+            --version "$TARGET_TAG" --arch amd64 --commit "$TARGET_COMMIT" \
+            --trace "$RUNNER_TEMP/docker-smoke-online-amd64.json"
+      - name: Upgrade a managed Docker instance from the owner Web page
+        id: managed
+        if: ${{ !cancelled() && steps.signed.outcome == 'success' && steps.propagation.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          npm install --global pnpm@10.22.0
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend exec playwright install --with-deps chromium
+          node scripts/test-docker-managed-release.mjs --release-dir "$RUNNER_TEMP/docker-target" \
+            --version "$TARGET_TAG" --commit "$TARGET_COMMIT" --arch amd64 \
+            --previous-dir "$RUNNER_TEMP/docker-previous" --previous-version "$BASELINE_TAG" \
+            --previous-commit "$BASELINE_COMMIT" --apply-public-update --trace "$RUNNER_TEMP/docker-managed-public.json"
+          test "$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)" = "$TARGET_TAG"
+      - name: Show observed container identity and start time
+        if: ${{ !cancelled() && steps.managed.outcome == 'success' }}
+        run: |
+          {
+            printf '### 托管 Docker 换版实测\n\n```json\n'
+            jq '{switches: [.switches[] | {operation,
+              from: (.from | {version, commit}), to: (.to | {version, commit}),
+              before: (.before | {id, startedAt}), after: (.after | {id, startedAt})}]}' \
+              "$RUNNER_TEMP/docker-managed-public.json"
+            printf '```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record skipped acceptance when setup did not finish
+        if: ${{ always() }}
+        run: |
+          report="$RUNNER_TEMP/docker-managed-public.json"
+          if [[ ! -s "$report" ]]; then
+            jq -n --arg baseline "$BASELINE_TAG" --arg target "$TARGET_TAG" \
+              '{previous: {version: $baseline}, target: {version: $target}, switches: [], result: "not-run"}' > "$report"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ always() }}
+        with:
+          name: docker-managed-public
+          path: |
+            ${{ runner.temp }}/docker-managed-public.json
+            ${{ runner.temp }}/docker-smoke-online-amd64.json
+          if-no-files-found: error

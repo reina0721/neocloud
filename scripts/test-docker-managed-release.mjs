@@ -22,6 +22,7 @@ const { values } = parseArgs({
     "previous-version": { type: "string" },
     "previous-commit": { type: "string" },
     "apply-public-update": { type: "boolean" },
+    trace: { type: "string" },
   },
 });
 
@@ -46,6 +47,14 @@ for (const item of [release, previous]) {
   assert.match(item.version, /^v\d+\.\d+\.\d+$/);
   assert.match(item.commit, /^[a-f0-9]{40}$/);
 }
+const tracePath = values.trace ? resolve(values.trace) : undefined;
+const trace = {
+  platform: { os: process.platform, arch: values.arch },
+  previous: { version: previous.version, commit: previous.commit },
+  target: { version: release.version, commit: release.commit },
+  phase: "platform",
+  switches: [],
+};
 
 function run(command, args, env = process.env) {
   const result = spawnSync(command, args, {
@@ -66,14 +75,17 @@ function docker(...args) {
   return run("docker", args);
 }
 
-const dockerArch = docker("info", "--format", "{{.OSType}}/{{.Architecture}}");
-const reportedArch = { "linux/x86_64": "amd64", "linux/aarch64": "arm64" }[
-  dockerArch
-];
-assert.equal(reportedArch ?? dockerArch.split("/")[1], values.arch);
-assert.match(dockerArch, /^linux\//);
+function verifyPlatform() {
+  const daemon = docker("info", "--format", "{{.OSType}}/{{.Architecture}}");
+  const normalized = { "linux/x86_64": "amd64", "linux/aarch64": "arm64" }[
+    daemon
+  ];
+  assert.equal(normalized ?? daemon.split("/")[1], values.arch);
+  assert.match(daemon, /^linux\//);
+  trace.platform.daemon = daemon;
+}
 
-for (const item of [release, previous]) {
+async function verifyInstaller(item) {
   const manifest = join(item.directory, "checksums.txt");
   run(process.env.NEOCLOUD_COSIGN, [
     "verify-blob",
@@ -224,12 +236,41 @@ function containerIdentity(f) {
   );
   assert.match(running, /^[0-9a-f]+ managed$/, "只应有一个托管服务容器运行");
   const [id] = running.split(" ");
-  return docker(
+  const fields = docker(
     "inspect",
     "--format",
     "{{.Id}} {{.State.StartedAt}} {{.State.Pid}}",
     id,
   );
+  const matched = /^([0-9a-f]{64}) (\S+) ([1-9]\d*)$/.exec(fields);
+  assert.ok(matched, "Docker 未返回运行中容器的有效身份");
+  const [, fullID, startedAt, pid] = matched;
+  assert.ok(Date.parse(startedAt) > 0, "Docker 未返回有效的启动时间");
+  return { id: fullID, startedAt, pid: Number(pid) };
+}
+
+function recordIdentity({ id, startedAt }) {
+  return { id, startedAt };
+}
+
+function verifyContainerIdentity(before, after) {
+  assert.equal(after.id, before.id, "应用换版更换了托管容器");
+  assert.equal(after.startedAt, before.startedAt, "应用换版重启了托管容器");
+  assert.equal(after.pid, before.pid, "应用换版改变了容器在宿主机上的 PID");
+}
+
+function verifyDataMount(container, data) {
+  const mounts = JSON.parse(
+    docker("inspect", "--format", "{{json .Mounts}}", container),
+  );
+  const mountedData = mounts.filter(
+    (mount) => mount.Destination === "/app/.data",
+  );
+  assert.equal(mountedData.length, 1, "容器须有唯一的数据挂载");
+  const [mount] = mountedData;
+  assert.equal(mount.Type, "bind");
+  assert.equal(mount.Source, data, "容器没有沿用原数据目录");
+  assert.equal(mount.RW, true);
 }
 
 async function verifyManaged(f, source) {
@@ -253,6 +294,12 @@ async function verifyManaged(f, source) {
   assert.equal(state.webVersion, source.version);
   assert.equal(state.webBuildId, source.commit);
   assert.equal(state.canApply, true);
+  return {
+    goVersion: build.version,
+    goCommit: build.commit,
+    webVersion: state.webVersion,
+    webBuildId: state.webBuildId,
+  };
 }
 
 async function migrateBehindHTTPS() {
@@ -385,7 +432,7 @@ async function migrateBehindHTTPS() {
 }
 
 async function restartWithoutNetwork(f) {
-  const [running] = containerIdentity(f).split(" ");
+  const { id: running } = containerIdentity(f);
   const [config] = JSON.parse(docker("inspect", running));
   const env = join(base, "offline.env");
   assert.ok(config.Config.Env.every((value) => !/[\r\n]/.test(value)));
@@ -440,15 +487,40 @@ async function restartWithoutNetwork(f) {
       docker("container", "rm", id);
       await rm(env);
       run("bash", [join(f.root, "install.sh"), "start"]);
-      await verifyManaged(f, release);
-      return;
+      return verifyManaged(f, release);
     }
     await delay(1000);
   }
   assert.fail("隔离网络后的托管容器未能从已验签缓存启动");
 }
 
-async function exerciseBrowserUpdate(f, verifyRetainedData) {
+async function createFixtureFile(f, name, text) {
+  const file = await (
+    await f.checked(api + "/native/files/text", "POST", {
+      name,
+      key: randomUUID(),
+      parentId: "",
+      text,
+    })
+  ).json();
+  assert.ok(typeof file.id === "string" && file.id.length > 0);
+  const content = Buffer.from(text, "utf8");
+  return {
+    path: api + "/native/files/" + file.id + "/content",
+    content,
+    sha256: createHash("sha256").update(content).digest("hex"),
+  };
+}
+
+async function verifyFixtureFile(f, file) {
+  const actual = Buffer.from(await (await f.checked(file.path)).arrayBuffer());
+  const sha256 = createHash("sha256").update(actual).digest("hex");
+  assert.ok(actual.equals(file.content), "验收文件内容发生变化");
+  assert.equal(sha256, file.sha256, "验收文件 SHA-256 发生变化");
+  return sha256;
+}
+
+async function exerciseBrowserUpdate(f, originalContainer, verifyRetainedData) {
   const fromFrontend = createRequire(
     new URL("../frontend/package.json", import.meta.url),
   );
@@ -480,10 +552,21 @@ async function exerciseBrowserUpdate(f, verifyRetainedData) {
       main.getByText(`Go ${version} · Web ${version}`, { exact: true });
     await expect(versionLabel(previous.version)).toBeVisible();
     const originalSession = await session();
-    assert.equal(typeof originalSession, "string");
+    assert.ok(
+      typeof originalSession === "string" && originalSession.length > 0,
+    );
 
-    async function switchVersion(label, target) {
+    async function switchVersion(operation, label, source, target, newFile) {
+      trace.phase = operation;
       const before = containerIdentity(f);
+      verifyContainerIdentity(originalContainer, before);
+      const evidence = {
+        operation,
+        from: { version: source.version, commit: source.commit },
+        to: { version: target.version, commit: target.commit },
+        before: recordIdentity(before),
+      };
+      trace.switches.push(evidence);
       await main.getByRole("button", { name: label }).click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toBeVisible();
@@ -500,32 +583,54 @@ async function exerciseBrowserUpdate(f, verifyRetainedData) {
       await expect(versionLabel(target.version)).toBeVisible({
         timeout: 180_000,
       });
-      assert.equal(await session(), originalSession);
+      assert.ok((await session()) === originalSession, "浏览器会话发生变化");
       await expect
         .poll(async () => {
           const state = await (await f.checked(update)).json();
           return [state.job?.id, state.job?.done, state.current];
         })
         .toEqual([id, true, target.version]);
-      await verifyManaged(f, target);
-      await verifyRetainedData();
-      assert.equal(
-        containerIdentity(f),
-        before,
-        "应用换版改变了容器身份或启动时间",
-      );
+      const after = containerIdentity(f);
+      evidence.after = recordIdentity(after);
+      verifyContainerIdentity(before, after);
+      evidence.build = await verifyManaged(f, target);
+      evidence.retained = await verifyRetainedData(after, newFile);
+      return evidence;
     }
 
-    await switchVersion(/^(升级|Upgrade)$/i, release);
-    await restartWithoutNetwork(f);
-    await verifyRetainedData();
+    const applied = await switchVersion(
+      "upgrade",
+      /^(升级|Upgrade)$/i,
+      previous,
+      release,
+    );
     await page.reload();
     await expect(versionLabel(release.version)).toBeVisible();
-    assert.equal(await session(), originalSession);
-    await switchVersion(/^(回退|Roll back)$/i, previous);
+    assert.ok(
+      (await session()) === originalSession,
+      "升级后刷新更换了浏览器会话",
+    );
+    trace.phase = "write-after-upgrade";
+    const upgradedFile = await createFixtureFile(
+      f,
+      "managed-release-upgraded.txt",
+      "新版写入并由回退版本读取 " + randomUUID(),
+    );
+    applied.createdFileSha256 = await verifyFixtureFile(f, upgradedFile);
+    await switchVersion(
+      "rollback",
+      /^(回退|Roll back)$/i,
+      release,
+      previous,
+      upgradedFile,
+    );
     await page.reload();
     await expect(versionLabel(previous.version)).toBeVisible();
-    assert.equal(await session(), originalSession);
+    assert.ok(
+      (await session()) === originalSession,
+      "回退后刷新更换了浏览器会话",
+    );
+    verifyContainerIdentity(originalContainer, containerIdentity(f));
   } finally {
     await browser.close();
   }
@@ -533,6 +638,11 @@ async function exerciseBrowserUpdate(f, verifyRetainedData) {
 
 let failure;
 try {
+  verifyPlatform();
+  trace.phase = "signatures";
+  await verifyInstaller(release);
+  await verifyInstaller(previous);
+  trace.phase = "fresh-install";
   const fresh = await fixture("fresh");
   install(
     fresh,
@@ -544,27 +654,39 @@ try {
   );
   assert.equal((await fresh.request(update)).status, 401);
   await fresh.setup();
-  await verifyManaged(fresh, release);
-  await restartWithoutNetwork(fresh);
+  trace.fresh = { build: await verifyManaged(fresh, release) };
+  trace.phase = "offline-restart";
+  trace.fresh.offlineRestart = await restartWithoutNetwork(fresh);
 
+  trace.phase = "legacy-install";
   const migrated = await fixture("migrated");
   install(migrated, previous, "install", ...initialOptions(migrated));
   await migrated.setup();
+  const legacyBackend = docker(
+    "ps",
+    "--quiet",
+    "--filter",
+    `label=com.docker.compose.project=${migrated.project}`,
+    "--filter",
+    "label=com.docker.compose.service=backend",
+  );
+  assert.match(legacyBackend, /^[0-9a-f]+$/);
+  verifyDataMount(legacyBackend, migrated.data);
   const configurationBefore = await readFile(
     join(migrated.root, "runtime.env"),
   );
   const owner = await (await migrated.checked(api + "/auth/session")).json();
-  const content = "迁移保留文件 " + randomUUID();
-  const file = await (
-    await migrated.checked(api + "/native/files/text", "POST", {
-      name: "managed-release.txt",
-      key: randomUUID(),
-      parentId: "",
-      text: content,
-    })
-  ).json();
-  const contentPath = api + "/native/files/" + file.id + "/content";
+  assert.ok(typeof owner.sessionId === "string" && owner.sessionId.length > 0);
+  const originalFile = await createFixtureFile(
+    migrated,
+    "managed-release.txt",
+    "迁移保留文件 " + randomUUID(),
+  );
+  trace.adoption = {
+    originalFileSha256: await verifyFixtureFile(migrated, originalFile),
+  };
 
+  trace.phase = "adoption";
   install(
     migrated,
     release,
@@ -572,34 +694,58 @@ try {
     "--initial-release-dir",
     previous.directory,
   );
-  assert.deepEqual(
-    await readFile(join(migrated.root, "runtime.env")),
-    configurationBefore,
-  );
-  assert.equal(
-    (await readFile(join(migrated.root, ".control/project"), "utf8")).trim(),
-    migrated.project,
-  );
-  assert.equal(
-    (await readFile(join(migrated.root, ".control/data-dir"), "utf8")).trim(),
-    migrated.data,
-  );
-  async function verifyRetainedData() {
-    assert.equal(
-      (await (await migrated.checked(api + "/auth/session")).json()).sessionId,
-      owner.sessionId,
+  async function verifyRetainedData(container, upgradedFile) {
+    const currentConfiguration = await readFile(
+      join(migrated.root, "runtime.env"),
     );
-    assert.equal(await (await migrated.checked(contentPath)).text(), content);
+    assert.ok(
+      currentConfiguration.equals(configurationBefore),
+      "runtime.env 发生变化",
+    );
+    assert.equal(
+      (await readFile(join(migrated.root, ".control/project"), "utf8")).trim(),
+      migrated.project,
+    );
+    assert.equal(
+      (await readFile(join(migrated.root, ".control/data-dir"), "utf8")).trim(),
+      migrated.data,
+    );
+    verifyDataMount(container.id, migrated.data);
+    const session = await (
+      await migrated.checked(api + "/auth/session")
+    ).json();
+    assert.ok(
+      session.sessionId === owner.sessionId,
+      "接管前的所有者会话发生变化",
+    );
+    return {
+      runtimeEnvUnchanged: true,
+      projectUnchanged: true,
+      dataMountUnchanged: true,
+      ownerSessionUnchanged: true,
+      originalFileSha256: await verifyFixtureFile(migrated, originalFile),
+      ...(upgradedFile && {
+        upgradedFileSha256: await verifyFixtureFile(migrated, upgradedFile),
+      }),
+    };
   }
-  await verifyRetainedData();
-  await verifyManaged(migrated, previous);
-  containerIdentity(migrated);
+  const adoptedContainer = containerIdentity(migrated);
+  trace.adoption.container = recordIdentity(adoptedContainer);
+  trace.adoption.retained = await verifyRetainedData(adoptedContainer);
+  trace.adoption.build = await verifyManaged(migrated, previous);
 
   if (values["apply-public-update"]) {
-    await exerciseBrowserUpdate(migrated, verifyRetainedData);
+    trace.phase = "browser-login";
+    await exerciseBrowserUpdate(migrated, adoptedContainer, verifyRetainedData);
   } else {
+    trace.phase = "https-adoption";
     await migrateBehindHTTPS();
+    trace.httpsAdoption = {
+      trustedProxyVerified: true,
+      forgedProxyRejected: true,
+    };
   }
+  trace.phase = "complete";
 } catch (error) {
   failure = error;
 }
@@ -654,10 +800,25 @@ try {
     );
     await rm(base, { recursive: true, force: true });
   }
+  trace.cleanup = failure ? "fixture-data-retained" : "removed";
 } catch (error) {
+  trace.cleanup = "failed";
   failure = failure
     ? new AggregateError([failure, error], "验收和清理均失败")
     : error;
+}
+if (tracePath) {
+  try {
+    trace.result = failure ? "failed" : "passed";
+    await writeFile(tracePath, JSON.stringify(trace, null, 2) + "\n", {
+      mode: 0o600,
+      flag: "wx",
+    });
+  } catch (error) {
+    failure = failure
+      ? new AggregateError([failure, error], "验收和证据写入均失败")
+      : error;
+  }
 }
 if (failure) {
   console.error("验收目录：" + base);

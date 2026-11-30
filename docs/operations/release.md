@@ -69,7 +69,9 @@ Windows amd64、Linux amd64、Linux arm64 各启动一次实际签名整包，�
 
 托管发行包 `neocloud_<tag>_linux_<arch>_docker-managed.tar.gz` 包含 `neocloud-host`、Cosign 和 Compose。镜像摘要和 SBOM 纳入最终签名清单。首次安装读同一发布的签名 `_managed-full.zip`，应用升级继续使用原生正式附件。镜像和初始应用版本分别校验，支持用新版托管镜像接管同提交的旧应用。
 
-两种架构的正式发布门禁使用草稿签名附件安装新实例和接管上一正式版，断开网络验证已缓存版本启动。发布后在 Linux amd64 通过 Chromium 执行上一公开正式版到当前版的网页升级，检查 Web 构建、Go 版本、会话、文件及容器 ID 和启动时间。已公开候选和草稿门禁分别记录。[Docker 托管部署](neocloud-deployment.md#托管容器)
+两种架构的正式发布门禁使用草稿签名附件安装新实例和接管上一正式版，断开网络验证已缓存版本启动。发布后在 Linux amd64 通过 Chromium 连续执行网页升级和回退。验收核对 Go 与 Web 版本、会话、配置、挂载和文件，并记录两次操作前后的完整容器 ID 与启动时间。回退后还要读回新版写入的文件。[Docker 托管部署](neocloud-deployment.md#托管容器)
+
+公开验收可独立重跑。在 Actions 的托管 Docker 验收中传入两个已公开的正式标签 `baseline` 和 `target`。`target` 须为 GitHub 当前最新正式版，以固定网页实际选择的候选。验收报告包含版本、提交、架构和容器观测值。发布和报告分别核对。[托管 Docker 验收工作流](../../.github/workflows/managed-docker-acceptance.yml)
 
 正式构建从干净的 tag checkout 生成附件。非回环、浏览器、持久化、NeoCloud 版本间断网升级和完整恢复验收继续由现有脚本按需运行。
 
@@ -101,7 +103,7 @@ NEOCLOUD_OFFLINE_TRUST_DIR=/path/to/trust node scripts/test-docker-release.mjs \
 
 该脚本只创建和清理自己拥有的临时实例，验证管理员与角色、文件摘要、存储绑定、重启、备份和升级；损坏包、端口冲突及备份失败使用实际容器和文件权限验证。`--faults` 在独立数据库副本制造脏迁移，确认拒绝自动降级，再明确恢复该测试副本并核对文件内容。控制流程夹具的独立单元测试不冒充真实集成。`--keep` 可保留成功实例用于浏览器审查，失败现场始终保留；`--emulated-arch arm64` 仅用于已有 QEMU 的本地运行验收，并明确标注 daemon 架构选择夹具与模拟环境。
 
-Docker 工作流为两种镜像生成 SPDX SBOM。最终签名清单同时涵盖独立 Go 归档、托管 ZIP、镜像包、维护程序和对应的 SBOM。专项断网验收可用 `scripts/test-offline-release.sh` 执行。信任材料通过 Sigstore TUF 单独准备。[离线信任准备](neocloud-deployment.md#自动化与离线安装)
+Docker 工作流为双镜像和托管镜像生成 SPDX SBOM。最终签名清单同时涵盖独立 Go 归档、托管 ZIP、镜像包、维护程序和对应的 SBOM。专项断网验收可用 `scripts/test-offline-release.sh` 执行。信任材料通过 Sigstore TUF 单独准备。[离线信任准备](neocloud-deployment.md#自动化与离线安装)
 
 签名可用既有固定版本 cosign 验证：
 

@@ -389,6 +389,7 @@ jobs:
           gh release download "$PREVIOUS_STABLE" --dir "$RUNNER_TEMP/docker-previous" \
             --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
             --pattern "neocloud_${PREVIOUS_STABLE}_linux_${ARCH}_docker.tar.gz" \
+            --pattern "neocloud-maintenance_${PREVIOUS_STABLE}_linux_${ARCH}" \
             --pattern "neocloud_${PREVIOUS_STABLE}_linux_${ARCH}_managed-full.zip"
           node scripts/test-docker-managed-release.mjs --release-dir "$RUNNER_TEMP/docker-candidate" \
             --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --arch "$ARCH" \
@@ -528,63 +529,13 @@ jobs:
           fi
           gh release edit "${GITHUB_REF_NAME}" --draft=false --prerelease=false --latest
           test "$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)" = "${GITHUB_REF_NAME}"
-      - name: Verify public download propagation
-        run: |
-          export NEOCLOUD_COSIGN="${RUNNER_TEMP}/release-tools/cosign"
-          for attempt in {1..6}; do
-            if curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
-              --connect-timeout 10 --max-time 20 \
-              "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh" \
-              --output "${RUNNER_TEMP}/public-install.sh" &&
-              cmp --silent "${RUNNER_TEMP}/release-assets/install.sh" "${RUNNER_TEMP}/public-install.sh"; then
-              break
-            fi
-            sleep 5
-          done
-          cmp -- "${RUNNER_TEMP}/release-assets/install.sh" "${RUNNER_TEMP}/public-install.sh"
-          for profile in managed-go managed-full; do
-            native_verified=false
-            for attempt in {1..6}; do
-              # 每轮独立缓存，实际走宿主使用的 GitHub 下载、验签、解包和本地回读路径。
-              if go run ./internal/tools/native-archive --profile "$profile" \
-                --stage-online "${RUNNER_TEMP}/verified-native-${profile}-${attempt}" \
-                --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"; then
-                native_verified=true
-                break
-              fi
-              sleep 5
-            done
-            test "$native_verified" = true
-          done
           echo "正式版：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}" >> "${GITHUB_STEP_SUMMARY}"
-      - name: Install published signed Docker package online
-        timeout-minutes: 40
-        run: |
-          export NEOCLOUD_COSIGN="$RUNNER_TEMP/release-tools/cosign"
-          node scripts/test-docker-release.mjs --artifact-smoke --public-installer "$RUNNER_TEMP/public-install.sh" \
-            --version "$GITHUB_REF_NAME" --arch amd64 --commit "$GITHUB_SHA" \
-            --trace "$RUNNER_TEMP/docker-smoke-online-amd64.json"
-      - name: Upgrade a managed Docker instance from the owner Web page
-        timeout-minutes: 30
-        run: |
-          npm install --global pnpm@10.22.0
-          pnpm --dir frontend install --frozen-lockfile
-          pnpm --dir frontend exec playwright install --with-deps chromium
-          export NEOCLOUD_COSIGN="$RUNNER_TEMP/release-tools/cosign"
-          export NEOCLOUD_OFFLINE_TRUST_DIR="$RUNNER_TEMP/offline-trust"
-          bash scripts/prepare-offline-trust.sh "$NEOCLOUD_OFFLINE_TRUST_DIR"
-          previous_commit=$(git rev-parse "refs/tags/${PREVIOUS_STABLE}^{commit}")
-          gh release download "$PREVIOUS_STABLE" --dir "$RUNNER_TEMP/docker-previous" \
-            --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
-            --pattern "neocloud_${PREVIOUS_STABLE}_linux_amd64_docker.tar.gz" \
-            --pattern "neocloud_${PREVIOUS_STABLE}_linux_amd64_managed-full.zip"
-          node scripts/test-docker-managed-release.mjs --release-dir "$RUNNER_TEMP/release-assets" \
-            --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --arch amd64 \
-            --previous-dir "$RUNNER_TEMP/docker-previous" --previous-version "$PREVIOUS_STABLE" \
-            --previous-commit "$previous_commit" --apply-public-update
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ always() }}
-        with:
-          name: docker-smoke-online-amd64
-          path: ${{ runner.temp }}/docker-smoke-online-amd64.json
-          if-no-files-found: ignore
+
+  public-acceptance:
+    needs: [release, publish]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/managed-docker-acceptance.yml
+    with:
+      baseline: ${{ needs.release.outputs.previous-stable }}
+      target: ${{ github.ref_name }}
