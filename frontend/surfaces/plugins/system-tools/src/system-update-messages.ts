@@ -21,10 +21,13 @@ export const systemUpdateMessages = {
           'owner-verified': '已确认维护连接和系统所有者身份。请打开维护页查看可用操作。',
         },
         setup: {
+          managedDocker:
+            '已有双镜像 Docker 实例可由宿主管理者接管到单个托管容器。接管沿用原端口和数据，此后的应用升级在本页完成。',
+          managedDockerGuide: '接管已有 Docker 实例',
           docker:
-            '如果使用 Linux Docker 正式版安装器部署，请在宿主机的实例安装目录运行以下命令。启用网页运维会短暂停服。',
-          dockerAccess: '远程维护请使用 HTTPS，或通过 SSH 隧道访问本机回环地址。',
-          dockerGuide: 'Docker 网页运维说明',
+            '如需保留双镜像部署，可在宿主机的实例安装目录启用维护网关。操作会短暂停服。',
+          dockerAccess: '通过受信 HTTPS 或本机回环地址打开维护页。',
+          dockerGuide: '双镜像版维护网关说明',
           native:
             '如果使用原生 Go 与 Web 整包，请通过 neocloud-host 启动实例，然后在此页升级或回退。',
           nativeGuide: '原生整包启动说明',
@@ -106,11 +109,13 @@ export const systemUpdateMessages = {
             'The maintenance connection and system owner have been verified. Open the maintenance page to see available actions.',
         },
         setup: {
+          managedDocker:
+            'A host administrator can adopt an existing paired-image Docker instance into one managed container. Adoption keeps the port and data. Later app updates happen on this page.',
+          managedDockerGuide: 'Adopt an existing Docker instance',
           docker:
-            'If you installed a Linux Docker release with the installer, run this command from the instance directory on the host. Enabling web maintenance briefly stops the service.',
-          dockerAccess:
-            'For remote maintenance, use HTTPS or an SSH tunnel to the loopback address.',
-          dockerGuide: 'Docker web maintenance guide',
+            'To keep the paired-image deployment, enable the maintenance gateway from the instance directory on the host. The service briefly stops.',
+          dockerAccess: 'Open the maintenance page through trusted HTTPS or a local loopback address.',
+          dockerGuide: 'Paired-image maintenance gateway guide',
           native:
             'If you installed the native Go and Web release, start the instance with neocloud-host to upgrade or roll back here.',
           nativeGuide: 'Native release startup guide',

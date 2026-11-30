@@ -20,6 +20,17 @@ function UpdateSetupGuide() {
   return (
     <div className="space-y-3">
       <div className="space-y-1">
+        <p>{t('systemUpdate.setup.managedDocker')}</p>
+        <a
+          className="font-medium text-brand underline"
+          href="https://github.com/reina0721/neocloud/blob/main/docs/operations/neocloud-deployment.md#接管已有双镜像实例"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('systemUpdate.setup.managedDockerGuide')}
+        </a>
+      </div>
+      <div className="space-y-1">
         <p>{t('systemUpdate.setup.docker')}</p>
         <code className="break-all">./install.sh enable-web-management</code>
         <p>{t('systemUpdate.setup.dockerAccess')}</p>
