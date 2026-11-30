@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用受控 Docker 边界检验安装记录的恢复和 Compose 输入。
+# 用受控依赖检验安装恢复、Compose 输入和 HTTPS 入口探测。
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/docker-managed.sh"
 base=$(mktemp -d)
@@ -60,4 +60,33 @@ docker() {
      $NEOCLOUD_MANAGED_DATA_DIR == "$data_dir" ]]
 }
 managed_compose ps
-printf '托管安装恢复及 Compose 输入检查通过。\n'
+
+https_origin=https://drive.example.com
+expected_commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+csrf_token=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+https_status=401
+work=$(mktemp -d "$base/probe.XXXXXXXX")
+cookie_jar="$work/ingress-cookies"
+printf 'PUBLIC_ORIGIN=%s\n' "$https_origin" > "$root/runtime.env"
+curl() {
+  case ${!#} in
+    "$https_origin/api/host/v1/web-build")
+      printf '{"buildId":"%s"}\n' "$expected_commit" ;;
+    "$https_origin/api/console/v1/auth/csrf")
+      [[ $* == *"--cookie-jar $cookie_jar --header Origin: $https_origin "* ]] || return 1
+      printf '%s\n' "$csrf_token" > "$cookie_jar"
+      printf '{"token":"%s"}\n' "$csrf_token" ;;
+    "$https_origin/api/console/v1/deployment/native-update/jobs")
+      [[ $(cat -- "$cookie_jar") == "$csrf_token" && $* == *"--cookie $cookie_jar "* &&
+         $* == *"--header Origin: $https_origin --header X-CSRF-Token: $csrf_token "* && $* == *"--data {} "* ]] || return 1
+      printf '%s' "$https_status" ;;
+    *) return 1 ;;
+  esac
+}
+managed_verify_migrated_ingress "$expected_commit"
+https_status=403
+if managed_verify_migrated_ingress "$expected_commit" 2> "$base/https-probe.log"; then
+  fail '原 HTTPS 入口返回 403 时不能确认迁移'
+fi
+grep -Fq 'HTTP 403，预期为 401' "$base/https-probe.log"
+printf '托管安装恢复、Compose 输入及 HTTPS 入口检查通过。\n'

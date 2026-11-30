@@ -389,7 +389,12 @@ async function migrateBehindHTTPS() {
     );
     const csrfHeaders = join(base, "https-csrf-headers");
     const { token: csrf } = JSON.parse(
-      curl("--fail", "--dump-header", csrfHeaders, f.origin + api + "/auth/csrf"),
+      curl(
+        "--fail",
+        "--dump-header",
+        csrfHeaders,
+        f.origin + api + "/auth/csrf",
+      ),
     );
     assert.match(csrf, /^[a-f0-9]{64}$/);
     const cookie = /^set-cookie:[ \t]*([^;\r\n]+);/im.exec(
