@@ -865,6 +865,7 @@ export function ReferenceWorkspacePage() {
               <SearchBox
                 label={t('reference.searchLabel')}
                 placeholder={t('reference.searchPlaceholder')}
+                {...(searchTrigger === 'enter' ? { submitLabel: t('reference.submitSearch') } : {})}
                 value={query}
                 onValueChange={(value) => {
                   setQuery(value);
@@ -909,11 +910,6 @@ export function ReferenceWorkspacePage() {
           }
           secondary={
             <>
-              {searchTrigger === 'enter' ? (
-                <Action type="submit" variant="secondary">
-                  {t('reference.submitSearch')}
-                </Action>
-              ) : null}
               {exported ? <StatusPill tone="success">{t('reference.exported')}</StatusPill> : null}
               {query ||
               appliedQuery ||
