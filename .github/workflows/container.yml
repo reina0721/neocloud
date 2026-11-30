@@ -288,8 +288,7 @@ jobs:
           printf '隔离预览及测试账号已就绪（%ss）。\n' "$((SECONDS-started))"
           npx --yes pnpm@10.22.0 --dir frontend exec playwright install --with-deps --only-shell chromium
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/neocloud-files-results.json"
-          management_spec=file-tests/management-density.spec.ts
-          specs=("$management_spec")
+          specs=('file-tests/management-density.spec.ts')
           if [[ "$GITHUB_REF_NAME" == workspace-acceptance/files ]]; then
             specs+=(
               file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts

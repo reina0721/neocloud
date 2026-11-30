@@ -86,7 +86,7 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
   assert.doesNotMatch(files, /\b(?:cat|tail)\s+"?\$(?:NEOCLOUD_FILE_TEST_ACCESS|preview_log)/);
   assert.deepEqual([...files.matchAll(/file-tests\/([\w-]+)\.spec\.ts/g)].map((match) => match[1]),
     ["management-density", "explorer", "density", "archives", "direct-links", "annotations", "downloads", "sharing-experience"]);
-  assert.match(files, /management_spec=file-tests\/management-density\.spec\.ts\n\s+specs=\("\$management_spec"\)\n\s+if \[\[ "\$GITHUB_REF_NAME" == workspace-acceptance\/files \]\]; then/);
+  assert.match(files, /specs=\('file-tests\/management-density\.spec\.ts'\)\n\s+if \[\[ "\$GITHUB_REF_NAME" == workspace-acceptance\/files \]\]; then/);
   assert.match(files, /"\$\{specs\[@\]\}"/);
   assert.match(files, /const location = result\?\.errorLocation \?\? result\?\.error\?\.location/);
   assert.doesNotMatch(files, /(?:result|location)\?*\.(?:message|stack|snippet)|\.error\?*\.(?:message|stack|snippet)/);
