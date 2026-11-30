@@ -105,6 +105,7 @@ export function FileWorkspace({
   const { profile } = useSiteProfile();
   const desktopNavigation = !useNarrowLayout();
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
+  if (desktopNavigation && mobileNavigationOpen) setMobileNavigationOpen(false);
   const siteName = profile?.name || t('files.brand');
   const reportAction = useFileActionFeedback(pathname);
   const [revision, setRevision] = useWorkspaceRevision();
