@@ -118,9 +118,14 @@ test('F316–319：紧凑网格、长名称、列表和键盘焦点', async ({ p
   await page.getByRole('button', { name: '视图', exact: true }).click();
   await page.getByRole('menuitemradio', { name: '列表', exact: true }).click();
   const list = page.getByRole('table');
+  const sidebar = page.locator('.surface-file-sidebar');
   await expect(list).toBeVisible();
-  for (const width of [800, 1280]) {
+  for (const [width, sidebarWidth] of [
+    [800, 224],
+    [1280, 256],
+  ] as const) {
     await page.setViewportSize({ width, height: 720 });
+    await expect.poll(async () => (await sidebar.boundingBox())?.width).toBe(sidebarWidth);
     const { collectionWidth, rows } = await list.evaluate((table) => ({
       collectionWidth: table.getBoundingClientRect().width,
       rows: [...table.querySelectorAll('[role="row"]')].slice(0, 2).map((row) =>
