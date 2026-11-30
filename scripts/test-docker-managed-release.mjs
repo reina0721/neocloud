@@ -585,11 +585,17 @@ async function exerciseBrowserUpdate(f, originalContainer, verifyRetainedData) {
       });
       assert.ok((await session()) === originalSession, "浏览器会话发生变化");
       await expect
-        .poll(async () => {
-          const state = await (await f.checked(update)).json();
-          return [state.job?.id, state.job?.done, state.current];
-        })
+        .poll(
+          async () => {
+            const state = await (await f.checked(update)).json();
+            return [state.job?.id, state.job?.done, state.current];
+          },
+          { timeout: 180_000 },
+        )
         .toEqual([id, true, target.version]);
+      const state = await (await f.checked(update)).json();
+      assert.equal(state.job?.phase, "succeeded", `${operation} 任务执行失败`);
+      evidence.jobPhase = state.job.phase;
       const after = containerIdentity(f);
       evidence.after = recordIdentity(after);
       verifyContainerIdentity(before, after);

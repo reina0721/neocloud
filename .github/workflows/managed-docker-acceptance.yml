@@ -149,7 +149,7 @@ jobs:
         run: |
           {
             printf '### 托管 Docker 换版实测\n\n```json\n'
-            jq '{switches: [.switches[] | {operation,
+            jq '{switches: [.switches[] | {operation, jobPhase,
               from: (.from | {version, commit}), to: (.to | {version, commit}),
               before: (.before | {id, startedAt}), after: (.after | {id, startedAt})}]}' \
               "$RUNNER_TEMP/docker-managed-public.json"
