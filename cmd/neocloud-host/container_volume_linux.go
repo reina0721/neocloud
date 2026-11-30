@@ -16,6 +16,7 @@ import (
 const containerVolumePath = "/run/neocloud-volume"
 const containerVolumeMarker = ".neocloud-installation"
 const containerUserID = 65532
+const containerVolumeOpenFlags = os.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW
 
 var volumeOwnerPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -29,15 +30,15 @@ func prepareContainerVolume(mode, owner string) error {
 	if mode == "initialize" && os.Geteuid() != 0 {
 		return errors.New("初始化新挂载目录要求容器内管理员权限")
 	}
-	return checkContainerVolume(containerVolumePath, mode == "initialize", owner, containerUserID, containerUserID)
-}
-
-func checkContainerVolume(path string, initialize bool, owner string, uid, gid int) error {
-	directory, err := os.OpenFile(path, os.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW, 0)
+	directory, err := os.OpenFile(containerVolumePath, containerVolumeOpenFlags, 0)
 	if err != nil {
 		return fmt.Errorf("打开容器挂载目录: %w", err)
 	}
 	defer directory.Close()
+	return checkContainerVolume(directory, mode == "initialize", owner, containerUserID, containerUserID)
+}
+
+func checkContainerVolume(directory *os.File, initialize bool, owner string, uid, gid int) error {
 	info, err := directory.Stat()
 	if err != nil {
 		return err
