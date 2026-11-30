@@ -159,10 +159,16 @@ test('all primary routes use independent semantic reveal units and retain layout
     await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
     const navigation = route.startsWith('/settings') ? '个人中心导航' : '主导航';
     await expect(page.getByRole('navigation', { name: navigation, exact: true })).toBeVisible();
-    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { level: 1 })).toBeVisible();
+    // 设置外壳先于分类内容显示，初始高度从真实通知控件就绪后开始测量。
+    if (route === '/settings/notifications')
+      await expect(
+        main.getByRole('radiogroup', { name: '非关键成功提示时长', exact: true }),
+      ).toBeVisible();
     if (route === '/ui-elements/forms')
       await expect(page.getByRole('group', { name: 'DatePicker', exact: true })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     const before = await page.evaluate(() => document.documentElement.scrollHeight);
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(350);
