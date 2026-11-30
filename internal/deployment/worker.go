@@ -14,11 +14,25 @@ import (
 )
 
 var (
-	ErrBusy     = errors.New("该实例已有维护任务")
-	ErrStale    = errors.New("实例状态已变化，请刷新后重试")
-	ErrRecovery = errors.New("实例需要恢复，请先恢复完整备份")
-	ErrInvalid  = errors.New("无效的维护操作或确认")
+	ErrBusy                  = errors.New("该实例已有维护任务")
+	ErrStale                 = errors.New("实例状态已变化，请刷新后重试")
+	ErrRecovery              = errors.New("实例需要恢复，请先恢复完整备份")
+	ErrInvalid               = errors.New("无效的维护操作或确认")
+	ErrUpgradeIntentNotFound = errors.New("升级申请不存在")
 )
+
+const (
+	upgradeLookupTimeout = 3 * time.Second
+	upgradeLookupTTL     = 5 * time.Minute
+	upgradeIntentTTL     = 2 * time.Hour
+)
+
+type upgradeCatalog struct {
+	slot      chan struct{}
+	expiresAt time.Time
+	target    string
+	err       error
+}
 
 type Worker struct {
 	engine  engine
@@ -28,6 +42,7 @@ type Worker struct {
 	wg      sync.WaitGroup
 	running *flock.Flock
 	faulted bool
+	catalog upgradeCatalog
 }
 
 func NewWorker(ctx context.Context, root string, cfg Config) (*Worker, error) {
@@ -68,7 +83,7 @@ func newWorker(ctx context.Context, e engine) (*Worker, error) {
 	if err = os.MkdirAll(e.control(), 0700); err != nil {
 		return nil, err
 	}
-	w := &Worker{engine: e, ctx: ctx}
+	w := &Worker{engine: e, ctx: ctx, catalog: upgradeCatalog{slot: make(chan struct{}, 1)}}
 	if err = w.load(); err != nil {
 		return nil, err
 	}
@@ -117,6 +132,10 @@ func (s State) clone() State {
 	s.Jobs = slices.Clone(s.Jobs)
 	s.Backups = slices.Clone(s.Backups)
 	s.LocalReleases = slices.Clone(s.LocalReleases)
+	if s.UpgradeIntent != nil {
+		intent := *s.UpgradeIntent
+		s.UpgradeIntent = &intent
+	}
 	return s
 }
 
@@ -211,10 +230,10 @@ func (j Job) TargetVersion(state State) string {
 	return j.Original
 }
 
-func (w *Worker) replay(req Request) (Job, error) {
+func (w *Worker) replay(req Request, publicUpgrade bool) (Job, error) {
 	for _, job := range w.state.Jobs {
 		if job.ID == req.ID {
-			if job.Action != req.Action || job.Actor != req.Actor || job.Target != req.Target || job.Expected != req.Expected ||
+			if job.PublicUpgrade != publicUpgrade || job.Action != req.Action || job.Actor != req.Actor || job.Target != req.Target || job.Expected != req.Expected ||
 				job.Confirm != req.Confirm || job.Offline != req.Offline {
 				return Job{}, ErrInvalid
 			}
@@ -227,6 +246,126 @@ func (w *Worker) replay(req Request) (Job, error) {
 func (w *Worker) Submit(req Request) (Job, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.submitLocked(req, false)
+}
+
+// latestUpgrade serializes release metadata lookups without holding the job mutex.
+// The bounded lookup belongs to the worker so disconnecting cannot invalidate the shared cache.
+func (w *Worker) latestUpgrade(ctx context.Context) (string, error) {
+	cache := &w.catalog
+	select {
+	case cache.slot <- struct{}{}:
+		defer func() { <-cache.slot }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-w.ctx.Done():
+		return "", w.ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := w.ctx.Err(); err != nil {
+		return "", err
+	}
+	if time.Now().Before(cache.expiresAt) {
+		return cache.target, cache.err
+	}
+	bounded, cancel := context.WithTimeout(w.ctx, upgradeLookupTimeout)
+	defer cancel()
+	release, err := w.engine.releases.Latest(bounded)
+	cache.target, cache.err = release.Version, err
+	cache.expiresAt = time.Now().Add(upgradeLookupTTL)
+	return cache.target, cache.err
+}
+
+// RequestUpgrade records the official target. It does not create or start a job.
+func (w *Worker) RequestUpgrade(ctx context.Context) (UpgradeIntent, error) {
+	w.mu.Lock()
+	intent, err := w.upgradeRequestStateLocked(ctx)
+	w.mu.Unlock()
+	if err != nil || intent.ID != "" {
+		return intent, err
+	}
+	target, lookupErr := w.latestUpgrade(ctx)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	lock := flock.New(filepath.Join(w.engine.root, ".control", "lock"))
+	defer lock.Close()
+	locked, err := lock.TryLock()
+	if err != nil {
+		return UpgradeIntent{}, err
+	}
+	if !locked {
+		return UpgradeIntent{}, ErrBusy
+	}
+	intent, err = w.upgradeRequestStateLocked(ctx)
+	if err != nil || intent.ID != "" {
+		return intent, err
+	}
+	if lookupErr != nil {
+		return UpgradeIntent{}, lookupErr
+	}
+	intent.Target = target
+	if !newer(target, intent.Expected) {
+		return intent, nil
+	}
+	intent.ID = RandomID()
+	intent.ExpiresAt = time.Now().UTC().Add(upgradeIntentTTL)
+	next := w.state.clone()
+	next.UpgradeIntent = &intent
+	if err := w.persist(next); err != nil {
+		return UpgradeIntent{}, err
+	}
+	return intent, nil
+}
+
+func (w *Worker) upgradeRequestStateLocked(ctx context.Context) (UpgradeIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return UpgradeIntent{}, err
+	}
+	if err := w.ctx.Err(); err != nil {
+		return UpgradeIntent{}, err
+	}
+	if w.faulted || w.state.Recovery {
+		return UpgradeIntent{}, ErrRecovery
+	}
+	if w.running != nil {
+		return UpgradeIntent{}, ErrBusy
+	}
+	current, err := readText(w.engine.currentPath())
+	if err != nil || current != w.state.Current {
+		return UpgradeIntent{}, errors.Join(ErrStale, err)
+	}
+	if intent := w.state.UpgradeIntent; intent != nil && intent.Expected == current && time.Now().Before(intent.ExpiresAt) {
+		return *intent, nil
+	}
+	return UpgradeIntent{Expected: current}, nil
+}
+
+// ApproveUpgrade takes the authenticated owner identity from the trusted gateway.
+func (w *Worker) ApproveUpgrade(id, actor string) (Job, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !idPattern.MatchString(id) || actor == "" || actor == "recovery" || len(actor) > 128 {
+		return Job{}, ErrInvalid
+	}
+	for _, previous := range w.state.Jobs {
+		if previous.ID != id {
+			continue
+		}
+		if !previous.PublicUpgrade {
+			return Job{}, ErrUpgradeIntentNotFound
+		}
+		return w.submitLocked(Request{ID: id, Action: "upgrade", Expected: previous.Expected, Target: previous.Target, Actor: actor}, true)
+	}
+	intent := w.state.UpgradeIntent
+	if intent == nil || intent.ID != id {
+		return Job{}, ErrUpgradeIntentNotFound
+	}
+	return w.submitLocked(Request{ID: id, Action: "upgrade", Expected: intent.Expected, Target: intent.Target, Actor: actor}, true)
+}
+
+func (w *Worker) submitLocked(req Request, publicUpgrade bool) (Job, error) {
 	if w.ctx.Err() != nil {
 		return Job{}, w.ctx.Err()
 	}
@@ -234,7 +373,7 @@ func (w *Worker) Submit(req Request) (Job, error) {
 		return Job{}, ErrInvalid
 	}
 	if !w.engine.local || w.running != nil || w.faulted {
-		if job, err := w.replay(req); job.ID != "" || err != nil {
+		if job, err := w.replay(req, publicUpgrade); job.ID != "" || err != nil {
 			return job, err
 		}
 	}
@@ -263,7 +402,7 @@ func (w *Worker) Submit(req Request) (Job, error) {
 		if err = w.load(); err != nil {
 			return Job{}, err
 		}
-		if job, err := w.replay(req); job.ID != "" || err != nil {
+		if job, err := w.replay(req, publicUpgrade); job.ID != "" || err != nil {
 			return job, err
 		}
 	}
@@ -272,6 +411,17 @@ func (w *Worker) Submit(req Request) (Job, error) {
 	}
 	if w.state.Recovery && req.Action != "restore" && req.Action != "check" {
 		return Job{}, ErrRecovery
+	}
+	intent := w.state.UpgradeIntent
+	if publicUpgrade {
+		if intent == nil || intent.ID != req.ID {
+			return Job{}, ErrUpgradeIntentNotFound
+		}
+		if intent.Expected != req.Expected || intent.Target != req.Target || !time.Now().Before(intent.ExpiresAt) || !newer(req.Target, req.Expected) {
+			return Job{}, ErrStale
+		}
+	} else if intent != nil && intent.ID == req.ID {
+		return Job{}, ErrInvalid
 	}
 	if req.Offline && req.Action != "check" && req.Action != "upgrade" && req.Action != "rollback" && req.Action != "restore" {
 		return Job{}, ErrInvalid
@@ -305,6 +455,10 @@ func (w *Worker) Submit(req Request) (Job, error) {
 	}
 	job := Job{Request: req, Actor: req.Actor, Submitted: time.Now().UTC(), Phase: "queued", Original: current, WasServing: w.state.Serving, WasRecovery: w.state.Recovery, UsesReceipt: true}
 	next := w.state.clone()
+	if publicUpgrade {
+		job.PublicUpgrade = true
+		next.UpgradeIntent = nil
+	}
 	next.Jobs = append(next.Jobs, job)
 	if err = w.persist(next); err != nil {
 		return Job{}, err

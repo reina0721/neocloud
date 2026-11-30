@@ -135,7 +135,16 @@ export function createRuntimePort(
         }
         if (!gateway.ok) throw new ApiError('http', gateway.status);
         const connection = gateway.headers.get('X-NeoCloud-Maintenance-Connection');
-        if (connection === 'restricted' || !hasMaintenanceBrowserConnection()) {
+        const trustedConnection = hasMaintenanceBrowserConnection();
+        if (
+          connection === 'restricted' &&
+          globalThis.location?.protocol === 'http:' &&
+          !trustedConnection &&
+          gateway.headers.get('X-NeoCloud-Maintenance-Upgrade-Request') === '1'
+        ) {
+          return 'public-upgrade-request';
+        }
+        if (connection === 'restricted' || !trustedConnection) {
           return 'connection-restricted';
         }
         const owner = await request('/api/console/v1/deployment/owner', options);

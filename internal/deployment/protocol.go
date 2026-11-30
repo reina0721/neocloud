@@ -39,16 +39,26 @@ func WorkerHandler(w *Worker) http.Handler {
 		}
 		input.Request.Actor = input.Actor
 		job, err := w.Submit(input.Request)
-		switch {
-		case err == nil:
-			respond(res, 202, job)
-		case errors.Is(err, ErrInvalid):
-			respond(res, 400, err.Error())
-		case errors.Is(err, ErrBusy), errors.Is(err, ErrRecovery), errors.Is(err, ErrStale):
-			respond(res, 409, err.Error())
-		default:
-			respond(res, 503, "维护状态暂不可用，请查看宿主机服务日志")
+		respondWorkerResult(res, http.StatusAccepted, job, err)
+	})
+	router.HandleFunc("POST /upgrade-intent", func(res http.ResponseWriter, req *http.Request) {
+		if req.ContentLength != 0 || req.URL.RawQuery != "" {
+			respond(res, http.StatusBadRequest, ErrInvalid.Error())
+			return
 		}
+		intent, err := w.RequestUpgrade(req.Context())
+		respondWorkerResult(res, http.StatusOK, intent, err)
+	})
+	router.HandleFunc("POST /upgrade-intent/approve", func(res http.ResponseWriter, req *http.Request) {
+		var input struct {
+			ID    string `json:"id"`
+			Actor string `json:"actor"`
+		}
+		if !decode(res, req, &input) {
+			return
+		}
+		job, err := w.ApproveUpgrade(input.ID, input.Actor)
+		respondWorkerResult(res, http.StatusAccepted, job, err)
 	})
 	router.HandleFunc("POST /recovery", func(res http.ResponseWriter, req *http.Request) {
 		var input struct {
@@ -81,6 +91,25 @@ func respond(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func respondWorkerResult(w http.ResponseWriter, status int, value any, err error) {
+	switch {
+	case err == nil:
+		respond(w, status, value)
+	case errors.Is(err, ErrInvalid):
+		respond(w, http.StatusBadRequest, ErrInvalid.Error())
+	case errors.Is(err, ErrUpgradeIntentNotFound):
+		respond(w, http.StatusNotFound, ErrUpgradeIntentNotFound.Error())
+	case errors.Is(err, ErrBusy):
+		respond(w, http.StatusConflict, ErrBusy.Error())
+	case errors.Is(err, ErrRecovery):
+		respond(w, http.StatusConflict, ErrRecovery.Error())
+	case errors.Is(err, ErrStale):
+		respond(w, http.StatusConflict, ErrStale.Error())
+	default:
+		respond(w, http.StatusServiceUnavailable, "维护状态暂不可用，请查看宿主机服务日志")
+	}
 }
 
 func SocketListener(address string) (net.Listener, error) {
@@ -148,6 +177,22 @@ func (c *Client) Submit(ctx context.Context, request Request) (Job, error) {
 	return out, err
 }
 
+func (c *Client) RequestUpgrade(ctx context.Context) (UpgradeIntent, error) {
+	var out UpgradeIntent
+	err := c.call(ctx, http.MethodPost, "/upgrade-intent", nil, &out)
+	return out, err
+}
+
+func (c *Client) ApproveUpgrade(ctx context.Context, id, actor string) (Job, error) {
+	var out Job
+	input := struct {
+		ID    string `json:"id"`
+		Actor string `json:"actor"`
+	}{ID: id, Actor: actor}
+	err := c.call(ctx, http.MethodPost, "/upgrade-intent/approve", input, &out)
+	return out, err
+}
+
 func (c *Client) call(ctx context.Context, method, path string, input, output any) error {
 	var body io.Reader
 	if input != nil {
@@ -169,6 +214,11 @@ func (c *Client) call(ctx context.Context, method, path string, input, output an
 	if res.StatusCode >= 400 {
 		var message string
 		if err = json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&message); err == nil && message != "" {
+			for _, known := range []error{ErrInvalid, ErrUpgradeIntentNotFound, ErrBusy, ErrRecovery, ErrStale} {
+				if message == known.Error() {
+					return known
+				}
+			}
 			return errors.New(message)
 		}
 		return errors.New("维护接口暂不可用")

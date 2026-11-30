@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-{{if .Active}}<meta http-equiv="refresh" content="3">{{end}}
+{{if .Active}}<meta http-equiv="refresh" content="3">{{else if and .PublicProgress .PublicProgress.Active}}<meta http-equiv="refresh" content="10">{{end}}
 <title>NeoCloud 系统维护</title>
 <style>
 :root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif;--border:light-dark(#d0d8df,#49505a);--accent:light-dark(#005f66,#83d5da)}
@@ -22,9 +22,16 @@ ol,ul{padding-inline-start:1.4rem}summary{cursor:pointer}small{display:block}
 <main>
 <header><h1>NeoCloud 系统维护</h1><a href="/">返回工作区</a></header>
 {{if .Error}}<section aria-label="错误"><p role="alert">{{.Error}}</p><a href="/maintenance">返回维护页</a></section>{{end}}
-{{if not .Permitted}}{{if not .Error}}<section><p>远程维护请通过已配置的 HTTPS 站点访问。本机可以使用回环 HTTP 地址。</p></section>{{end}}{{end}}
+{{if .PublicUpgrade}}
+{{if .PublicProgress}}<section aria-label="升级申请"><h2>升级申请</h2><p>{{.PublicProgress.Expected}} → {{.PublicProgress.Target}}</p><p role="status">{{phase .PublicProgress.Phase}}</p><p>系统所有者可通过受信入口核对维护结果。</p>{{if not .PublicProgress.Active}}<a href="/maintenance">返回维护页</a>{{end}}</section>
+{{else if not .Error}}<section><h2>申请升级</h2><p>由系统所有者通过受信入口核对版本并批准，批准后可在这里查看进度。</p>{{if .NoUpgrade}}<p role="status">当前没有较新的正式版。</p>{{end}}
+<form method="post" action="/maintenance"><button name="action" value="request-upgrade">申请升级到最新正式版</button></form></section>{{end}}
+{{else if not .Permitted}}{{if not .Error}}<section><p>远程维护请通过已配置的 HTTPS 站点访问。本机可以使用回环 HTTP 地址。</p></section>{{end}}{{end}}
 {{if .Receipt}}<section aria-label="本次任务"><h2>本次任务</h2><p role="status">{{ action .Receipt.Action .Receipt.Offline }}{{if .Receipt.Offline}} · 本地来源{{end}} · {{ phase .Receipt.Phase }}{{if .Receipt.Result}} · {{.Receipt.Result}}{{end}}</p>{{if .Receipt.Backup}}<small>恢复点 <code>{{.Receipt.Backup}}</code></small>{{end}}</section>{{end}}
 {{if .Authorized}}
+{{if .CanApprove}}<section><h2>待批准的升级</h2><p>{{.UpgradeIntent.Expected}} → {{.UpgradeIntent.Target}} · {{.UpgradeIntent.ExpiresAt.Format "2006-01-02 15:04 MST"}} 前有效</p>
+<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="id" value="{{.UpgradeIntent.ID}}"><label><input type="checkbox" name="confirm" value="approve" required> 我已核对目标版本并确认停服备份和升级</label>
+<button name="action" value="approve-upgrade" {{if .Active}}disabled{{end}}>批准升级</button></form></section>{{end}}
 <section><h2>版本</h2><p>当前版本 <strong>{{.Current}}</strong>{{if .Previous}} · 上一版本 <strong>{{.Previous}}</strong>{{end}}</p>
 {{if .Recovery}}<p role="alert">实例等待恢复，请从以下完整恢复点选择。</p>{{end}}
 <div class="version-sources">

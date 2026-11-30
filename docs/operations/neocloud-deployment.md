@@ -377,7 +377,9 @@ sudo /root/neocloud/install.sh check-update
 sudo /root/neocloud/install.sh enable-web-management
 ```
 
-启用后，系统所有者从「系统更新」打开 `/maintenance`。若页面仍提示未接入，在浏览器所用的站点地址对 `/maintenance` 执行 `curl -I`。HTTP 200 与 `X-NeoCloud-Maintenance: 1` 表示已连接网关。支持连接探测的网关还返回 `X-NeoCloud-Maintenance-Connection`，值为 `allowed` 时当前连接符合维护条件，`restricted` 时请改用受信 HTTPS 或本机回环入口。旧网关可能只返回网关标记，网页从 HTTPS 和本机回环仍可打开维护页，由网关核对连接与权限。提交操作时仍会校验来源、会话和操作权限。使用反向代理时，将这个路径也转发到宿主网关。业务停服期间，API、DAV 和 WOPI 返回 503 和重试提示。
+启用后，系统所有者从「系统更新」打开 `/maintenance`。若页面仍提示未接入，在站点地址对 `/maintenance` 执行 `curl -I`。HTTP 200 与 `X-NeoCloud-Maintenance: 1` 表示已连接网关。`X-NeoCloud-Maintenance-Connection: allowed` 表示连接符合批准和执行维护的条件。新版网关在公网 HTTP 上返回 `restricted` 和 `X-NeoCloud-Maintenance-Upgrade-Request: 1`，此时「系统更新」可打开升级申请页。旧网关可能只返回网关标记，从受信 HTTPS 或本机回环进入后由网关核对连接与权限。使用反向代理时，将这个路径也转发到宿主网关。业务停服期间，API、DAV 和 WOPI 返回 503 和重试提示。
+
+在公网 HTTP 上选「申请升级到最新正式版」。宿主维护进程确认最新正式版本后固定当前和目标版本，申请保留两小时。同一实例有待批申请时，重复提交返回原凭条。系统所有者通过受信 HTTPS 或本机回环打开「待批准的升级」，核对版本并确认停服备份后批准。批准前没有部署任务。公网凭条在业务容器停服期间仍可查看版本和阶段，详细结果在受信维护页核对。先前已启用网页维护的实例可用[签名发布包更新宿主工具](#离线检查与升级)接入这项能力。
 
 远程维护写操作走 HTTPS。已有 TLS 反向代理时，先让 `runtime.env` 的 `PUBLIC_ORIGIN` 等于外部 HTTPS Origin，再给启用命令加 `--trusted-proxy <代理直接连接网关的IP>`。代理应保留 Host 并覆盖 `X-Forwarded-Proto` 为 `https`。目前只通过公网 IP 和 HTTP 访问的站点，可在自己电脑上建立 [SSH 隧道](#ssh-隧道与局域网访问)，用浏览器通过回环地址登录，再打开同址的维护页。工作区不可用时，从宿主机读取 `.control/maintenance/recovery-token`，在同址维护页建立短期恢复会话。妥善保护这个恢复凭据。
 

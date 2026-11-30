@@ -82,18 +82,26 @@ type Request struct {
 	Actor    string `json:"-"`
 }
 
+type UpgradeIntent struct {
+	ID        string    `json:"id,omitempty"`
+	Expected  string    `json:"expected"`
+	Target    string    `json:"target"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 type Job struct {
 	Request
-	Submitted   time.Time  `json:"submitted"`
-	Finished    *time.Time `json:"finished,omitempty"`
-	Phase       string     `json:"phase"`
-	Result      string     `json:"result,omitempty"`
-	Backup      string     `json:"backup,omitempty"`
-	Original    string     `json:"original,omitempty"`
-	Actor       string     `json:"actor"`
-	WasServing  bool       `json:"wasServing,omitempty"`
-	WasRecovery bool       `json:"wasRecovery,omitempty"`
-	UsesReceipt bool       `json:"usesReceipt,omitempty"`
+	Submitted     time.Time  `json:"submitted"`
+	Finished      *time.Time `json:"finished,omitempty"`
+	Phase         string     `json:"phase"`
+	Result        string     `json:"result,omitempty"`
+	Backup        string     `json:"backup,omitempty"`
+	Original      string     `json:"original,omitempty"`
+	Actor         string     `json:"actor"`
+	WasServing    bool       `json:"wasServing,omitempty"`
+	WasRecovery   bool       `json:"wasRecovery,omitempty"`
+	UsesReceipt   bool       `json:"usesReceipt,omitempty"`
+	PublicUpgrade bool       `json:"publicUpgrade,omitempty"`
 }
 
 type Snapshot struct {
@@ -106,14 +114,15 @@ type Snapshot struct {
 }
 
 type State struct {
-	Current       string     `json:"current"`
-	Previous      string     `json:"previous,omitempty"`
-	Serving       bool       `json:"serving"`
-	Recovery      bool       `json:"recoveryRequired"`
-	Jobs          []Job      `json:"jobs"`
-	Backups       []Snapshot `json:"backups"`
-	Update        *Release   `json:"update,omitempty"`
-	LocalReleases []Release  `json:"localReleases,omitempty"`
+	Current       string         `json:"current"`
+	Previous      string         `json:"previous,omitempty"`
+	Serving       bool           `json:"serving"`
+	Recovery      bool           `json:"recoveryRequired"`
+	Jobs          []Job          `json:"jobs"`
+	Backups       []Snapshot     `json:"backups"`
+	Update        *Release       `json:"update,omitempty"`
+	LocalReleases []Release      `json:"localReleases,omitempty"`
+	UpgradeIntent *UpgradeIntent `json:"upgradeIntent,omitempty"`
 }
 
 func (s State) LatestLocalUpgrade() (Release, bool) {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canOpenMaintenance } from '@neocloud/surface/administration';
 import { createRuntimePort } from '../administration/runtime-backend';
 
 const metadata = () => Promise.resolve({ configuration: [], capabilities: [] });
@@ -22,9 +23,17 @@ describe('独立运行信息读取', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('只有同源维护网关和所有者响应均通过才返回维护入口', async () => {
-    vi.stubGlobal('location', new URL('https://drive.test:4180/system/update'));
+    vi.stubGlobal('location', new URL('http://drive.test:4180/system/update'));
     for (const status of [404, 200]) {
-      const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
+      const request = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(null, {
+          status,
+          headers: {
+            'X-NeoCloud-Maintenance-Connection': 'restricted',
+            'X-NeoCloud-Maintenance-Upgrade-Request': '1',
+          },
+        }),
+      );
       const port = createRuntimePort(metadata, () => 'account', request);
       await expect(port.maintenanceAccess()).resolves.toBe('gateway-unavailable');
       expect(request).toHaveBeenCalledTimes(1);
@@ -36,6 +45,7 @@ describe('独立运行信息读取', () => {
       createRuntimePort(metadata, () => 'account', failedGateway).maintenanceAccess(),
     ).rejects.toMatchObject({ code: 'unavailable' });
     expect(failedGateway).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('location', new URL('https://drive.test:4180/system/update'));
     for (const [status, outcome] of [
       [200, 'owner-verified'],
       [403, 'owner-required'],
@@ -93,6 +103,36 @@ describe('独立运行信息读取', () => {
         createRuntimePort(metadata, () => 'owner', request).maintenanceAccess(),
       ).resolves.toBe(expected);
       expect(request).toHaveBeenCalledTimes(requests);
+    },
+  );
+  it.each([
+    ['http://drive.test:4180', 'restricted', '1', 'public-upgrade-request'],
+    ['http://drive.test:4180', 'restricted', '1, 0', 'connection-restricted'],
+    ['http://drive.test:4180', 'allowed', '1', 'connection-restricted'],
+    ['http://localhost:4180', 'restricted', '1', 'connection-restricted'],
+    ['https://drive.test:4180', 'restricted', '1', 'connection-restricted'],
+    [undefined, 'restricted', '1', 'connection-restricted'],
+  ] as const)(
+    '仅在非回环 HTTP %s 上接受明确的升级申请能力',
+    async (address, connection, upgradeRequest, expected) => {
+      vi.stubGlobal('location', address ? new URL(address) : undefined);
+      const request = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(null, {
+          headers: {
+            'X-NeoCloud-Maintenance': '1',
+            'X-NeoCloud-Maintenance-Connection': connection,
+            'X-NeoCloud-Maintenance-Upgrade-Request': upgradeRequest,
+          },
+        }),
+      );
+      const access = await createRuntimePort(
+        metadata,
+        () => 'account',
+        request,
+      ).maintenanceAccess();
+      expect(access).toBe(expected);
+      expect(canOpenMaintenance(access)).toBe(false);
+      expect(request.mock.calls.map(([path]) => path)).toEqual(['/maintenance']);
     },
   );
   it('503 的合法 fail 是探针结果，其他 HTTP 错误、无效协议与矛盾结果保留失败语义', async () => {

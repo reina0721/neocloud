@@ -63,6 +63,7 @@ function UpdateDetails() {
   );
   const status = useCatalogRequest(readAccess);
   const access = status.result && 'value' in status.result ? status.result.value : null;
+  const requestUpgrade = access?.kind === 'public-upgrade-request';
   const build = useCatalogRequest(runtime.build);
   if (access?.kind === 'available') {
     return <NativeUpdateControls initial={access.status} runtime={runtime} />;
@@ -96,11 +97,11 @@ function UpdateDetails() {
                 </Action>
               ) : null}
             </>
-          ) : canOpenMaintenance(access.kind) ? (
+          ) : requestUpgrade || canOpenMaintenance(access.kind) ? (
             <>
               <p>{t(`systemUpdate.status.${access.kind}`)}</p>
               <a className="inline-block font-medium text-brand underline" href="/maintenance">
-                {t('systemUpdate.open')}
+                {t(requestUpgrade ? 'systemUpdate.requestUpgrade' : 'systemUpdate.open')}
               </a>
             </>
           ) : (

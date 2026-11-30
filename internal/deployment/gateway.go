@@ -37,7 +37,7 @@ var pageTemplate = template.Must(template.New("maintenance").Funcs(template.Func
 		return map[string]string{"check": "检查正式版", "backup": "完整备份", "upgrade": "升级", "rollback": "兼容回退", "restore": "恢复备份", "start": "启动", "stop": "停止", "restart": "重启"}[action]
 	},
 	"phase": func(phase string) string {
-		return map[string]string{"queued": "等待执行", "checking": "获取版本", "preparing": "下载和验证", "stopping": "正在停服", "snapshot": "正在备份", "migrating": "数据库迁移", "compatibility": "验证兼容性", "starting": "启动和检查", "committing": "提交结果", "validating-restore": "验证恢复点", "restore-switch": "切换恢复数据", "succeeded": "已完成", "failed": "失败", "interrupted": "已中断"}[phase]
+		return map[string]string{"awaiting-approval": "等待系统所有者批准", "expired": "申请已过期", "stale": "实例版本已变化", "queued": "等待执行", "checking": "获取版本", "preparing": "下载和验证", "stopping": "正在停服", "snapshot": "正在备份", "migrating": "数据库迁移", "compatibility": "验证兼容性", "starting": "启动和检查", "committing": "提交结果", "validating-restore": "验证恢复点", "restore-switch": "切换恢复数据", "succeeded": "已完成", "failed": "失败", "interrupted": "已中断"}[phase]
 	},
 }).Parse(pageHTML))
 
@@ -275,6 +275,10 @@ type maintenancePage struct {
 	State
 	Authorized      bool
 	Permitted       bool
+	PublicUpgrade   bool
+	PublicProgress  *publicUpgradeProgress
+	NoUpgrade       bool
+	CanApprove      bool
 	Receipt         *Job
 	Active          bool
 	IsNewer         bool
@@ -289,25 +293,34 @@ func (g *Gateway) maintenance(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	origin, secure, permitted := g.origin(r)
-	csrf := g.value(r, "csrf", origin)
-	recovery := permitted && g.value(r, "recovery", origin) == "authorized"
-	if r.Method == http.MethodPost {
-		g.mutate(w, r, origin, secure, permitted, recovery, csrf)
-		return
-	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, HEAD, POST")
 		http.Error(w, "不支持的请求方式", 405)
 		return
 	}
+	publicUpgrade := !permitted && validOrigin(origin) && strings.HasPrefix(origin, "http://")
 	w.Header().Set("X-NeoCloud-Maintenance", "1")
 	if r.Method == http.MethodHead {
 		connection := "restricted"
 		if permitted {
 			connection = "allowed"
 		}
+		if publicUpgrade {
+			w.Header().Set("X-NeoCloud-Maintenance-Upgrade-Request", "1")
+		}
 		w.Header().Set("X-NeoCloud-Maintenance-Connection", connection)
 		w.WriteHeader(200)
+		return
+	}
+	if publicUpgrade {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		g.publicUpgrade(w, r, origin)
+		return
+	}
+	csrf := g.value(r, "csrf", origin)
+	recovery := permitted && g.value(r, "recovery", origin) == "authorized"
+	if r.Method == http.MethodPost {
+		g.mutate(w, r, origin, secure, permitted, recovery, csrf)
 		return
 	}
 	if permitted && csrf == "" {
@@ -320,9 +333,12 @@ func (g *Gateway) maintenance(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			page.Error = "维护服务暂不可用"
 		} else {
-			page.Authorized = recovery || (state.Serving && g.owner(r, origin, false) != "")
+			owner := !recovery && state.Serving && g.owner(r, origin, false) != ""
+			page.Authorized = recovery || owner
 			if page.Authorized {
 				page.State = state
+				intent := state.UpgradeIntent
+				page.CanApprove = owner && !state.Recovery && intent != nil && intent.Expected == state.Current && time.Now().Before(intent.ExpiresAt)
 				page.IsNewer = state.Update != nil && newer(state.Update.Version, state.Current)
 				for _, job := range state.Jobs {
 					page.Active = page.Active || job.Finished == nil
@@ -380,6 +396,9 @@ func (g *Gateway) mutate(w http.ResponseWriter, r *http.Request, origin string, 
 	case "recovery-logout":
 		// #nosec G124 -- 与签发使用同一受信连接策略。
 		http.SetCookie(w, &http.Cookie{Name: cookiePrefix + "recovery", Path: MaintenancePath, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode})
+	case "approve-upgrade":
+		g.approveUpgrade(w, r, origin, secure, recovery)
+		return
 	default:
 		switch action {
 		case "check", "upgrade", "backup", "rollback", "restore":

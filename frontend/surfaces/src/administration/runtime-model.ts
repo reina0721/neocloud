@@ -93,6 +93,7 @@ export type MaintenanceAccess =
   | 'gateway-unavailable'
   | 'connection-restricted'
   | 'connection-unverified'
+  | 'public-upgrade-request'
   | 'owner-required'
   | 'owner-verified';
 

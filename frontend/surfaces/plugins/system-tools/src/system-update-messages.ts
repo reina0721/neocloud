@@ -15,6 +15,8 @@ export const systemUpdateMessages = {
           'connection-restricted':
             '已检测到更新执行器。请通过受信的 HTTPS 或本机回环地址打开维护页。',
           'connection-unverified': '网关未确认此连接的维护能力。请打开维护页查看可用操作。',
+          'public-upgrade-request':
+            '系统所有者需通过受信连接批准升级申请。备份、回退和恢复也需通过受信连接操作。',
           'owner-required': '升级和回退需要系统所有者权限。',
           'owner-verified': '已确认维护连接和系统所有者身份。请打开维护页查看可用操作。',
         },
@@ -28,6 +30,7 @@ export const systemUpdateMessages = {
           nativeGuide: '原生整包启动说明',
         },
         open: '打开维护页',
+        requestUpgrade: '申请升级',
         upgrade: '升级',
         rollback: '回退',
         restore: '恢复',
@@ -96,6 +99,8 @@ export const systemUpdateMessages = {
             'An update runner was detected. Open the maintenance page through trusted HTTPS or a local loopback address.',
           'connection-unverified':
             'The gateway has not confirmed maintenance access for this connection. Open the maintenance page to check available actions.',
+          'public-upgrade-request':
+            'The system owner must approve upgrade requests over a trusted connection. Backups, rollbacks, and restores also require a trusted connection.',
           'owner-required': 'Upgrading and rolling back require system owner permissions.',
           'owner-verified':
             'The maintenance connection and system owner have been verified. Open the maintenance page to see available actions.',
@@ -111,6 +116,7 @@ export const systemUpdateMessages = {
           nativeGuide: 'Native release startup guide',
         },
         open: 'Open maintenance page',
+        requestUpgrade: 'Request upgrade',
         upgrade: 'Upgrade',
         rollback: 'Roll back',
         restore: 'Restore',
