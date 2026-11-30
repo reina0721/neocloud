@@ -292,6 +292,7 @@ jobs:
           npx --yes pnpm@10.22.0 --dir frontend exec playwright test --config playwright.files.config.ts \
             file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts \
             file-tests/direct-links.spec.ts file-tests/annotations.spec.ts file-tests/downloads.spec.ts \
+            file-tests/management-density.spec.ts \
             --forbid-only --quiet --reporter=json --output "$RUNNER_TEMP/neocloud-files-test-results" \
             > "$RUNNER_TEMP/neocloud-files-playwright.log" 2>&1 || result=$?
           if [[ ! -s "$PLAYWRIGHT_JSON_OUTPUT_FILE" ]]; then

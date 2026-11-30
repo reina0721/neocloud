@@ -389,6 +389,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                       <SearchBox
                         label={t('users.search')}
                         placeholder={t('users.searchPlaceholder')}
+                        submitLabel={t('users.search')}
                         value={search}
                         onValueChange={(val) => {
                           setSearch(val);

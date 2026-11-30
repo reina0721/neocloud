@@ -85,7 +85,7 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
   assert.match(files, /Buffer\.alloc\(Math\.min\(size, 16384\)\)/);
   assert.doesNotMatch(files, /\b(?:cat|tail)\s+"?\$(?:NEOCLOUD_FILE_TEST_ACCESS|preview_log)/);
   assert.deepEqual([...files.matchAll(/file-tests\/([\w-]+)\.spec\.ts/g)].map((match) => match[1]),
-    ["explorer", "density", "archives", "direct-links", "annotations", "downloads"]);
+    ["explorer", "density", "archives", "direct-links", "annotations", "downloads", "management-density"]);
   assert.match(files, /\.stats\.skipped == 0/);
   assert.doesNotMatch(files, /upload-artifact/);
 });

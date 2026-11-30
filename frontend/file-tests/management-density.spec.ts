@@ -118,7 +118,7 @@ test('窄屏与暗色保留真实用户结果和返回筛选', async ({ page }, 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   const username = await login(page);
-  await page.goto('/users');
+  await page.goto('/users?status=active');
   const main = page.getByRole('main');
   const cards = main.getByRole('list', { name: '用户目录', exact: true });
   const card = cards.getByRole('listitem').filter({ hasText: username });
@@ -130,9 +130,13 @@ test('窄屏与暗色保留真实用户结果和返回筛选', async ({ page }, 
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   const search = main.getByRole('searchbox', { name: '搜索用户', exact: true });
+  const submitSearch = main.getByRole('button', { name: '搜索用户', exact: true });
   await search.fill(username);
-  await search.press('Enter');
-  await expect(page).toHaveURL(/\/users\?q=/);
+  expect(new URL(page.url()).searchParams.has('q')).toBe(false);
+  await submitSearch.click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('q') === username && url.searchParams.get('status') === 'active',
+  );
   await expect(card).toBeVisible();
   await expect(main.getByRole('combobox', { name: '每页条数', exact: true })).toHaveCount(0);
   await page.screenshot({
@@ -153,7 +157,7 @@ test('窄屏与暗色保留真实用户结果和返回筛选', async ({ page }, 
   await page.setViewportSize({ width: 390, height: 844 });
   await card.getByRole('link').click();
   const back = main.getByRole('link', { name: '返回用户列表', exact: true });
-  await expect(back).toHaveAttribute('href', /\/users\?q=/);
+  await expect(back).toHaveAttribute('href', /\/users\?[^#]*\bq=/);
   await back.click();
   await expect(search).toHaveValue(username);
   await expect(card).toBeVisible();

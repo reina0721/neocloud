@@ -82,7 +82,7 @@ git push --no-follow-tags origin COMMIT_SHA:refs/heads/release-candidate/CANDIDA
 
 公开 HTTP 升级申请通过 `Container` 的专用分支验收，使用固定的 v0.4.3 签名安装包和本次运行开始时选定的最新正式版。[公开 HTTP 维护验收](../operations/release.md#网页运维附件与验收)
 
-真实文件工作区由 `Container` 的 `workspace-acceptance/files` 分支在 Linux Chromium 上验收。范围包括文件浏览、固定目录和显示密度、归档、直链、整理属性及后台下载。它使用独立 SQLite、临时测试账号及回环下载来源，等待账号初始化后再运行 `playwright.files.config.ts` 的对应场景。CI 只报告测试统计与失败用例，凭据和浏览器产物留在临时 runner。
+真实工作区由 `Container` 的 `workspace-acceptance/files` 分支在 Linux Chromium 上验收。范围包括文件浏览、固定目录和显示密度、归档、直链、整理属性、后台下载及管理页窄屏操作。它使用独立 SQLite、临时测试账号及回环下载来源，等待账号初始化后再运行 `playwright.files.config.ts` 的对应场景。CI 只报告测试统计与失败用例，凭据和浏览器产物留在临时 runner。
 
 ```bash
 git push --no-follow-tags origin COMMIT_SHA:refs/heads/workspace-acceptance/files
