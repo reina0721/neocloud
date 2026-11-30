@@ -1,0 +1,54 @@
+services:
+  managed:
+    image: ${MANAGED_IMAGE:?missing managed runtime image}
+    pull_policy: never
+    working_dir: /app
+    command: ["--full", "--root", "/app", "--initial", "${NEOCLOUD_MANAGED_INITIAL_VERSION:-}"]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      NEOCLOUD_APP_LOGGER__ENVIRONMENT: production
+      NEOCLOUD_APP_LOGGER__LEVEL: info
+      NEOCLOUD_APP_AUTH__MODE: session
+      NEOCLOUD_APP_IAM__LOCAL__SETUPTOKEN: ${SETUP_TOKEN:-}
+      NEOCLOUD_APP_IAM__LOCAL__ALLOWINSECUREHTTP: "${ALLOW_INSECURE_HTTP:-false}"
+      NEOCLOUD_APP_HTTP__ADDR: 0.0.0.0:8080
+      NEOCLOUD_APP_MANAGEMENT__ADDR: 127.0.0.1:9090
+      NEOCLOUD_APP_HTTP__CORS__ALLOWEDORIGINS: '${ALLOWED_ORIGINS:-[]}'
+      NEOCLOUD_APP_HTTP__TRUSTEDPROXYCIDRS: '${NEOCLOUD_MANAGED_TRUSTED_PROXY_CIDRS:-[]}'
+      NEOCLOUD_APP_CONSOLE__SITEORIGINS: '${SITE_ORIGINS:-[]}'
+      NEOCLOUD_APP_DATABASE__DRIVER: sqlite
+      NEOCLOUD_APP_DATABASE__DSN: .data/app.db
+      NEOCLOUD_APP_STORAGE__DRIVER: local
+      NEOCLOUD_APP_STORAGE__LOCAL__BASEPATH: .data/storage
+      NEOCLOUD_APP_FILES__TRANSFERS__STAGINGPATH: .data/transfers
+      NEOCLOUD_APP_FILES__CONNECTIONS__PUBLICORIGIN: ${PUBLIC_ORIGIN:-}
+      NEOCLOUD_APP_SCHEDULER__ENABLED: "true"
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-4180}:8080"
+    volumes:
+      - type: bind
+        source: ${NEOCLOUD_MANAGED_CONFIG_PATH:-./config.yaml}
+        target: /app/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NEOCLOUD_MANAGED_DATA_DIR:-./data}
+        target: /app/.data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${NEOCLOUD_MANAGED_STATE_DIR:-./native-upgrade}
+        target: /app/.native-upgrade
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, /app/neocloud-host, --healthcheck]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 10s

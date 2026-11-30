@@ -39,7 +39,7 @@ cleanup() {
 }
 trap cleanup EXIT
 cp "$root/compose.release.yaml" "$stage/compose.yaml"
-cp "$root/install.sh" "$stage/install.sh"
+bash "$root/scripts/bundle-docker-installer.sh" "$stage/install.sh"
 printf 'API_IMAGE=%s\nWEB_IMAGE=%s\n' "$api" "$web" > "$stage/images.env"
 printf 'FORMAT=1\nNETWORK=1\nENTRYPOINT=1\nINSTANCE_LAYOUT=1\nOFFLINE_MAINTENANCE=1\nVERSION=%s\nARCH=%s\nCOMMIT=%s\n' "$version" "$arch" "$commit" > "$stage/manifest.txt"
 for pair in "API:$api" "WEB:$web"; do
@@ -62,7 +62,7 @@ done
 # 由调用者重定向创建归档，避免 sudo Docker 创建仅 root 可读的文件。
 archive="neocloud_${version}_linux_${arch}_docker.tar.gz"
 tar --create --gzip --file "$out/$archive" --directory "$stage" compose.yaml images.env images.tar install.sh manifest.txt
-cp "$root/install.sh" "$out/install.sh"
+cp "$stage/install.sh" "$out/install.sh"
 printf '%s\n' "$version" > "$out/version.txt"
 (cd "$out" && sha256sum "$archive" install.sh version.txt > "checksums-$arch.txt")
 cp "$out/checksums-$arch.txt" "$out/checksums.txt"

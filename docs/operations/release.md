@@ -51,7 +51,7 @@ Linux 使用 `scripts/install-tools.sh` 与 `scripts/release-local.sh`。工具�
 
 完整 `Quality` 保留 govulncheck、gosec 与完整 Git 历史的 Gitleaks。协议规定的 SHA-1、随机 nonce API、公开权限标识和工具生成源码权限等静态误报，必须在对应语句说明依据，规则仍按全局范围执行。Gitleaks 对公开迁移摘要、RFC 测试向量与固定测试 UUID 的例外同时约束路径和值。
 
-发布包含独立 Go、原生 Go 与 Web 整包，以及配对的 Docker 镜像。构建和迁移分别见 [原生部署](backend-archive.md) 和 [Docker 安装](neocloud-deployment.md)。
+发布包含独立 Go、原生 Go 与 Web 整包、Docker 托管镜像和配对的 Docker 镜像。构建和迁移分别见 [原生部署](backend-archive.md) 和 [Docker 安装](neocloud-deployment.md)。
 
 ## 原生 Go 托管包
 
@@ -67,6 +67,10 @@ Windows amd64、Linux amd64、Linux arm64 各启动一次实际签名整包，�
 
 正式工作流分别使用 `ubuntu-24.04` 和 `ubuntu-24.04-arm` 原生 runner 构建 Docker 包，并各对签名正式包执行一次安装与健康检查。配套镜像具有同一版本和源提交，包内固定镜像 ID、架构和标签。ARM64 运行证据来自原生平台。
 
+托管发行包 `neocloud_<tag>_linux_<arch>_docker-managed.tar.gz` 包含 `neocloud-host`、Cosign 和 Compose。镜像摘要和 SBOM 纳入最终签名清单。首次安装读同一发布的签名 `_managed-full.zip`，应用升级继续使用原生正式附件。镜像和初始应用版本分别校验，支持用新版托管镜像接管同提交的旧应用。
+
+两种架构的正式发布门禁使用草稿签名附件安装新实例和接管上一正式版，断开网络验证已缓存版本启动。发布后在 Linux amd64 通过 Chromium 执行上一公开正式版到当前版的网页升级，检查 Web 构建、Go 版本、会话、文件及容器 ID 和启动时间。已公开候选和草稿门禁分别记录。[Docker 托管部署](neocloud-deployment.md#托管容器)
+
 正式构建从干净的 tag checkout 生成附件。非回环、浏览器、持久化、NeoCloud 版本间断网升级和完整恢复验收继续由现有脚本按需运行。
 
 维护者可在本地构建候选（不会创建 tag、上传镜像或发布 Release）：
@@ -74,7 +78,9 @@ Windows amd64、Linux amd64、Linux arm64 各启动一次实际签名整包，�
 ```bash
 bash scripts/build-docker-release.sh --version v1.0.0-rc.1 --arch amd64 --out dist/docker-amd64
 bash scripts/build-docker-release.sh --version v1.0.0-rc.1 --arch arm64 --out dist/docker-arm64
+bash scripts/build-docker-managed-release.sh --version v1.0.0 --arch amd64 --out dist/docker-amd64
 node --test scripts/install.test.mjs scripts/verify-release.test.mjs scripts/release-config.test.mjs scripts/verify-elf-platform.test.mjs scripts/docker-image-config-id.test.mjs
+bash scripts/docker-managed-migration.test.sh
 ```
 
 需要免密 sudo Docker 的开发机，可显式设置 `NEOCLOUD_DOCKER_SUDO=1`。常规安装使用当前账户的 Docker 权限，注册或更新网页运维服务需要宿主机管理权限。已有配套镜像可用 `--api-image` 与 `--web-image` 重新打包，版本、架构、源码及镜像配置摘要必须通过校验。

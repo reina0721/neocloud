@@ -9,26 +9,31 @@ repository=https://github.com/reina0721/neocloud
 stable_tag='^v[0-9]+\.[0-9]+\.[0-9]+$'
 tag=
 mode=install
-requires_cosign=false
+runtime=auto
+legacy_maintenance=false
 case ${1:-} in
   plan) mode=$1; shift ;;
-  wizard) mode=$1; requires_cosign=true; shift ;;
+  wizard|migrate-managed) mode=$1; shift ;;
 esac
 options=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     -h|--help)
       cat <<'HELP'
-bash install-docker-online.sh [plan|wizard] [--version vX.Y.Z] [安装选项...]
+bash install-docker-online.sh [plan|wizard|migrate-managed] [--runtime managed|legacy] [--version vX.Y.Z] [安装选项...]
 默认非交互安装最新正式版，Web 端口 4180。可通过 --port、--bind、--dir 等选项调整。
-plan 检查部署条件并显示计划。wizard 交互选择安装目录、监听地址和是否启用网页运维。
-可传入 --enable-web-management 直接选择网页运维。向导及网页运维需要已安装的 Cosign。
+签名清单含匹配架构的托管镜像时默认使用托管容器。
+plan 检查部署条件，wizard 使用交互向导，migrate-managed 接管已安装的双镜像实例。
+双镜像版可用 --enable-web-management 启用宿主网关。双镜像版向导及宿主网关需要已安装的 Cosign。
 HELP
       exit 0 ;;
     --version)
       [[ ${2:-} =~ $stable_tag ]] || fail '--version 需要 vX.Y.Z 格式的正式标签'
       tag=$2; shift 2 ;;
-    --enable-web-management) requires_cosign=true; options+=("$1"); shift ;;
+    --runtime)
+      [[ ${2:-} == managed || ${2:-} == legacy ]] || fail '--runtime 需要 managed 或 legacy'
+      runtime=$2; shift 2 ;;
+    --enable-web-management) legacy_maintenance=true; options+=("$1"); shift ;;
     *) options+=("$1"); shift ;;
   esac
 done
@@ -61,13 +66,17 @@ case $(uname -m) in
     cosign_sha=426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7 ;;
   *) fail 'NeoCloud Docker 正式包支持 amd64 和 arm64。' ;;
 esac
+docker_arch=$(docker info --format '{{.Architecture}}') || fail '无法读取 Docker Engine 的架构'
+case $docker_arch in
+  x86_64|amd64) docker_arch=amd64 ;;
+  aarch64|arm64) docker_arch=arm64 ;;
+  *) fail 'Docker Engine 需要 Linux amd64 或 arm64' ;;
+esac
 
 cosign_version=v2.6.5
 cosign=$(command -v "${NEOCLOUD_COSIGN:-cosign}") || cosign=
 [[ -z ${NEOCLOUD_COSIGN:-} || -n $cosign ]] || fail '请检查 NEOCLOUD_COSIGN 指定的可执行文件。'
-# 网页维护服务需要在安装结束后继续访问 Cosign。
-[[ -n $cosign || $requires_cosign == false ]] ||
-  fail '请先安装 Cosign，再使用向导或启用网页运维。安装说明：https://docs.sigstore.dev/cosign/system_config/installation/'
+if [[ $legacy_maintenance == true && -z $cosign ]]; then fail '旧版宿主网页维护需要持久安装的 Cosign'; fi
 
 curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
 if [[ -z $tag ]]; then
@@ -109,5 +118,14 @@ case $mode in
   install) args=(install --port 4180) ;;
   plan) args=(plan --check --port 4180) ;;
   wizard) args=(--port 4180) ;;
+  migrate-managed) args=(migrate-managed) ;;
 esac
+managed_asset="neocloud_${tag}_linux_${docker_arch}_docker-managed.tar.gz"
+if [[ $runtime != legacy && $legacy_maintenance == false && $(awk -v name="$managed_asset" '$2 == name {print $1}' "$work/checksums.txt") =~ ^[a-f0-9]{64}$ ]]; then
+  if [[ $mode != migrate-managed ]]; then args+=(--runtime managed); fi
+elif [[ $runtime == managed || $mode == migrate-managed ]]; then
+  fail "$tag 没有适用于当前架构的托管镜像"
+elif [[ $mode == wizard && $cosign == "$work/cosign" ]]; then
+  fail '旧版安装向导需要持久安装的 Cosign'
+fi
 NEOCLOUD_COSIGN="$cosign" bash "$work/install.sh" "${args[@]}" --version "$tag" "${options[@]}"

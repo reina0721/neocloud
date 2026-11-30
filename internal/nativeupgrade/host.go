@@ -108,6 +108,7 @@ func validateReleaseInput(initial Bootstrap) error {
 
 type FullPreparation struct {
 	Version    string `json:"version"`
+	Commit     string `json:"commit"`
 	WebBuildID string `json:"webBuildId"`
 	WebAddress string `json:"webAddress"`
 	Business   string `json:"business"`
@@ -131,25 +132,33 @@ func PrepareFull(ctx context.Context, root string, initial Bootstrap) (FullPrepa
 	if err != nil {
 		return FullPreparation{}, err
 	}
+	target, err := stageFull(ctx, root, initial)
+	if err != nil {
+		return FullPreparation{}, err
+	}
+	return probeFull(ctx, root, initial, target)
+}
+
+func stageFull(ctx context.Context, root string, initial Bootstrap) (deployment.NativeTarget, error) {
 	private := filepath.Join(root, controlDirectory)
 	versions := filepath.Join(private, "versions")
 	for _, directory := range []string{private, versions} {
 		if err := ensurePrivateDirectory(directory); err != nil {
-			return FullPreparation{}, err
+			return deployment.NativeTarget{}, err
 		}
 	}
 	source := gitHubReleases{Releases: deployment.NewReleases(), local: initial, profile: deployment.NativeFull}
-	target, err := source.StageNative(ctx, versions, initial.Version)
-	if err != nil {
-		return FullPreparation{}, err
-	}
+	return source.StageNative(ctx, versions, initial.Version)
+}
+
+func probeFull(ctx context.Context, root string, initial Bootstrap, target deployment.NativeTarget) (FullPreparation, error) {
 	probe, stop := context.WithTimeout(ctx, startupBudget)
 	defer stop()
 	worker, err := launch(probe, root, target, nil, false)
 	if err != nil {
 		return FullPreparation{}, err
 	}
-	result := FullPreparation{Version: worker.prepared.Version, WebBuildID: target.WebID,
+	result := FullPreparation{Version: worker.prepared.Version, Commit: worker.prepared.Commit, WebBuildID: target.WebID,
 		Business: worker.prepared.ConfiguredBusinessAddr, Management: worker.prepared.ConfiguredManagementAddr,
 		WebAddress: initial.WebAddress}
 	if result.WebAddress == "" {
@@ -175,12 +184,11 @@ func runProfile(ctx context.Context, root string, initial Bootstrap, releases re
 	if err := ensurePrivateDirectory(versions); err != nil {
 		return err
 	}
-	lock := flock.New(filepath.Join(directory, "host.lock"))
-	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
-	locked, err := lock.TryLock()
-	if err != nil || !locked {
-		return errors.Join(errors.New("实例已有原生宿主进程"), err)
+	lock, err := lockInstance(directory)
+	if err != nil {
+		return err
 	}
+	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	j, state, err := openJournal(ctx, filepath.Join(directory, "state.db"))
 	if err != nil {
 		return err
@@ -378,6 +386,14 @@ func ensurePrivateDirectory(path string) error {
 		return errors.New("升级控制路径须为真实目录")
 	}
 	return secureDirectory(path, info)
+}
+
+func lockInstance(directory string) (*flock.Flock, error) {
+	lock := flock.New(filepath.Join(directory, "host.lock"))
+	if locked, err := lock.TryLock(); err != nil || !locked {
+		return nil, errors.Join(errors.New("实例已有原生宿主进程"), err, lock.Close())
+	}
+	return lock, nil
 }
 
 func (h *host) snapshot() State {

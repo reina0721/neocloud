@@ -882,6 +882,27 @@ else fs.copyFileSync(path.join(process.env.FAKE_BASE,path.basename(url)),args[ar
     assert.match(redirected.stderr, /重定向地址不符合预期/);
     assert.doesNotMatch(await readFile(requests, "utf8"), /releases\/download/);
   }
+
+  await writeFile(
+    join(f.base, "checksums.txt"),
+    checksum("install.sh", installerBody) +
+      checksum("neocloud_v1.2.3_linux_amd64_docker-managed.tar.gz", "managed fixture"),
+  );
+  const managed = await bootstrap([]);
+  assert.equal(managed.status, 0, managed.stderr);
+  assert.deepEqual(managed.stdout.trim().split("\n").slice(-7), [
+    "install", "--port", "4180", "--runtime", "managed", "--version", "v1.2.3",
+  ]);
+  const legacy = await bootstrap(["--enable-web-management"]);
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.deepEqual(legacy.stdout.trim().split("\n").slice(-6), [
+    "install", "--port", "4180", "--version", "v1.2.3", "--enable-web-management",
+  ]);
+  const takeover = await bootstrap(["migrate-managed"]);
+  assert.equal(takeover.status, 0, takeover.stderr);
+  assert.deepEqual(takeover.stdout.trim().split("\n").slice(-3), [
+    "migrate-managed", "--version", "v1.2.3",
+  ]);
 });
 
 test("目标版本启动超时仅在旧数据库兼容时恢复旧服务", async (t) => {

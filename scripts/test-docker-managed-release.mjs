@@ -1,0 +1,668 @@
+#!/usr/bin/env node
+// 使用原生 Linux Docker 和真实签名附件，只操作本次生成的独立 Compose 实例。
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseArgs } from "node:util";
+
+const { values } = parseArgs({
+  options: {
+    "release-dir": { type: "string" },
+    version: { type: "string" },
+    commit: { type: "string" },
+    arch: { type: "string" },
+    "previous-dir": { type: "string" },
+    "previous-version": { type: "string" },
+    "previous-commit": { type: "string" },
+    "apply-public-update": { type: "boolean" },
+  },
+});
+
+assert.equal(process.platform, "linux");
+assert.equal({ x64: "amd64", arm64: "arm64" }[process.arch], values.arch);
+assert.ok(values["release-dir"] && values["previous-dir"]);
+assert.ok(
+  process.env.NEOCLOUD_OFFLINE_TRUST_DIR && process.env.NEOCLOUD_COSIGN,
+);
+const trust = resolve(process.env.NEOCLOUD_OFFLINE_TRUST_DIR);
+const release = {
+  directory: resolve(values["release-dir"]),
+  version: values.version,
+  commit: values.commit,
+};
+const previous = {
+  directory: resolve(values["previous-dir"]),
+  version: values["previous-version"],
+  commit: values["previous-commit"],
+};
+for (const item of [release, previous]) {
+  assert.match(item.version, /^v\d+\.\d+\.\d+$/);
+  assert.match(item.commit, /^[a-f0-9]{40}$/);
+}
+
+function run(command, args, env = process.env) {
+  const result = spawnSync(command, args, {
+    env,
+    encoding: "utf8",
+    timeout: 300_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  assert.equal(
+    result.status,
+    0,
+    `${command} 失败：${result.error?.message ?? result.stderr}`,
+  );
+  return result.stdout.trim();
+}
+
+function docker(...args) {
+  return run("docker", args);
+}
+
+const dockerArch = docker("info", "--format", "{{.OSType}}/{{.Architecture}}");
+const reportedArch = { "linux/x86_64": "amd64", "linux/aarch64": "arm64" }[
+  dockerArch
+];
+assert.equal(reportedArch ?? dockerArch.split("/")[1], values.arch);
+assert.match(dockerArch, /^linux\//);
+
+for (const item of [release, previous]) {
+  const manifest = join(item.directory, "checksums.txt");
+  run(process.env.NEOCLOUD_COSIGN, [
+    "verify-blob",
+    "--offline",
+    "--new-bundle-format",
+    "--trusted-root",
+    join(trust, "trusted_root.json"),
+    "--bundle",
+    join(item.directory, "checksums.txt.sigstore.json"),
+    "--certificate-identity",
+    `https://github.com/reina0721/neocloud/.github/workflows/release.yml@refs/tags/${item.version}`,
+    "--certificate-oidc-issuer",
+    "https://token.actions.githubusercontent.com",
+    manifest,
+  ]);
+  const digest = createHash("sha256")
+    .update(await readFile(join(item.directory, "install.sh")))
+    .digest("hex");
+  assert.match(
+    await readFile(manifest, "utf8"),
+    new RegExp(`^${digest}\\s+\\*?install\\.sh$`, "m"),
+  );
+}
+
+const base = await mkdtemp(join(tmpdir(), "neocloud-docker-managed-"));
+const fixtures = [];
+const api = "/api/console/v1";
+const update = api + "/deployment/native-update";
+
+async function fixture(label) {
+  const server = createServer();
+  await new Promise((ready, fail) =>
+    server.once("error", fail).listen(0, "127.0.0.1", ready),
+  );
+  const { port } = server.address();
+  await new Promise((ready) => server.close(ready));
+  const project = `neocloud-ci-${randomBytes(8).toString("hex")}`;
+  const root = join(base, label);
+  const data = join(base, label + "-data");
+  fixtures.push({ project, root, data });
+  const origin = `http://127.0.0.1:${port}`;
+  const credentials = {
+    email: "managed-release@neocloud.test",
+    password: randomBytes(24).toString("base64url"),
+  };
+  const cookies = new Map();
+  let csrf = "";
+
+  async function request(path, method = "GET", json) {
+    const response = await fetch(origin + path, {
+      method,
+      headers: {
+        Origin: origin,
+        Cookie: [...cookies.values()].join("; "),
+        "X-CSRF-Token": csrf,
+        "Sec-Fetch-Site": "same-origin",
+        ...(json === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const pair = cookie.split(";", 1)[0];
+      cookies.set(pair.slice(0, pair.indexOf("=")), pair);
+    }
+    return response;
+  }
+
+  async function checked(path, method, json) {
+    const response = await request(path, method, json);
+    assert.ok(
+      response.ok,
+      `${method ?? "GET"} ${path} 返回 HTTP ${response.status}`,
+    );
+    return response;
+  }
+
+  async function setup() {
+    const setupToken = (
+      await readFile(join(root, ".control/setup-token"), "utf8")
+    ).trim();
+    csrf = (await (await checked(api + "/auth/csrf")).json()).token;
+    await checked(api + "/auth/setup", "POST", {
+      ...credentials,
+      name: "托管发布验收",
+      setupToken,
+    });
+    await checked(api + "/auth/login", "POST", credentials);
+    csrf = (await (await checked(api + "/auth/csrf")).json()).token;
+  }
+
+  return {
+    root,
+    data,
+    project,
+    port,
+    origin,
+    credentials,
+    request,
+    checked,
+    setup,
+  };
+}
+
+function install(f, source, command, ...options) {
+  run(
+    "bash",
+    [
+      join(source.directory, "install.sh"),
+      command,
+      "--dir",
+      f.root,
+      "--version",
+      source.version,
+      "--release-dir",
+      source.directory,
+      "--trust-dir",
+      trust,
+      ...options,
+    ],
+    f.ca ? { ...process.env, CURL_CA_BUNDLE: f.ca } : process.env,
+  );
+}
+
+function initialOptions(f) {
+  return [
+    "--name",
+    f.project,
+    "--data-dir",
+    f.data,
+    "--bind",
+    "127.0.0.1",
+    "--port",
+    String(f.port),
+    "--public-url",
+    f.origin,
+    ...(f.ca ? [] : ["--allow-http"]),
+  ];
+}
+
+function containerIdentity(f) {
+  const running = docker(
+    "ps",
+    "--format",
+    '{{.ID}} {{.Label "com.docker.compose.service"}}',
+    "--filter",
+    `label=com.docker.compose.project=${f.project}`,
+  );
+  assert.match(running, /^[0-9a-f]+ managed$/, "只应有一个托管服务容器运行");
+  const [id] = running.split(" ");
+  return docker(
+    "inspect",
+    "--format",
+    "{{.Id}} {{.State.StartedAt}} {{.State.Pid}}",
+    id,
+  );
+}
+
+async function verifyManaged(f, source) {
+  const build = await (await f.checked("/management/build")).json();
+  assert.equal(build.version, source.version);
+  assert.equal(build.commit, source.commit);
+  assert.equal(
+    (await (await f.checked("/management/readyz")).json()).status,
+    "pass",
+  );
+  assert.equal(
+    (await (await f.checked("/api/host/v1/web-build")).json()).buildId,
+    source.commit,
+  );
+  assert.match(
+    await (await f.checked("/system-tools/update")).text(),
+    /<html[\s>]/i,
+  );
+  const state = await (await f.checked(update)).json();
+  assert.equal(state.current, source.version);
+  assert.equal(state.webVersion, source.version);
+  assert.equal(state.webBuildId, source.commit);
+  assert.equal(state.canApply, true);
+}
+
+async function migrateBehindHTTPS() {
+  const f = await fixture("https");
+  const key = join(base, "proxy-key.pem");
+  f.ca = join(base, "proxy-cert.pem");
+  run("openssl", [
+    "req",
+    "-x509",
+    "-nodes",
+    "-newkey",
+    "rsa:2048",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=127.0.0.1",
+    "-addext",
+    "subjectAltName=IP:127.0.0.1",
+    "-keyout",
+    key,
+    "-out",
+    f.ca,
+  ]);
+  // 保持代理在独立进程中，安装器执行同步探测时仍能接收请求。
+  const proxy = spawn(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import { readFileSync } from 'node:fs';
+    import { request } from 'node:http';
+    import { createServer } from 'node:https';
+    const [key, cert, port] = process.argv.slice(1);
+    const proxy = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      const headers = { ...req.headers, 'x-forwarded-proto': 'https', 'x-forwarded-for': req.socket.remoteAddress };
+      delete headers.forwarded;
+      delete headers['x-forwarded-host'];
+      delete headers['x-forwarded-port'];
+      const upstream = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers }, (response) => {
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      });
+      upstream.on('error', () => { res.writeHead(502); res.end(); });
+      req.pipe(upstream);
+    });
+    proxy.listen(0, '127.0.0.1', () => process.send(proxy.address().port));
+  `,
+      key,
+      f.ca,
+      String(f.port),
+    ],
+    { stdio: ["ignore", "ignore", "inherit", "ipc"] },
+  );
+  try {
+    const [port] = await once(proxy, "message", {
+      signal: AbortSignal.timeout(10_000),
+    });
+    f.origin = `https://127.0.0.1:${port}`;
+    const curl = (...args) =>
+      run("curl", [
+        "--silent",
+        "--show-error",
+        "--noproxy",
+        "*",
+        "--cacert",
+        f.ca,
+        "--max-time",
+        "15",
+        ...args,
+      ]);
+    install(f, previous, "install", ...initialOptions(f));
+    assert.equal(
+      JSON.parse(curl("--fail", f.origin + "/management/build")).commit,
+      previous.commit,
+    );
+    install(
+      f,
+      release,
+      "migrate-managed",
+      "--initial-release-dir",
+      previous.directory,
+    );
+    assert.equal(
+      JSON.parse(curl("--fail", f.origin + "/api/host/v1/web-build")).buildId,
+      previous.commit,
+    );
+    assert.equal(
+      curl(
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        "--header",
+        `Origin: ${f.origin}`,
+        "--header",
+        "Content-Type: application/json",
+        "--data",
+        "{}",
+        f.origin + update + "/jobs",
+      ),
+      "401",
+    );
+    const forged = docker(
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--network",
+      `${f.project}_default`,
+      `neocloud-web:${previous.version}-${values.arch}`,
+      "node",
+      "-e",
+      `
+        const origin = new URL(process.argv[1]);
+        require('node:http').request('http://managed:8080${update}/jobs', {
+          method: 'POST', headers: { Host: origin.host, Origin: origin.origin, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' },
+        }, (res) => { console.log(res.statusCode); res.resume(); }).end('{}');
+      `,
+      f.origin,
+    );
+    assert.equal(forged, "403", "普通容器不能伪装成 HTTPS 反向代理");
+  } finally {
+    if (proxy.pid && proxy.exitCode === null && proxy.signalCode === null) {
+      const exited = once(proxy, "exit");
+      proxy.kill();
+      await exited;
+    }
+  }
+}
+
+async function restartWithoutNetwork(f) {
+  const [running] = containerIdentity(f).split(" ");
+  const [config] = JSON.parse(docker("inspect", running));
+  const env = join(base, "offline.env");
+  assert.ok(config.Config.Env.every((value) => !/[\r\n]/.test(value)));
+  await writeFile(env, config.Config.Env.join("\n") + "\n", {
+    mode: 0o600,
+    flag: "wx",
+  });
+  const mounts = [];
+  for (const mount of config.Mounts) {
+    assert.equal(mount.Type, "bind");
+    assert.ok(mount.Source === f.data || mount.Source.startsWith(f.root + "/"));
+    mounts.push(
+      "--mount",
+      `type=bind,source=${mount.Source},target=${mount.Destination}${mount.RW ? "" : ",readonly"}`,
+    );
+  }
+  run("bash", [join(f.root, "install.sh"), "stop"]);
+  const id = docker(
+    "run",
+    "--detach",
+    "--pull",
+    "never",
+    "--network",
+    "none",
+    "--init",
+    "--label",
+    `com.docker.compose.project=${f.project}`,
+    "--env-file",
+    env,
+    ...mounts,
+    config.Image,
+    "--full",
+    "--root",
+    "/app",
+  );
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    const status = spawnSync(
+      "docker",
+      ["exec", id, "/app/neocloud-host", "--build-info"],
+      {
+        encoding: "utf8",
+        timeout: 10_000,
+      },
+    );
+    if (status.error) throw status.error;
+    if (status.status === 0) {
+      const build = JSON.parse(status.stdout);
+      assert.equal(build.version, release.version);
+      assert.equal(build.commit, release.commit);
+      docker("stop", id);
+      docker("container", "rm", id);
+      await rm(env);
+      run("bash", [join(f.root, "install.sh"), "start"]);
+      await verifyManaged(f, release);
+      return;
+    }
+    await delay(1000);
+  }
+  assert.fail("隔离网络后的托管容器未能从已验签缓存启动");
+}
+
+async function exerciseBrowserUpdate(f, verifyRetainedData) {
+  const fromFrontend = createRequire(
+    new URL("../frontend/package.json", import.meta.url),
+  );
+  const { chromium, expect } = fromFrontend("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({
+      baseURL: f.origin,
+      locale: "zh-CN",
+    });
+    const page = await context.newPage();
+    const pagePath = "/system-tools/update";
+    const session = async () => {
+      const response = await page.request.get(api + "/auth/session");
+      assert.equal(response.status(), 200);
+      return (await response.json()).sessionId;
+    };
+    await page.goto(pagePath);
+    await expect(page).toHaveURL(/\/login\?/);
+    await page.getByLabel(/^(邮箱|Email)$/i).fill(f.credentials.email);
+    await page.getByLabel(/^(密码|Password)$/i).fill(f.credentials.password);
+    await page.getByRole("button", { name: /^(登录|Sign in)$/i }).click();
+    await expect(page).toHaveURL(new URL(pagePath, f.origin).href);
+    const main = page.getByRole("main");
+    await expect(
+      main.getByRole("heading", { name: /^(系统更新|System Update)$/i }),
+    ).toBeVisible();
+    const versionLabel = (version) =>
+      main.getByText(`Go ${version} · Web ${version}`, { exact: true });
+    await expect(versionLabel(previous.version)).toBeVisible();
+    const originalSession = await session();
+    assert.equal(typeof originalSession, "string");
+
+    async function switchVersion(label, target) {
+      const before = containerIdentity(f);
+      await main.getByRole("button", { name: label }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toBeVisible();
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            new URL(res.url()).pathname === update + "/jobs" &&
+            res.request().method() === "POST",
+        ),
+        dialog.getByRole("button", { name: label }).click(),
+      ]);
+      assert.equal(response.status(), 202);
+      const { id } = await response.json();
+      await expect(versionLabel(target.version)).toBeVisible({
+        timeout: 180_000,
+      });
+      assert.equal(await session(), originalSession);
+      await expect
+        .poll(async () => {
+          const state = await (await f.checked(update)).json();
+          return [state.job?.id, state.job?.done, state.current];
+        })
+        .toEqual([id, true, target.version]);
+      await verifyManaged(f, target);
+      await verifyRetainedData();
+      assert.equal(
+        containerIdentity(f),
+        before,
+        "应用换版改变了容器身份或启动时间",
+      );
+    }
+
+    await switchVersion(/^(升级|Upgrade)$/i, release);
+    await restartWithoutNetwork(f);
+    await verifyRetainedData();
+    await page.reload();
+    await expect(versionLabel(release.version)).toBeVisible();
+    assert.equal(await session(), originalSession);
+    await switchVersion(/^(回退|Roll back)$/i, previous);
+    await page.reload();
+    await expect(versionLabel(previous.version)).toBeVisible();
+    assert.equal(await session(), originalSession);
+  } finally {
+    await browser.close();
+  }
+}
+
+let failure;
+try {
+  const fresh = await fixture("fresh");
+  install(
+    fresh,
+    release,
+    "install",
+    "--runtime",
+    "managed",
+    ...initialOptions(fresh),
+  );
+  assert.equal((await fresh.request(update)).status, 401);
+  await fresh.setup();
+  await verifyManaged(fresh, release);
+  await restartWithoutNetwork(fresh);
+
+  const migrated = await fixture("migrated");
+  install(migrated, previous, "install", ...initialOptions(migrated));
+  await migrated.setup();
+  const configurationBefore = await readFile(
+    join(migrated.root, "runtime.env"),
+  );
+  const owner = await (await migrated.checked(api + "/auth/session")).json();
+  const content = "迁移保留文件 " + randomUUID();
+  const file = await (
+    await migrated.checked(api + "/native/files/text", "POST", {
+      name: "managed-release.txt",
+      key: randomUUID(),
+      parentId: "",
+      text: content,
+    })
+  ).json();
+  const contentPath = api + "/native/files/" + file.id + "/content";
+
+  install(
+    migrated,
+    release,
+    "migrate-managed",
+    "--initial-release-dir",
+    previous.directory,
+  );
+  assert.deepEqual(
+    await readFile(join(migrated.root, "runtime.env")),
+    configurationBefore,
+  );
+  assert.equal(
+    (await readFile(join(migrated.root, ".control/project"), "utf8")).trim(),
+    migrated.project,
+  );
+  assert.equal(
+    (await readFile(join(migrated.root, ".control/data-dir"), "utf8")).trim(),
+    migrated.data,
+  );
+  async function verifyRetainedData() {
+    assert.equal(
+      (await (await migrated.checked(api + "/auth/session")).json()).sessionId,
+      owner.sessionId,
+    );
+    assert.equal(await (await migrated.checked(contentPath)).text(), content);
+  }
+  await verifyRetainedData();
+  await verifyManaged(migrated, previous);
+  containerIdentity(migrated);
+
+  if (values["apply-public-update"]) {
+    await exerciseBrowserUpdate(migrated, verifyRetainedData);
+  } else {
+    await migrateBehindHTTPS();
+  }
+} catch (error) {
+  failure = error;
+}
+
+try {
+  for (const { project, root, data } of fixtures) {
+    const filter = `label=com.docker.compose.project=${project}`;
+    const containers = docker("ps", "-aq", "--filter", filter);
+    if (containers)
+      docker("container", "rm", "--force", ...containers.split(/\s+/));
+    const networks = docker("network", "ls", "-q", "--filter", filter);
+    if (networks) docker("network", "rm", ...networks.split(/\s+/));
+    const reservation = project + "-instance";
+    if (
+      docker("volume", "ls", "--format", "{{.Name}}")
+        .split("\n")
+        .includes(reservation)
+    ) {
+      const owner = createHash("sha256")
+        .update([root, project, data].join("\0"))
+        .digest("hex");
+      assert.equal(
+        docker(
+          "volume",
+          "inspect",
+          "--format",
+          '{{index .Labels "io.neocloud.release.owner"}}',
+          reservation,
+        ),
+        owner,
+      );
+      docker("volume", "rm", reservation);
+    }
+  }
+  if (!failure) {
+    // SQLite 和存储目录由镜像的非 root 账号拥有，清理限制在本次验收挂载。
+    docker(
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
+      "--mount",
+      `type=bind,source=${base},target=/fixture`,
+      `neocloud-web:${previous.version}-${values.arch}`,
+      "node",
+      "-e",
+      'const fs=require("node:fs");for(const name of fs.readdirSync("/fixture"))fs.rmSync("/fixture/"+name,{recursive:true,force:true})',
+    );
+    await rm(base, { recursive: true, force: true });
+  }
+} catch (error) {
+  failure = failure
+    ? new AggregateError([failure, error], "验收和清理均失败")
+    : error;
+}
+if (failure) {
+  console.error("验收目录：" + base);
+  throw failure;
+}
+console.log(
+  `签名 Docker 托管包验收通过 ${release.version} linux/${values.arch}，覆盖安装、无网络重启、旧实例接管${values["apply-public-update"] ? "和网页在线升级与回退" : "及 HTTPS 代理接管"}。`,
+);

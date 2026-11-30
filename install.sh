@@ -15,6 +15,7 @@ fi
 version=latest
 release_source=
 offline=false
+managed_require_offline=false
 trust_dir=${NEOCLOUD_OFFLINE_TRUST_DIR:-}
 full_backup=false
 port=4173
@@ -45,12 +46,18 @@ enable_web=false
 trusted_proxy=
 backup_id=
 restore_confirmation=
+runtime=legacy
+initial_release_source=
+configured_origins=
+configured_site_origins=
 fail() { printf '错误：%s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'HELP'
 bash install.sh                         首次安装向导；已安装实例显示管理菜单
 bash install.sh install [--dir ~/neocloud] [--bind 0.0.0.0] [--port 4173]
-  [--name 实例名] [--data-dir ./data] [--version vX.Y.Z] [--yes]
+  [--name 实例名] [--data-dir ./data] [--version vX.Y.Z] [--runtime managed|legacy] [--yes]
+bash install.sh migrate-managed --dir 已有实例 [--version 托管镜像标签] [--trusted-proxy IP]
+bash install.sh update-runtime --version 托管镜像标签
 bash install.sh plan [--check] [与 install 相同的参数]   --check 检查本机名称、挂载和端口占用
 ~/neocloud/install.sh status | check-update | upgrade | update | backup | start | stop | restart
 ~/neocloud/install.sh logs [-f|--follow] [--tail 100]
@@ -106,6 +113,7 @@ release_images_match() {
 }
 require_installed_release_family() {
   local marker record release directory file
+  if [[ -f $root/.control/managed-runtime/active && ! -L $root/.control/managed-runtime/active && ! -L $root/.control/managed-runtime && ! -L $root/.control ]]; then return 0; fi
   for marker in current candidate; do
     record="$root/.control/$marker"
     [[ -e $record || -L $record ]] || continue
@@ -128,6 +136,8 @@ while [[ $# -gt 0 ]]; do
     -h|--help) usage; exit 0 ;;
     -y|--yes) yes=true; shift ;;
     --enable-web-management) enable_web=true; shift ;;
+    --runtime) [[ ${2:-} == managed || ${2:-} == legacy ]] || fail '--runtime 需要 managed 或 legacy'; runtime=$2; shift 2 ;;
+    --initial-release-dir) [[ -n ${2:-} ]] || fail '--initial-release-dir 缺少路径'; initial_release_source=$(realpath -e -- "$2"); shift 2 ;;
     --trusted-proxy) [[ $# -ge 2 ]] || fail '--trusted-proxy 缺少 IP'; trusted_proxy=$2; shift 2 ;;
     --backup-id) [[ $# -ge 2 ]] || fail '--backup-id 缺少 ID'; backup_id=$2; shift 2 ;;
     --confirm-restore) [[ $# -ge 2 ]] || fail '--confirm-restore 缺少 ID'; restore_confirmation=$2; shift 2 ;;
@@ -140,13 +150,16 @@ while [[ $# -gt 0 ]]; do
     --public-url) [[ $# -ge 2 ]] || fail '--public-url 缺少外部 Origin'; network_options=true; public_origin=$2; shift 2 ;;
     --allow-origin) [[ $# -ge 2 ]] || fail '--allow-origin 缺少 Origin'; network_options=true; additional_origins+=("$2"); shift 2 ;;
     --allow-http) network_options=true; explicit_http=true; allow_http=true; shift ;;
+    --no-allow-http) network_options=true; explicit_http=true; allow_http=false; shift ;;
+    --allowed-origins-json) [[ -n ${2:-} ]] || fail '--allowed-origins-json 需要 JSON 数组'; network_options=true; configured_origins=$2; shift 2 ;;
+    --site-origins-json) [[ -n ${2:-} ]] || fail '--site-origins-json 需要 JSON 数组'; network_options=true; configured_site_origins=$2; shift 2 ;;
     -f|--follow) follow=true; shift ;;
     --tail) [[ $# -ge 2 && $2 =~ ^[0-9]+$ && ${#2} -le 5 ]] || fail '--tail 需要 0–10000'; tail_lines=$((10#$2)); ((tail_lines <= 10000)) || fail '--tail 需要 0–10000'; shift 2 ;;
     --wait-timeout) [[ $# -ge 2 ]] || fail '--wait-timeout 缺少秒数'; wait_timeout=$2; shift 2 ;;
     --version) [[ $# -ge 2 ]] || fail '--version 缺少版本'; version=$2; shift 2 ;;
     --release-dir) [[ $# -ge 2 ]] || fail '--release-dir 缺少路径'; release_source=$(realpath -e -- "$2"); offline=true; shift 2 ;;
     --trust-dir) [[ $# -ge 2 ]] || fail '--trust-dir 缺少路径'; trust_dir=$(realpath -e -- "$2"); shift 2 ;;
-    --offline) offline=true; shift ;;
+    --offline) offline=true; managed_require_offline=true; shift ;;
     --full) full_backup=true; shift ;;
     *) fail "未知参数：$1" ;;
   esac
@@ -156,7 +169,7 @@ require_installed_release_family
 if [[ -z $command_name ]]; then
   if [[ $yes == true ]]; then command_name=install
   elif open_terminal; then
-    if [[ -f $root/.control/current ]]; then management_menu; exit 0; fi
+    if [[ -f $root/.control/current || -f $root/.control/managed-runtime/active ]]; then management_menu; exit 0; fi
     if [[ $explicit_dir == false ]]; then
       prompt '安装目录' "$root" root
       resolve_install_root
@@ -167,7 +180,7 @@ if [[ -z $command_name ]]; then
     printf '\n安装目录：%s\n监听地址：%s:%s\n版本：%s\n' "$root" "$bind" "$port" "$version" >&3
     prompt '开始安装？输入 y 继续' y confirmation
     [[ $confirmation == y || $confirmation == Y ]] || { printf '已取消。\n' >&3; exit 0; }
-    if [[ $enable_web == false ]]; then
+    if [[ $enable_web == false && $runtime == legacy ]]; then
       prompt '启用网页运维？需要 systemd、cosign 和宿主机管理权限（输入 y 启用）' n confirmation
       [[ $confirmation != y && $confirmation != Y ]] || enable_web=true
     fi
@@ -176,7 +189,7 @@ if [[ -z $command_name ]]; then
 fi
 [[ $command_name != update ]] || command_name=upgrade
 case $command_name in
-  install|plan|upgrade|check-update|status|backup|start|stop|restart|logs|rollback|restore|enable-web-management|import-release|update-maintenance) ;;
+  install|plan|migrate-managed|update-runtime|upgrade|check-update|status|backup|start|stop|restart|logs|rollback|restore|enable-web-management|import-release|update-maintenance) ;;
   _prepare|_images|_serving|_config|_probe|_compat|_migrate|_start|_stop|_idle|_capture|_extract)
     [[ ${NEOCLOUD_MAINTENANCE_ENGINE:-} == 1 ]] || fail '此命令由宿主维护进程调用' ;;
   *) fail "未知命令：$command_name" ;;
@@ -186,6 +199,8 @@ if [[ $explicit_http == false && $public_origin == https://* ]]; then allow_http
 [[ ( -z $requested_name && -z $requested_data ) || $command_name == install || $command_name == plan ]] || fail '--name 和 --data-dir 只用于首次 install 和 plan'
 [[ $check_plan == false || $command_name == plan ]] || fail '--check 只用于 plan'
 [[ $full_backup == false || $command_name == backup ]] || fail '--full 只用于 backup'
+[[ -z $initial_release_source || $command_name == migrate-managed ]] || fail '--initial-release-dir 只用于 migrate-managed'
+[[ ( -z $configured_origins && -z $configured_site_origins ) || $runtime == managed ]] || fail 'JSON Origin 选项需要 --runtime managed'
 [[ $(uname -s) == Linux ]] || fail '当前安装包只支持 Linux'
 for dependency in curl sha256sum; do
   command -v "$dependency" >/dev/null || fail "缺少 $dependency，请先安装"
@@ -275,8 +290,12 @@ show_deployment() {
   printf 'Compose 项目：%s\n容器：%s-backend-1、%s-web-1\n网络：%s_default\n镜像：%s、%s\n' \
     "$project" "$project" "$project" "$project" "$api" "$web"
   if [[ $layout == true ]]; then printf '实例归属卷：%s-instance\n' "$project"; fi
-  printf '端口：%s:%s → Web 4173/tcp；Go 8080/9090 留在容器网络\n访问地址：%s\n允许 HTTP Cookie：%s\n' \
-    "$listen" "$port" "$(access_origin)" "$allow_http"
+  if [[ $runtime == managed ]]; then
+    printf '端口：%s:%s → 托管 Web 8080/tcp；管理端口仅在容器内监听\n' "$listen" "$port"
+  else
+    printf '端口：%s:%s → Web 4173/tcp；Go 8080/9090 留在容器网络\n' "$listen" "$port"
+  fi
+  printf '访问地址：%s\n允许 HTTP Cookie：%s\n' "$(access_origin)" "$allow_http"
 }
 check_fresh_project() {
   local containers networks volumes
@@ -316,6 +335,11 @@ check_fresh_paths() {
   [[ ! -L $root/.control ]] || fail "实例控制目录是符号链接：$root/.control；请修改 --dir"
   if [[ -d $root/.control && -f $root/.control/lock ]]; then
     other=$(first_other_entry "$root/.control" "$root/.control/lock")
+    local staged="$root/.control/managed-runtime"
+    if [[ $runtime == managed && $other == "$staged" && -d $staged && ! -L $staged &&
+        -z $(first_other_entry "$staged" "$staged/install.pending.new") ]]; then
+      other=$(first_other_entry "$root/.control" "$root/.control/lock" "$staged")
+    fi
     if [[ -z $other ]]; then ignored="$root/.control"; fi
   fi
   while [[ $dir != "$data_dir" && -e $dir ]]; do
@@ -891,11 +915,29 @@ existing_install() {
   configured_origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' "$root/runtime.env")
   configured_http=$(sed -n 's/^ALLOW_INSECURE_HTTP=//p' "$root/runtime.env")
   [[ ( $explicit_bind == false || $bind == "$configured_bind" ) && ( $explicit_port == false || $port == "$configured_port" ) &&
-    ( -z $public_origin || $public_origin == "$configured_origin" ) && ( $explicit_http == false || $configured_http == true ) && ${#additional_origins[@]} -eq 0 ]] ||
+    ( -z $public_origin || $public_origin == "$configured_origin" ) && ( $explicit_http == false || $configured_http == "$allow_http" ) && ${#additional_origins[@]} -eq 0 ]] ||
     fail "安装目录 $root 已有实例 $project，使用 $configured_bind:$configured_port；新实例请指定独立的 --dir、--name 和 --port"
   printf '此实例已安装 %s。通过命令行升级请运行：\n%q upgrade\n' "$(current)" "$root/install.sh"
   finish_install_maintenance
 }
+managed_root="$root/.control/managed-runtime"
+managed_active="$managed_root/active"
+managed_wrapper_source=$release_source
+if [[ $runtime == managed || $command_name == migrate-managed || -e $managed_active || -e $managed_root/migration.pending || -e $managed_root/install.pending ]]; then
+  [[ ! -L $root/.control && ! -L $managed_root && ! -L $managed_active ]] || fail '托管实例标记不能是符号链接'
+  if ! declare -F managed_dispatch >/dev/null; then
+    [[ -f $script_directory/scripts/docker-managed.sh && -f $script_directory/scripts/docker-managed-migration.sh ]] || fail '请使用带托管容器支持的正式版安装器'
+    source "$script_directory/scripts/docker-managed.sh"
+    source "$script_directory/scripts/docker-managed-migration.sh"
+  fi
+  if [[ -e $managed_active || -e $managed_root/install.pending || $runtime == managed && $command_name == install ]]; then
+    managed_dispatch
+    exit 0
+  fi
+  if [[ -e $managed_root/migration.pending && $command_name != migrate-managed ]]; then
+    fail '实例接管尚未完成，请先重试 migrate-managed'
+  fi
+fi
 if [[ $command_name == install ]]; then
   if [[ -f $root/.control/current ]]; then existing_install; exit 0; fi
   resume=false
@@ -985,6 +1027,8 @@ old_version=$(current); valid_version "$old_version" || fail '当前版本标记
 maintenance_config="$root/.control/maintenance/gateway.json"
 maintenance_tool="$root/.control/maintenance/client"
 shared_tool="$root/.control/maintenance/offline-tool"
+if [[ $command_name == migrate-managed ]]; then managed_migrate; exit 0; fi
+[[ $command_name != update-runtime ]] || fail '双镜像实例请先使用 migrate-managed 接管'
 if [[ $command_name == enable-web-management ]]; then enable_maintenance; exit 0; fi
 if [[ $command_name == update-maintenance ]]; then update_maintenance; exit 0; fi
 if [[ $command_name == _* ]]; then

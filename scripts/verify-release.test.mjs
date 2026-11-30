@@ -104,7 +104,7 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(release, /contains\(github\.ref_name, '-'\) \|\| needs\.managed-go-bundles\.result == 'success'/);
   assert.doesNotMatch(
     release,
-    /wait-release-gates|\/actions\/runs|playwright|managed-go-acceptance|test-offline-(?:release|transition)|test-docker-maintenance/,
+    /wait-release-gates|\/actions\/runs|managed-go-acceptance|test-offline-(?:release|transition)|test-docker-maintenance/,
   );
   assert.equal([...release.matchAll(/\bsign-blob\b/g)].length, 1);
   assert.equal([...release.matchAll(/\bgo test\b/g)].length, 2);
@@ -115,6 +115,9 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(release, /\$env:NEOCLOUD_COSIGN = \$cosign[\s\S]+go test[^\n]+TestSignedFullReleaseBoot/);
   assert.equal([...release.matchAll(/test-docker-release\.mjs/g)].length, 2);
   assert.match(release, /test-docker-release\.mjs --artifact-smoke --release-dir/);
+  assert.match(release, /build-docker-managed-release\.sh[^\n]+--arch/);
+  assert.match(release, /sha256sum[^\n]+_docker-managed\.tar\.gz[\s\S]+sign-blob/);
+  assert.match(release, /docker-acceptance:[\s\S]+test-docker-managed-release\.mjs --release-dir/);
   assert.doesNotMatch(release, /NEOCLOUD_RELEASE_PROFILE|clouddrive_/);
   const managed = /baseline_assets=([\s\S]*?)node scripts\/build-managed-go-release\.mjs/.exec(release)?.[1];
   assert.match(managed ?? "", /grep -Eq '\^neocloud_/);
@@ -128,6 +131,9 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(publish, /--certificate-identity "https:\/\/github\.com\/\$GITHUB_REPOSITORY\/\.github\/workflows\/release\.yml@\$GITHUB_REF"/);
   assert.match(publish, /gh release edit[^\n]+--draft=false[^\n]+--latest/);
   assert.match(publish, /gh release edit[\s\S]+cmp -- "[^"]+\/release-assets\/install\.sh" "[^"]+\/public-install\.sh"[\s\S]+test-docker-release\.mjs --artifact-smoke --public-installer/);
+  assert.match(publish, /gh release edit[\s\S]+test-docker-managed-release\.mjs[\s\S]+--apply-public-update/);
+  assert.equal([...release.matchAll(/\bplaywright install\b/g)].length, 1);
+  assert.match(publish, /Upgrade a managed Docker instance from the owner Web page[\s\S]+playwright install --with-deps chromium[\s\S]+--apply-public-update/);
 });
 test("从完整分页列表读取 draft，保留 REST 附件元数据", () => {
   const draft = {
@@ -173,7 +179,10 @@ test("预发布标签不能自动提升为正式版本", () => {
   assert.throws(() => requiredAssets("v0.1.0-rc.1"), /仅正式版本/);
 });
 
-async function fixture(t, { armSha = sha, layout = true, armToolMachine = 183 } = {}) {
+async function fixture(
+  t,
+  { armSha = sha, layout = true, armToolMachine = 183, managedArmImage } = {},
+) {
   const directory = await mkdtemp(join(tmpdir(), "release-assets-unit-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const installerPath = join(directory, "source-installer");
@@ -219,6 +228,22 @@ async function fixture(t, { armSha = sha, layout = true, armToolMachine = 183 } 
       "install.sh",
       "manifest.txt",
     ]);
+    const image = `neocloud-managed:${tag}-${arch}`;
+    await writeFile(join(stage, "images.env"), `MANAGED_IMAGE=${image}\n`);
+    await writeFile(
+      join(stage, "manifest.txt"),
+      `FORMAT=1\nNETWORK=1\nENTRYPOINT=1\nINSTANCE_LAYOUT=1\nOFFLINE_MAINTENANCE=1\nVERSION=${tag}\nARCH=${arch}\nCOMMIT=${sha}\nMANAGED_IMAGE=${arch === "arm64" && managedArmImage ? managedArmImage : image}\nMANAGED_ID=sha256:${"3".repeat(64)}\n`,
+    );
+    execFileSync("tar", [
+      "-czf",
+      join(directory, `neocloud_${tag}_linux_${arch}_docker-managed.tar.gz`),
+      "-C",
+      stage,
+      "compose.yaml",
+      "images.env",
+      "images.tar",
+      "manifest.txt",
+    ]);
   }
   const lines = [];
   for (const name of requiredAssets(tag))
@@ -258,6 +283,8 @@ for (const missing of [
   "checksums.txt.sigstore.json",
   "neocloud_v0.1.0_windows_amd64_managed-full.zip",
   `neocloud_${tag}_linux_arm64_docker.tar.gz`,
+  `neocloud_${tag}_linux_arm64_docker-managed.tar.gz`,
+  `neocloud-managed_${tag}_amd64.spdx.json`,
 ]) {
   test("缺少必要附件必须阻止发布：" + missing, async (t) => {
     const f = await fixture(t);
@@ -289,6 +316,11 @@ test("摘要损坏和未纳入签名清单的 SBOM 均阻止发布", async (t) =
 test("即使摘要正确，另一提交的镜像包仍不能发布", async (t) => {
   const f = await fixture(t, { armSha: "b".repeat(40) });
   await assert.rejects(verifyAssets(f), /配套镜像身份不符/);
+});
+
+test("即使摘要正确，架构标签不符的托管镜像包仍不能发布", async (t) => {
+  const f = await fixture(t, { managedArmImage: `neocloud-managed:${tag}-amd64` });
+  await assert.rejects(verifyAssets(f), /托管镜像身份不符：arm64\/MANAGED_IMAGE/);
 });
 
 test("即使摘要正确，架构错误的维护程序仍不能发布", async (t) => {

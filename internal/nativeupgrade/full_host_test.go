@@ -183,7 +183,19 @@ func TestSignedFullReleaseBoot(t *testing.T) {
 	if err != nil || target.WebID != commit {
 		t.Fatalf("signed full import: %v, Web identity %q, want %q", err, target.WebID, commit)
 	}
-	initializeFullFixture(t, root, target.Executable)
+	// #nosec G204 -- Configuration is initialized by the verified fixture executable.
+	config := exec.CommandContext(t.Context(), target.Executable, "config", "init")
+	config.Dir = root
+	if output, err := config.CombinedOutput(); err != nil {
+		t.Fatalf("initialize signed configuration: %v\n%s", err, output)
+	}
+	bootstrap := Bootstrap{Version: version, WebAddress: site, ReleaseDirectory: release, TrustDirectory: trust}
+	for range 2 {
+		result, err := InitializeFull(t.Context(), root, bootstrap)
+		if err != nil || result.Version != version || result.Commit != commit || result.WebBuildID != commit {
+			t.Fatalf("initialize signed full package: %+v, %v", result, err)
+		}
+	}
 	// #nosec G204 -- The program is the verified host from the exact signed draft under test.
 	cmd := exec.CommandContext(t.Context(), target.HostExecutable, "--root", root, "--full",
 		"--initial", version, "--web-addr", site, "--release-dir", release, "--trust-dir", trust)

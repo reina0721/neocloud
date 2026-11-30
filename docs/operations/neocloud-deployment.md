@@ -4,7 +4,7 @@
 
 ### 安装指定正式版
 
-在联网的 Linux（amd64、arm64）服务器上，先自行安装并启动 Docker Engine，准备 Compose 2.20 或更新版本和 `curl`。缺少依赖时，脚本会提示所需工具并退出。运行下面的命令验签并安装最新的 NeoCloud 正式版。[安装 Docker](https://docs.docker.com/engine/install/) · [安装 Compose](https://docs.docker.com/compose/install/linux/) · [最新正式版](https://github.com/reina0721/neocloud/releases/latest)
+在联网的 Linux（amd64、arm64）服务器上，先安装并启动 Docker Engine，准备 Compose 2.20 或更新版本和 `curl`。运行下面的命令验签并安装最新的 NeoCloud 正式版，脚本按签名清单选择可用的部署方式。缺少依赖时会提示所需工具。[安装 Docker](https://docs.docker.com/engine/install/) · [安装 Compose](https://docs.docker.com/compose/install/linux/) · [最新正式版](https://github.com/reina0721/neocloud/releases/latest)
 
 ```bash
 curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neocloud/main/scripts/install-docker-online.sh && sudo -H bash ./neocloud-install.sh
@@ -17,9 +17,9 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 如果 4180 已占用，运行 `sudo -H bash ./neocloud-install.sh --port 4280`，然后通过 4280 打开设置页。要通过 SSH 隧道或本机 HTTPS 反向代理访问，可加 `--bind 127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
 
-安装中断时可用原命令重试。需要重现同一版安装时，用 `--version vX.Y.Z` 指定完整的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用网页运维或执行需要验签的维护命令前，请安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+安装中断时可用原命令重试。需要重现同一版安装时，用 `--version vX.Y.Z` 指定完整的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用双镜像宿主网关或执行需要验签的宿主机维护命令前，请安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
-首次安装时需要网页运维，可在命令末尾追加 `--enable-web-management`，或者用[安装向导](#安装向导)选择。启用后由宿主网关接管安装时选定的 Web 端口，沿用同一套 Compose 的 Web 和 Go 服务。[网页运维的系统要求和访问条件](#网页运维)
+托管容器安装后可直接在「系统更新」维护。需要双镜像宿主网关时，可在首次安装命令末尾追加 `--enable-web-management`，或使用 `wizard --runtime legacy` 在向导中选择。启用后由宿主网关接管原 Web 端口，沿用同一套 Compose 的 Web 和 Go 服务。[网页运维的系统要求和访问条件](#网页运维)
 
 保留原 CloudDrive 实例的数据和配置。安装 NeoCloud 时选择独立的目录、数据位置与端口。Windows 和 Linux 还可以运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)或[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器也可[在本机构建 Docker 镜像](#从源码部署)。
 
@@ -28,9 +28,9 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 | 安装目录和管理入口 | `/root/neocloud/`（以 root 家目录为准），日常管理使用其中的 `install.sh` |
 | 数据与备份 | 安装目录下的 `data/` 包含 `app.db`、`storage/` 和 `transfers/`，挂载到 `/app/.data`。备份在安装目录下的 `backups/` |
 | Compose 项目 | `neocloud-<安装目录 SHA-256 的前 12 位>`，以解析后的绝对路径派生 |
-| 容器和网络 | `<项目>-backend-1`、`<项目>-web-1`、`<项目>_default` |
-| 镜像 | `neocloud-api:<版本>-<架构>`、`neocloud-web:<版本>-<架构>` |
-| 端口 | 宿主机 `0.0.0.0:4180` 映射到 Web 容器 `4173/tcp`。Go 的 `8080` 和 `9090` 在容器网络内 |
+| 容器和网络 | 托管版使用 `<项目>-managed-1`。双镜像版使用 `<项目>-backend-1` 和 `<项目>-web-1`。网络为 `<项目>_default` |
+| 镜像 | 托管版为 `neocloud-managed:<版本>-<架构>`。双镜像版为 `neocloud-api:<版本>-<架构>` 和 `neocloud-web:<版本>-<架构>` |
+| 端口 | 宿主机 `0.0.0.0:4180` 映射到托管 Web `8080/tcp` 或双镜像 Web `4173/tcp`。管理端口留在容器内部 |
 
 #### 安装参数
 
@@ -40,17 +40,18 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 | `--name NAME` | 从安装目录派生 | 指定 Compose 项目名，影响容器、网络和名称保留卷。需要 `INSTANCE_LAYOUT=1` |
 | `--data-dir DIR` | 安装目录的 `data/` | 指定持久化路径。相对路径以安装目录为基准。需要 `INSTANCE_LAYOUT=1` |
 | `--bind IP` | `0.0.0.0` | 宿主机监听 IP。`127.0.0.1` 仅供本机、SSH 隧道或本机反向代理。IPv6 例如 `[::1]` |
-| `--port PORT` | 一键命令 `4180`，Release 安装器 `4173` | 宿主机 Web 端口，范围 1024–65535。容器 Web 端口固定为 `4173` |
+| `--port PORT` | 一键命令 `4180`，Release 安装器 `4173` | 宿主机 Web 端口，范围 1024–65535 |
 | `--public-url ORIGIN` | 空 | 浏览器使用的可选公开地址，例如 `https://drive.example.com`。只接受 HTTP(S) 根 Origin，省略路径、尾斜杠、查询、片段及凭据 |
 | `--allow-origin ORIGIN` | 无额外 Origin | 单次允许一个精确的跨域 Origin，可重复，支持最多 32 项 Origin 配置（包含显式公开地址）。同源网页通常省略 |
 | `--allow-http` | 无 HTTPS 公开地址时允许 HTTP | 显式使用 HTTP Cookie 模式。公网 HTTPS 部署填 HTTPS 地址并省略此参数 |
 | `--version TAG` | 在线为最新正式标签，离线读 `version.txt` | 指定附件齐全的正式标签 |
+| `--runtime managed\|legacy` | 在线入口按签名附件选择，直接运行 Release 安装器默认 `legacy` | 明确选择托管镜像或双镜像版 |
 | `--release-dir DIR` | 在线下载 | 读取目标机已有的 Release 附件，启用本地安装或更新路径。参见[离线安装](#自动化与离线安装) |
 | `--trust-dir DIR` | 实例已保存的信任目录 | 指定独立准备的 Sigstore 信任目录。首次签名离线安装需显式提供 |
 | `--wait-timeout SECONDS` | `120` | 安装器等待启动就绪的秒数，范围 5–600 |
 | `--yes`、`-y` | 交互式向导 | 省略子命令时可跳过向导，使用默认或显式参数安装。`install` 子命令本身即可非交互运行 |
-| `--enable-web-management` | 关闭 | 完成安装后启用同址网页维护。需要 systemd、Cosign 和宿主机管理权限 |
-| `--trusted-proxy IP` | 无 | 启用网页维护时，指定直接连接维护网关的反代 IP。只在使用该网关的反代部署中需要 |
+| `--enable-web-management` | 关闭 | 双镜像版启用同址网页维护。需要 systemd、Cosign 和宿主机管理权限 |
+| `--trusted-proxy IP` | 无 | HTTPS 反代实际直接连接托管容器或旧维护网关的 IP |
 
 ### 自定义实例与安装检查
 
@@ -61,7 +62,7 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
   --data-dir /mnt/cloud-data/cloud-main --bind 127.0.0.1 --port 44180
 ```
 
-本例在 `http://127.0.0.1:44180/setup` 设置实例，令牌位于 `/opt/neocloud-main/.control/setup-token`。项目名以小写字母或数字开头，最多 40 个字符，可含小写字母、数字、下划线和短横线。本例创建 `cloud-main-backend-1`、`cloud-main-web-1`、`cloud-main_default` 和名称保留卷 `cloud-main-instance`。该卷在容器停止后仍保留实例名称。相同版本和架构的实例共用镜像。
+本例在 `http://127.0.0.1:44180/setup` 设置实例，令牌位于 `/opt/neocloud-main/.control/setup-token`。项目名以小写字母或数字开头，最多 40 个字符，可含小写字母、数字、下划线和短横线。名称保留卷 `cloud-main-instance` 在容器停止后仍保留实例名称。相同版本和架构的实例共用镜像。
 
 首次安装使用可创建或为空的专用数据目录。独立数据盘使用挂载点下的子目录。数据目录不能是挂载点本身、安装目录或安装目录的上级。项目名与解析后的数据位置在安装后固定，升级沿用此实例的真实路径。第二个实例需要独立的安装目录、数据路径、项目名和空闲端口。
 
@@ -69,7 +70,29 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 
 ### 安装向导
 
-准备好 Cosign 并下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示确认安装目录、监听地址和网页运维。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4180`。需要其他端口时，在命令末尾加 `--port`。安装中断后，可用向导中确认的目录和原版本重新运行安装命令。[安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示确认安装目录和监听地址。双镜像向导需要已安装的 Cosign，并可选择启用宿主网关。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4180`。需要其他端口时，在命令末尾加 `--port`。安装中断后，可用向导中确认的目录和原版本重新运行安装命令。[安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+
+### 托管容器
+
+系统所有者在「系统更新」检查、升级或兼容回退。容器内的 `neocloud-host` 下载并验签 `managed-full` 附件，排空旧请求并成对切换 Go 和 Web。应用升级期间沿用容器，交接超出等待预算的请求可能收到带重试提示的 503。`install.sh status` 分别显示托管镜像和实际程序版本。需要换宿主程序或基础镜像时，执行 `install.sh update-runtime --version vX.Y.Z`。[原生整包的升级与回退](backend-archive.md#更新与备份恢复)
+
+指定托管正式标签可用 `bash scripts/deploy-docker.sh up --version vX.Y.Z --dir /opt/neocloud`。断网安装时，在发布附件目录准备与架构匹配的 `_docker-managed.tar.gz`、`_managed-full.zip`、`install.sh`、`version.txt`、`checksums.txt` 和 `checksums.txt.sigstore.json`，独立准备 Sigstore 信任目录。先按下面的离线流程核验安装器，再执行 `install.sh install --runtime managed --release-dir <附件目录> --trust-dir <信任目录>`。已有验签缓存的容器可离线重启。
+
+#### 接管已有双镜像实例
+
+支持同时公开发布了 Docker 包和同版本原生整包的正式实例。v0.4.3、v0.4.4 可直接接管。更早版本先按原安装器流程升级到可接管版本。下载本文开头的在线安装入口，在维护窗口执行下面的命令，目录使用原实例路径。
+
+```bash
+sudo -H bash ./neocloud-install.sh migrate-managed --dir /root/neocloud
+```
+
+脚本先预检当前版本和提交，再停止旧服务、校验完整备份，以相同应用版本启动托管容器。保留原 Compose 项目名、SQLite、文件、传输暂存、端口和 `runtime.env`。使用 HTTPS 反代时，保留原代理地址和 Host 转发，确保 `PUBLIC_ORIGIN` 指向原站点，必要时用 `--trusted-proxy <容器看到的直连代理IP>` 指定精确地址。端口绑定为本机回环时，脚本可使用现有 Compose 网络的 IPv4 网关。切换后从原 HTTPS 地址核对页面和同源写入口。接管失败时，脚本会先停候选，再按原状态尝试启动旧服务。可用同一命令重试，已校验的迁移前备份留在 `backups/`。
+
+部署脚本的 `--version` 选择托管镜像标签，初始应用仍使用旧实例版本。离线接管通过新版签名 `install.sh` 执行 `migrate-managed --release-dir <托管发布目录> --initial-release-dir <旧版整包发布目录> --trust-dir <信任目录> --offline`。源码构建及自行编写的 Compose 继续使用各自的部署流程。
+
+#### 托管备份与恢复
+
+`install.sh backup` 停服生成校验过的完整备份，包含数据归档、托管状态、配置及实例布局记录。运行中的实例在备份后恢复服务。将对应签名镜像归档与备份保存在实例之外。恢复前用 `sha256sum --check checksums.txt` 校验，在维护窗口停止本实例，另存当前数据、托管状态和配置。将备份中的 `data.tar.gz` 和 `native-state.tar.gz` 分别解到独立暂存目录，保留原文件所有权和权限。恢复记录中的托管镜像和配置，按原路径切换数据目录及 `.control/managed-runtime/native-state`，再启动并核对 Go、Web、账号登录和抽样文件。选择迁移前的旧格式恢复点时，使用对应双镜像版本和原恢复工具。[数据库迁移与回滚](migration-and-rollback.md)
 
 ### 自动化与离线安装
 
@@ -360,9 +383,9 @@ bash scripts/deploy-docker.sh up --config ./deploy.env
 
 ## 网页运维
 
-「系统更新」列出的 GitHub 附件是发布清单。网页升级取决于当前访问入口能否连接本实例的更新执行器。原生整包通过 [Go 宿主](backend-archive.md#运行原生-go-与-web-整包)执行更新。Docker 正式版由宿主网关接管原 Web 端口，升级期间容器停服后仍可在同一地址查看进度。从源码构建的 Docker 实例使用[原部署脚本更新](#从源码部署)。
+托管容器和原生整包在「系统更新」直接通过 Go 宿主升级，见[托管容器](#托管容器)和[原生整包](backend-archive.md#运行原生-go-与-web-整包)。以下宿主网关流程用于双镜像 Docker 正式版。源码构建使用[原部署脚本更新](#从源码部署)。
 
-**一键安装的 Docker 实例默认通过命令行维护。** v0.4.3 已提供 Linux amd64 和 arm64 的网页维护工具。在默认安装的服务器上先核对当前版本和目标版本，这两步可以在演示站运行时执行。
+**双镜像 Docker 实例默认通过命令行维护。** v0.4.3 已提供 Linux amd64 和 arm64 的网页维护工具。先核对当前版本和目标版本，这两步可在实例运行时执行。
 
 ```bash
 sudo /root/neocloud/install.sh status

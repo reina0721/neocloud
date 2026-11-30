@@ -27,7 +27,9 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 安装完成后，打开 `http://服务器IP:4180/setup`，用 `sudo cat /root/neocloud/.control/setup-token` 读取一次性设置令牌，创建管理员。[首次设置、改端口与安装排障](docs/operations/neocloud-deployment.md#安装指定正式版)
 
-希望在后台更新的话，可在首次安装命令末尾加 `--enable-web-management`，为同一实例接入原 Web 端口的宿主维护网关。这需要 systemd、Compose 2.24.4 或更新版本，以及已安装的 Cosign。新版网关支持用公网 HTTP 申请升级和查看进度，系统所有者通过受信 HTTPS 或本机回环批准。[启用网页运维](docs/operations/neocloud-deployment.md#网页运维)
+有托管镜像附件的正式版默认安装托管容器。系统所有者可以在「系统更新」升级 Go 和 Web，应用换版期间沿用同一个容器。已有双镜像实例可在维护窗口原地接管。[托管容器与旧实例接管](docs/operations/neocloud-deployment.md#托管容器)
+
+双镜像版可用 `--enable-web-management` 接入宿主维护网关。网关支持用公网 HTTP 申请升级和查看进度，系统所有者通过受信 HTTPS 或本机回环批准。[双镜像版网页运维](docs/operations/neocloud-deployment.md#网页运维)
 
 ### 其他部署方式
 

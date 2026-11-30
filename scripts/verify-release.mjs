@@ -41,8 +41,9 @@ export function requiredAssets(tag) {
     ...managedArchives.map((name) => name + ".spdx.json"),
     ...["amd64", "arm64"].flatMap((arch) => [
       `neocloud_${tag}_linux_${arch}_docker.tar.gz`,
+      `neocloud_${tag}_linux_${arch}_docker-managed.tar.gz`,
       `neocloud-maintenance_${tag}_linux_${arch}`,
-      ...["api", "web"].map(
+      ...["api", "web", "managed"].map(
         (kind) => `neocloud-${kind}_${tag}_${arch}.spdx.json`,
       ),
     ]),
@@ -57,6 +58,22 @@ async function digest(path) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
   return hash.digest("hex");
+}
+
+function dockerArchive(path, expectedMembers) {
+  const names = execFileSync("tar", ["-tzf", path], { encoding: "utf8" })
+    .trim()
+    .split(/\r?\n/)
+    .sort();
+  assert.deepEqual(names, expectedMembers);
+  const read = (name) => execFileSync("tar", ["-xOzf", path, name]);
+  const manifest = new Map();
+  for (const line of read("manifest.txt").toString("utf8").trim().split(/\r?\n/)) {
+    const at = line.indexOf("=");
+    assert.ok(at > 0 && !manifest.has(line.slice(0, at)), "镜像清单无效");
+    manifest.set(line.slice(0, at), line.slice(at + 1));
+  }
+  return { read, manifest };
 }
 
 export async function verifyAssets({
@@ -137,39 +154,19 @@ export async function verifyAssets({
     } finally {
       await tool.close();
     }
-    const path = join(
-      directory,
-      `neocloud_${tag}_linux_${arch}_docker.tar.gz`,
-    );
-    const names = execFileSync("tar", ["-tzf", path], { encoding: "utf8" })
-      .trim()
-      .split(/\r?\n/)
-      .sort();
-    assert.deepEqual(names, [
-      "compose.yaml",
-      "images.env",
-      "images.tar",
-      "install.sh",
-      "manifest.txt",
-    ]);
-    const manifest = new Map();
-    for (const line of execFileSync("tar", ["-xOzf", path, "manifest.txt"], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split(/\r?\n/)) {
-      const at = line.indexOf("=");
-      assert.ok(at > 0 && !manifest.has(line.slice(0, at)), "镜像清单无效");
-      manifest.set(line.slice(0, at), line.slice(at + 1));
-    }
-    for (const [key, value] of Object.entries({
+    const identities = {
       FORMAT: "1",
       INSTANCE_LAYOUT: "1",
       OFFLINE_MAINTENANCE: "1",
       VERSION: tag,
       ARCH: arch,
       COMMIT: sha,
-    }))
+    };
+    const { read, manifest } = dockerArchive(
+      join(directory, `neocloud_${tag}_linux_${arch}_docker.tar.gz`),
+      ["compose.yaml", "images.env", "images.tar", "install.sh", "manifest.txt"],
+    );
+    for (const [key, value] of Object.entries(identities))
       assert.equal(
         manifest.get(key),
         value,
@@ -178,13 +175,31 @@ export async function verifyAssets({
     for (const key of ["API_ID", "WEB_ID"])
       assert.match(manifest.get(key), /^sha256:[a-f0-9]{64}$/);
     assert.equal(
-      execFileSync("tar", ["-xOzf", path, "images.env"], { encoding: "utf8" }),
+      read("images.env").toString("utf8"),
       `API_IMAGE=neocloud-api:${tag}-${arch}\nWEB_IMAGE=neocloud-web:${tag}-${arch}\n`,
     );
-    assert.deepEqual(
-      execFileSync("tar", ["-xOzf", path, "install.sh"]),
-      await readFile(installerPath),
+    assert.deepEqual(read("install.sh"), await readFile(installerPath));
+
+    const managed = dockerArchive(
+      join(directory, `neocloud_${tag}_linux_${arch}_docker-managed.tar.gz`),
+      ["compose.yaml", "images.env", "images.tar", "manifest.txt"],
     );
+    const image = `neocloud-managed:${tag}-${arch}`;
+    const managedIdentities = {
+      ...identities,
+      NETWORK: "1",
+      ENTRYPOINT: "1",
+      MANAGED_IMAGE: image,
+    };
+    for (const [key, value] of Object.entries(managedIdentities))
+      assert.equal(
+        managed.manifest.get(key),
+        value,
+        `托管镜像身份不符：${arch}/${key}`,
+      );
+    assert.equal(managed.manifest.size, Object.keys(managedIdentities).length + 1);
+    assert.match(managed.manifest.get("MANAGED_ID"), /^sha256:[a-f0-9]{64}$/);
+    assert.equal(managed.read("images.env").toString("utf8"), `MANAGED_IMAGE=${image}\n`);
   }
 }
 
@@ -193,7 +208,7 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   try {
-    const [command, input, arg, sha] = process.argv.slice(2);
+    const [command, input, arg, sha, installer = "install.sh"] = process.argv.slice(2);
     const payload = JSON.parse(await readFile(input, "utf8"));
     if (command === "draft") {
       console.log(JSON.stringify(selectDraft(payload, arg)));
@@ -204,7 +219,7 @@ if (
         directory: resolve(arg),
         tag: process.env.GITHUB_REF_NAME,
         sha,
-        installerPath: resolve("install.sh"),
+        installerPath: resolve(installer),
       });
       console.log("正式附件、校验和、SBOM 与镜像版本清单通过。");
     }

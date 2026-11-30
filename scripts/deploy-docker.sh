@@ -8,6 +8,8 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 action=up
 requested_dir=
 input_config=
+release_tag=
+trusted_proxy=
 if [[ ${1:-} != -* && $# -gt 0 ]]; then action=$1; shift; fi
 case $action in
   up|plan|status|logs|stop|token) ;;
@@ -17,8 +19,11 @@ while [[ $# -gt 0 ]]; do
   case $1 in
     --dir) [[ -n ${2:-} ]] || fail '--dir 需要安装目录'; requested_dir=$2; shift 2 ;;
     --config) [[ -n ${2:-} ]] || fail '--config 需要配置文件'; input_config=$2; shift 2 ;;
+    --version) [[ ${2:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '--version 需要正式标签'; release_tag=$2; shift 2 ;;
+    --trusted-proxy) [[ -n ${2:-} ]] || fail '--trusted-proxy 需要代理 IP'; trusted_proxy=$2; shift 2 ;;
     -h|--help)
       printf '用法：bash scripts/deploy-docker.sh [up|plan|status|logs|stop|token] [--dir DIR] [--config FILE]\n'
+      printf '部署签名托管整包：bash scripts/deploy-docker.sh up --version vX.Y.Z [--dir DIR] [--config FILE] [--trusted-proxy IP]\n'
       exit 0 ;;
     *) [[ $action == logs ]] || fail "未知参数：$1"; break ;;
   esac
@@ -87,6 +92,24 @@ fi
 control="$state/.control"
 config="$state/deploy.env"
 token_file="$control/setup-token"
+if [[ -n $release_tag ]]; then
+  [[ $action == up ]] || fail '--version 只适用于 up'
+  [[ ! -f $control/instance ]] || fail '此目录由源码部署管理，请为签名托管整包选择独立目录'
+  args=(--runtime managed --version "$release_tag" --dir "$state" --name "$project"
+    --data-dir "${DATA_DIR:-./data}" --port "$WEB_PORT" --bind "$WEB_BIND")
+  if [[ -n $PUBLIC_ORIGIN ]]; then args+=(--public-url "$PUBLIC_ORIGIN"); fi
+  case $ALLOW_INSECURE_HTTP in
+    true) args+=(--allow-http) ;;
+    false) args+=(--no-allow-http) ;;
+    '') ;;
+    *) fail 'ALLOW_INSECURE_HTTP 只接受空值、true 或 false' ;;
+  esac
+  if [[ -n ${ALLOWED_ORIGINS:-} ]]; then args+=(--allowed-origins-json "$ALLOWED_ORIGINS"); fi
+  if [[ -n ${SITE_ORIGINS:-} ]]; then args+=(--site-origins-json "$SITE_ORIGINS"); fi
+  if [[ -n $trusted_proxy ]]; then args+=(--trusted-proxy "$trusted_proxy"); fi
+  exec bash "$root/scripts/install-docker-online.sh" "${args[@]}"
+fi
+[[ -z $trusted_proxy ]] || fail '--trusted-proxy 用于部署签名托管整包'
 new=false
 if [[ ! -f $control/instance ]]; then
   new=true

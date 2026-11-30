@@ -58,6 +58,8 @@ jobs:
         run: |
           go test -p 2 ./... -count=1
           node --test scripts/release-config.test.mjs scripts/verify-release.test.mjs scripts/install.test.mjs scripts/verify-elf-platform.test.mjs scripts/docker-image-config-id.test.mjs
+          bash scripts/docker-managed.test.sh
+          bash scripts/docker-managed-migration.test.sh
       - name: Install pinned release tools
         run: |
           tool_dir="$(node scripts/project-layout.mjs --field toolsRoot)"
@@ -121,6 +123,9 @@ jobs:
           go-version-file: go.mod
       - name: Build paired offline images
         run: bash scripts/build-docker-release.sh --version "${GITHUB_REF_NAME}" --arch "${{ matrix.arch }}" --out dist/docker
+      - name: Build the managed host image archive
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: bash scripts/build-docker-managed-release.sh --version "${GITHUB_REF_NAME}" --arch "${{ matrix.arch }}" --out dist/docker
       - name: Build host maintenance command
         run: |
           binary="$PWD/dist/docker/neocloud-maintenance_${GITHUB_REF_NAME}_linux_${{ matrix.arch }}"
@@ -130,7 +135,9 @@ jobs:
       - name: Produce image SBOMs
         run: |
           GOBIN="${RUNNER_TEMP}/release-tools" go install github.com/anchore/syft/cmd/syft@v1.50.0
-          for service in api web; do
+          services=(api web)
+          if [[ "$GITHUB_REF_NAME" != *-* ]]; then services+=(managed); fi
+          for service in "${services[@]}"; do
             "${RUNNER_TEMP}/release-tools/syft" "docker:neocloud-${service}:${GITHUB_REF_NAME}-${{ matrix.arch }}" \
               --output "spdx-json=dist/docker/neocloud-${service}_${GITHUB_REF_NAME}_${{ matrix.arch }}.spdx.json"
           done
@@ -288,6 +295,7 @@ jobs:
           sha256sum --check "checksums-arm64.txt"
           sha256sum -- "neocloud_"*_docker.tar.gz "neocloud-maintenance_"* install.sh version.txt *.spdx.json >> ../complete/checksums.txt
           if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            sha256sum -- "neocloud_"*_docker-managed.tar.gz >> ../complete/checksums.txt
             (cd ../managed-go && sha256sum -- *_managed-go.zip *_managed-full.zip *_managed-go.zip.spdx.json *_managed-full.zip.spdx.json) >> ../complete/checksums.txt
           fi
           LC_ALL=C sort -u -k2 ../complete/checksums.txt -o ../complete/checksums.txt
@@ -307,6 +315,7 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" "dist/docker/neocloud_"*_docker.tar.gz dist/docker/install.sh \
             dist/docker/version.txt dist/docker/*.spdx.json "dist/docker/neocloud-maintenance_"* dist/complete/checksums.txt dist/complete/checksums.txt.sigstore.json --clobber
           if [[ "$GITHUB_REF_NAME" != *-* ]]; then
+            gh release upload "${GITHUB_REF_NAME}" "dist/docker/neocloud_"*_docker-managed.tar.gz --clobber
             gh release upload "${GITHUB_REF_NAME}" dist/managed-go/*_managed-go.zip dist/managed-go/*_managed-full.zip \
               dist/managed-go/*_managed-go.zip.spdx.json dist/managed-go/*_managed-full.zip.spdx.json --clobber
           fi
@@ -320,7 +329,7 @@ jobs:
 
   docker-acceptance:
     name: Signed Docker install smoke / ${{ matrix.arch }}
-    needs: assemble-release
+    needs: [release, assemble-release]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 55
     permissions:
@@ -349,6 +358,11 @@ jobs:
         with:
           name: release-signature
           path: ${{ runner.temp }}/docker-candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ !contains(github.ref_name, '-') }}
+        with:
+          name: managed-go-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/docker-candidate
       - name: Verify, install and probe the signed Docker package
         shell: bash
         env:
@@ -361,6 +375,24 @@ jobs:
           node scripts/test-docker-release.mjs --artifact-smoke --release-dir "$RUNNER_TEMP/docker-candidate" \
             --version "$GITHUB_REF_NAME" --arch "$ARCH" --commit "$GITHUB_SHA" \
             --trace "$RUNNER_TEMP/docker-smoke-$ARCH.json"
+      - name: Install the signed managed package and migrate a previous Docker instance
+        if: ${{ !contains(github.ref_name, '-') }}
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_STABLE: ${{ needs.release.outputs.previous-stable }}
+        run: |
+          export NEOCLOUD_COSIGN="$RUNNER_TEMP/release-tools/cosign"
+          export NEOCLOUD_OFFLINE_TRUST_DIR="$RUNNER_TEMP/offline-trust"
+          previous_commit=$(git ls-remote origin "refs/tags/${PREVIOUS_STABLE}^{}" | cut -f1)
+          gh release download "$PREVIOUS_STABLE" --dir "$RUNNER_TEMP/docker-previous" \
+            --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
+            --pattern "neocloud_${PREVIOUS_STABLE}_linux_${ARCH}_docker.tar.gz" \
+            --pattern "neocloud_${PREVIOUS_STABLE}_linux_${ARCH}_managed-full.zip"
+          node scripts/test-docker-managed-release.mjs --release-dir "$RUNNER_TEMP/docker-candidate" \
+            --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --arch "$ARCH" \
+            --previous-dir "$RUNNER_TEMP/docker-previous" --previous-version "$PREVIOUS_STABLE" --previous-commit "$previous_commit"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
         with:
@@ -469,7 +501,9 @@ jobs:
           for name in checksums.txt checksums.txt.sigstore.json; do
             cmp -- "$RUNNER_TEMP/accepted-signature/$name" "$RUNNER_TEMP/release-assets/$name"
           done
-          node scripts/verify-release.mjs assets "${RUNNER_TEMP}/release.json" "${RUNNER_TEMP}/release-assets" "${GITHUB_SHA}"
+          bash scripts/bundle-docker-installer.sh "${RUNNER_TEMP}/expected-install.sh"
+          node scripts/verify-release.mjs assets "${RUNNER_TEMP}/release.json" "${RUNNER_TEMP}/release-assets" "${GITHUB_SHA}" \
+            "${RUNNER_TEMP}/expected-install.sh"
           for target in windows/amd64 linux/amd64 linux/arm64; do
             os=${target%/*}
             arch=${target#*/}
@@ -530,6 +564,24 @@ jobs:
           node scripts/test-docker-release.mjs --artifact-smoke --public-installer "$RUNNER_TEMP/public-install.sh" \
             --version "$GITHUB_REF_NAME" --arch amd64 --commit "$GITHUB_SHA" \
             --trace "$RUNNER_TEMP/docker-smoke-online-amd64.json"
+      - name: Upgrade a managed Docker instance from the owner Web page
+        timeout-minutes: 30
+        run: |
+          npm install --global pnpm@10.22.0
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend exec playwright install --with-deps chromium
+          export NEOCLOUD_COSIGN="$RUNNER_TEMP/release-tools/cosign"
+          export NEOCLOUD_OFFLINE_TRUST_DIR="$RUNNER_TEMP/offline-trust"
+          bash scripts/prepare-offline-trust.sh "$NEOCLOUD_OFFLINE_TRUST_DIR"
+          previous_commit=$(git rev-parse "refs/tags/${PREVIOUS_STABLE}^{commit}")
+          gh release download "$PREVIOUS_STABLE" --dir "$RUNNER_TEMP/docker-previous" \
+            --pattern install.sh --pattern version.txt --pattern checksums.txt --pattern checksums.txt.sigstore.json \
+            --pattern "neocloud_${PREVIOUS_STABLE}_linux_amd64_docker.tar.gz" \
+            --pattern "neocloud_${PREVIOUS_STABLE}_linux_amd64_managed-full.zip"
+          node scripts/test-docker-managed-release.mjs --release-dir "$RUNNER_TEMP/release-assets" \
+            --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --arch amd64 \
+            --previous-dir "$RUNNER_TEMP/docker-previous" --previous-version "$PREVIOUS_STABLE" \
+            --previous-commit "$previous_commit" --apply-public-update
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ always() }}
         with:
