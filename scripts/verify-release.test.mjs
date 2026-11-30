@@ -80,6 +80,10 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
   assert.match(files, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/workspace-acceptance\/files'/);
   assert.match(files, /node scripts\/dev\.mjs --preview[\s\S]+auth\/setup-policy[\s\S]+playwright test --config playwright\.files\.config\.ts/);
   assert.match(files, /kill -TERM "\$preview_pid"[\s\S]+trap cleanup EXIT/);
+  assert.match(files, /environment: development\n\s+level: info[\s\S]+addr: 127\.0\.0\.1:8120[\s\S]+addr: 127\.0\.0\.1:9120/);
+  assert.match(files, /print_preview_diagnostics "\$exit_status"[\s\S]+print_preview_diagnostics timeout/);
+  assert.match(files, /Buffer\.alloc\(Math\.min\(size, 16384\)\)/);
+  assert.doesNotMatch(files, /\b(?:cat|tail)\s+"?\$(?:NEOCLOUD_FILE_TEST_ACCESS|preview_log)/);
   assert.deepEqual([...files.matchAll(/file-tests\/([\w-]+)\.spec\.ts/g)].map((match) => match[1]),
     ["explorer", "density", "archives", "direct-links", "annotations", "downloads"]);
   assert.match(files, /\.stats\.skipped == 0/);

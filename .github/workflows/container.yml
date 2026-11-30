@@ -175,11 +175,18 @@ jobs:
           mkdir "$preview"
           # This fixture alone may fetch the loopback source started by downloads.spec.ts.
           cat > "$preview/config.yaml" <<'YAML'
+          logger:
+            environment: development
+            level: info
           database:
             driver: sqlite
             dsn: app.db
           auth:
             mode: session
+          http:
+            addr: 127.0.0.1:8120
+          management:
+            addr: 127.0.0.1:9120
           storage:
             driver: local
             local:
@@ -211,25 +218,74 @@ jobs:
           trap cleanup EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
-          node scripts/dev.mjs --preview > "$RUNNER_TEMP/neocloud-files-preview.log" 2>&1 &
-          preview_pid=$!
+          preview_log="$RUNNER_TEMP/neocloud-files-preview.log"
           origin=http://127.0.0.1:4180
-          deadline=$((SECONDS+720))
+          started=$SECONDS
+          deadline=$((started+720))
+          print_preview_diagnostics() {
+            printf '预览启动耗时 %ss，进程状态 %s。\n' "$((SECONDS-started))" "$1"
+            for file in .tools/neocloud-preview "$preview/initialized" "$preview/backend.log" "$preview/frontend.log"; do
+              if [[ -s "$file" ]]; then printf '%s: present\n' "${file##*/}"; else printf '%s: absent\n' "${file##*/}"; fi
+            done
+            for probe in "$origin/login" "$origin/api/console/v1/auth/setup-policy" http://127.0.0.1:8120/api/console/v1/auth/registration-policy http://127.0.0.1:9120/readyz; do
+              status=$(curl --silent --max-time 3 --output /dev/null --write-out '%{http_code}' "$probe") || status=000
+              printf '%s HTTP %s\n' "$probe" "$status"
+            done
+            # Publish only known operational markers from bounded private log tails.
+            node --input-type=module - "$preview_log" "$preview/backend.log" "$preview/frontend.log" <<'NODE'
+          import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+          import { basename } from 'node:path';
+          const signals = [
+            ['dependencies', /同步前端工作区依赖/],
+            ['go-toolchain', /go version go[0-9.]+/],
+            ['migration', /migrat(?:e|ion)|迁移/i],
+            ['backend-start', /application generation|application ready/i],
+            ['next-start', /Next\.js [0-9]|ready in|local:.*127\.0\.0\.1/i],
+            ['preview-csrf-failed', /Preview CSRF request failed/],
+            ['preview-setup-failed', /Preview initialization failed/],
+            ['preview-login-failed', /Preview login verification failed|Preview session did not contain a user/],
+            ['configuration-error', /unknown (?:field|configuration)|invalid config|configuration (?:failed|invalid)|配置校验失败/i],
+            ['resource-unavailable', /no space left on device|permission denied|address already in use|connection refused/i],
+            ['build-error', /build failed|compilation failed|undefined:|does not implement|cannot use/i],
+            ['startup-failed', /启动失败|could not finish|初始设置失败/i],
+          ];
+          for (const path of process.argv.slice(2)) {
+            let descriptor;
+            try { descriptor = openSync(path, 'r'); } catch { continue; }
+            const size = fstatSync(descriptor).size;
+            const buffer = Buffer.alloc(Math.min(size, 16384));
+            const count = readSync(descriptor, buffer, 0, buffer.length, size - buffer.length);
+            closeSync(descriptor);
+            const tail = buffer.toString('utf8', 0, count);
+            const markers = signals.filter(([, pattern]) => pattern.test(tail)).map(([label]) => label);
+            const codes = tail.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|ERR_MODULE_NOT_FOUND|SQLITE_[A-Z0-9_]+|EADDRINUSE|ECONNREFUSED|EACCES|ENOENT|ENOSPC)\b/g) ?? [];
+            const sites = tail.match(/\b(?:cmd|internal|pkg|frontend)\/(?:[\w.-]+\/)*[\w.-]+\.(?:go|tsx?|mjs):\d+:\d+/g) ?? [];
+            const summary = [...new Set([...markers, ...codes.slice(-6), ...sites.slice(-4)])];
+            console.log(`${basename(path)}: ${summary.join(', ') || 'no recognized startup markers'}`);
+          }
+          NODE
+          }
+          node scripts/dev.mjs --preview > "$preview_log" 2>&1 &
+          preview_pid=$!
           until [[ -s "$NEOCLOUD_FILE_TEST_ACCESS" && -s "$preview/initialized" ]] &&
             curl --silent --fail --max-time 5 --head "$origin/login" >/dev/null &&
             curl --silent --fail --max-time 5 "$origin/api/console/v1/auth/setup-policy" | jq -e '.initialized == true' >/dev/null; do
             if ! kill -0 "$preview_pid" 2>/dev/null; then
-              wait "$preview_pid" || true
+              exit_status=0
+              wait "$preview_pid" || exit_status=$?
               preview_pid=''
               echo '::error::隔离预览在测试账号就绪前退出。'
+              print_preview_diagnostics "$exit_status" || true
               exit 1
             fi
             if (( SECONDS >= deadline )); then
               echo '::error::隔离预览未在 12 分钟内完成 Web 与测试账号初始化。'
+              print_preview_diagnostics timeout || true
               exit 1
             fi
             sleep 3
           done
+          printf '隔离预览及测试账号已就绪（%ss）。\n' "$((SECONDS-started))"
           npx --yes pnpm@10.22.0 --dir frontend exec playwright install --with-deps --only-shell chromium
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/neocloud-files-results.json"
           result=0
