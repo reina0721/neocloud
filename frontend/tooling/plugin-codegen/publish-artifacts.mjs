@@ -6,7 +6,7 @@ import writeFileAtomic from 'write-file-atomic';
 /** Windows readers/antivirus may temporarily deny rename; preserve atomic replacement and the final error. */
 export async function withPublicationRetry(
   operation,
-  { platform = process.platform, wait = setTimeout } = {},
+  { platform = process.platform, wait = setTimeout, random = Math.random } = {},
 ) {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -15,10 +15,12 @@ export async function withPublicationRetry(
       if (
         platform !== 'win32' ||
         !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) ||
-        attempt >= 19
+        attempt >= 63
       )
         throw error;
-      await wait(Math.min(25 * 2 ** attempt, 200));
+      const delay = Math.min(25 * 2 ** attempt, 100);
+      // 并行进程不能反复在同一时刻争用目标文件。
+      await wait(delay + Math.floor((delay * random()) / 4));
     }
   }
 }

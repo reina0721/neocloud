@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  VALIDATION_FULL: &full-quality ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-candidate/')) }}
+  VALIDATION_FULL: &full-quality ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
 
 jobs:
   repository:

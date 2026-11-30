@@ -30,13 +30,13 @@ function triggers(workflow) {
   return [...body.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]);
 }
 
-test("候选分支推送与手动 Quality 共用完整门禁，主分支和 PR 保留日常范围", async () => {
+test("主分支与候选分支推送及手动 Quality 共用完整门禁，PR 保留日常范围", async () => {
   const quality = await readWorkflow("quality");
   assert.deepEqual(triggers(quality), ["push", "pull_request", "workflow_dispatch"]);
   assert.match(quality, /^    branches: \[main, 'release-candidate\/\*\*'\]$/m);
   assert.match(
     quality,
-    /^  VALIDATION_FULL: &full-quality \$\{\{ github\.event_name == 'workflow_dispatch' \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/release-candidate\/'\)\) \}\}$/m,
+    /^  VALIDATION_FULL: &full-quality \$\{\{ github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'push' \}\}$/m,
   );
   assert.match(quality, /^      - name: Test repository and release controls\n        if: \*full-quality$/m);
   const fullJobs = ["windows", "linux", "webui-windows", "webui-linux", "docs-windows", "docs-linux", "security"];

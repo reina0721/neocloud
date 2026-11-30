@@ -56,6 +56,8 @@ Windows 完整后端门禁将普通测试和 race 按包串行执行（`-p 1`）
 
 Windows 热重载夹具通过原子替换发布候选配置，仅对并发读取时 Windows 可能返回的 `ERROR_SHARING_VIOLATION`、`ERROR_ACCESS_DENIED` 有界重试；不先删除旧文件，不延长恢复断言预算。原生 Windows 用例会持续占用删除共享，确认重试终止后旧配置与候选配置均完整保留。
 
+前端插件生成器在 Windows 对暂时阻止原子发布的错误进行有界重试。重试间隔带少量随机偏移，避免多个生成进程反复同步竞争。并发测试持续读取正在被替换的模块，并等待所有生成进程结束后清理夹具。
+
 SQLite 等私有数据夹具使用 `testkit.PrivateTempDir`，不依赖测试进程的 umask，不放宽生产目录权限校验。仓库源码边界检查跳过运行数据、依赖与构建目录，不遍历已有生产数据库。
 
 ## 停止条件、耗时与证据
@@ -68,7 +70,7 @@ SQLite 等私有数据夹具使用 `testkit.PrivateTempDir`，不依赖测试进
 
 ## CI
 
-自动 `Quality` 在 PR 和 `main` push 执行工作流语法、文档链接和仓库产物检查。涉及 OpenAPI 的 PR 比较基分支契约。其他日常分支的检查由对应 PR 触发。
+推送到 `main` 或 `release-candidate/**` 会运行完整 `Quality`，覆盖 Windows 与 Linux 的后端、前端和文档检查，以及仓库与发布控制、fuzz 和安全扫描。PR 执行工作流语法、文档链接和仓库产物检查，涉及 OpenAPI 时比较基分支契约。其他日常分支的检查由对应 PR 触发。
 
 在 Actions 的手动入口可以运行完整 `Quality`、`Database`、`Container` 和 `Visual review`。它们保留原有平台矩阵、业务用例、fuzz、浏览器和安全扫描。本机工具版本见 `scripts/tool-versions.env`。发布 tag 核对经过本地完整验收的源提交并启动 [Release 产物检查](../operations/release.md#正式发布)。
 

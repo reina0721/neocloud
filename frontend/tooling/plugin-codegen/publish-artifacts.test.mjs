@@ -13,15 +13,20 @@ import {
 test('Windows sharing violations retry without replacing the atomic writer or hiding permanent errors', async () => {
   let calls = 0;
   const waits = [];
-  const options = { platform: 'win32', wait: async (milliseconds) => waits.push(milliseconds) };
+  const options = {
+    platform: 'win32',
+    wait: async (milliseconds) => waits.push(milliseconds),
+    random: () => 0.5,
+  };
   const failure = Object.assign(new Error('sharing violation'), { code: 'EPERM' });
   const result = await withPublicationRetry(async () => {
     if (++calls < 3) throw failure;
     return 'published';
   }, options);
   assert.equal(result, 'published');
-  assert.deepEqual(waits, [25, 50]);
+  assert.deepEqual(waits, [28, 56]);
   calls = 0;
+  waits.length = 0;
   await assert.rejects(
     withPublicationRetry(async () => {
       calls++;
@@ -29,7 +34,8 @@ test('Windows sharing violations retry without replacing the atomic writer or hi
     }, options),
     (error) => error === failure,
   );
-  assert.equal(calls, 20);
+  assert.equal(calls, 64);
+  assert.ok(waits.reduce((total, delay) => total + delay, 0) < 8_000);
   calls = 0;
   await assert.rejects(
     withPublicationRetry(
@@ -81,7 +87,7 @@ test('independent generators publish complete modules while a reader is active',
     }
   `;
   let finished = false;
-  const writers = Promise.all(
+  const writers = Promise.allSettled(
     ['b', 'c'].map(
       (letter) =>
         new Promise((resolve, reject) => {
@@ -104,6 +110,7 @@ test('independent generators publish complete modules while a reader is active',
     finished = true;
   });
   let reads = 0;
+  let results;
   try {
     while (!finished) {
       assert.ok(
@@ -113,8 +120,9 @@ test('independent generators publish complete modules while a reader is active',
       reads++;
     }
   } finally {
-    await writers;
+    results = await writers;
   }
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
   assert.ok(reads > 0);
   assert.ok(texts.slice(1).includes(await readFile(path, 'utf8')));
 });
