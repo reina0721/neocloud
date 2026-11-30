@@ -57,7 +57,7 @@ test("候选分支推送与手动 Quality 共用完整门禁，主分支和 PR �
 test("公开 HTTP 维护验收由专用分支触发并使用已签名正式版", async () => {
   const container = await readWorkflow("container");
   assert.deepEqual(triggers(container), ["push", "workflow_dispatch"]);
-  assert.match(container, /^    branches: \[maintenance-acceptance\/public-http, workspace-acceptance\/files\]$/m);
+  assert.match(container, /^    branches: \[maintenance-acceptance\/public-http, workspace-acceptance\/files, workspace-acceptance\/management\]$/m);
   for (const job of ["smoke", "web-smoke"]) {
     assert.match(
       container,
@@ -77,7 +77,7 @@ test("公开 HTTP 维护验收由专用分支触发并使用已签名正式版",
 test("真实文件工作区验收使用独立分支和隔离预览", async () => {
   const container = await readWorkflow("container");
   const files = /^  files-acceptance:\n([\s\S]+)$/m.exec(container)?.[1] ?? "";
-  assert.match(files, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/workspace-acceptance\/files'/);
+  assert.match(files, /github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/workspace-acceptance\/'\)/);
   assert.match(files, /node scripts\/dev\.mjs --preview[\s\S]+auth\/setup-policy[\s\S]+playwright test --config playwright\.files\.config\.ts/);
   assert.match(files, /kill -TERM "\$preview_pid"[\s\S]+trap cleanup EXIT/);
   assert.match(files, /environment: development\n\s+level: info[\s\S]+addr: 127\.0\.0\.1:8120[\s\S]+addr: 127\.0\.0\.1:9120/);
@@ -85,7 +85,9 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
   assert.match(files, /Buffer\.alloc\(Math\.min\(size, 16384\)\)/);
   assert.doesNotMatch(files, /\b(?:cat|tail)\s+"?\$(?:NEOCLOUD_FILE_TEST_ACCESS|preview_log)/);
   assert.deepEqual([...files.matchAll(/file-tests\/([\w-]+)\.spec\.ts/g)].map((match) => match[1]),
-    ["explorer", "density", "archives", "direct-links", "annotations", "downloads", "management-density", "sharing-experience"]);
+    ["management-density", "explorer", "density", "archives", "direct-links", "annotations", "downloads", "sharing-experience"]);
+  assert.match(files, /management_spec=file-tests\/management-density\.spec\.ts\n\s+specs=\("\$management_spec"\)\n\s+if \[\[ "\$GITHUB_REF_NAME" == workspace-acceptance\/files \]\]; then/);
+  assert.match(files, /"\$\{specs\[@\]\}"/);
   assert.match(files, /const location = result\?\.errorLocation \?\? result\?\.error\?\.location/);
   assert.doesNotMatch(files, /(?:result|location)\?*\.(?:message|stack|snippet)|\.error\?*\.(?:message|stack|snippet)/);
   assert.match(files, /\.stats\.skipped == 0/);

@@ -87,3 +87,5 @@ git push --no-follow-tags origin COMMIT_SHA:refs/heads/release-candidate/CANDIDA
 ```bash
 git push --no-follow-tags origin COMMIT_SHA:refs/heads/workspace-acceptance/files
 ```
+
+只复验管理概览和用户工作区时，可以推送到 `workspace-acceptance/management`。该分支复用相同真实后端和浏览器，只运行 `management-density.spec.ts`。

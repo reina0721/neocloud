@@ -2,7 +2,7 @@ name: Container
 
 on:
   push:
-    branches: [maintenance-acceptance/public-http, workspace-acceptance/files]
+    branches: [maintenance-acceptance/public-http, workspace-acceptance/files, workspace-acceptance/management]
   workflow_dispatch:
 
 permissions:
@@ -145,7 +145,7 @@ jobs:
             --baseline "$releases/$BASELINE_TAG" --baseline-version "$BASELINE_TAG" \
             --candidate "$releases/$TARGET_TAG" --version "$TARGET_TAG"
   files-acceptance:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/workspace-acceptance/files' && !github.event.deleted
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/workspace-acceptance/') && !github.event.deleted
     name: Real file workspace / Linux Chromium
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -288,11 +288,18 @@ jobs:
           printf '隔离预览及测试账号已就绪（%ss）。\n' "$((SECONDS-started))"
           npx --yes pnpm@10.22.0 --dir frontend exec playwright install --with-deps --only-shell chromium
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/neocloud-files-results.json"
+          management_spec=file-tests/management-density.spec.ts
+          specs=("$management_spec")
+          if [[ "$GITHUB_REF_NAME" == workspace-acceptance/files ]]; then
+            specs+=(
+              file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts
+              file-tests/direct-links.spec.ts file-tests/annotations.spec.ts file-tests/downloads.spec.ts
+              file-tests/sharing-experience.spec.ts
+            )
+          fi
           result=0
           npx --yes pnpm@10.22.0 --dir frontend exec playwright test --config playwright.files.config.ts \
-            file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts \
-            file-tests/direct-links.spec.ts file-tests/annotations.spec.ts file-tests/downloads.spec.ts \
-            file-tests/management-density.spec.ts file-tests/sharing-experience.spec.ts \
+            "${specs[@]}" \
             --forbid-only --quiet --reporter=json --output "$RUNNER_TEMP/neocloud-files-test-results" \
             > "$RUNNER_TEMP/neocloud-files-playwright.log" 2>&1 || result=$?
           if [[ ! -s "$PLAYWRIGHT_JSON_OUTPUT_FILE" ]]; then
