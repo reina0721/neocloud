@@ -320,8 +320,9 @@ func TestTorrentProductSelectionIsolationAndAtomicPublication(t *testing.T) {
 			t.Fatal("BitTorrent 汇总未保留真实任务名称、类型、身份或状态")
 		}
 	}
-	path := "/native/files/downloads/" + first["id"].(string)
-	selectionPath := "/native/files/torrent-downloads/" + first["id"].(string)
+	taskID := first["id"].(string)
+	path := "/native/files/downloads/" + taskID
+	selectionPath := "/native/files/torrent-downloads/" + taskID
 	other.request(t, "GET", selectionPath, nil, 404)
 	other.request(t, "POST", path+"/cancel", map[string]any{"revision": first["revision"]}, 404)
 	detail := owner.request(t, "GET", selectionPath, nil, 200)
@@ -355,9 +356,13 @@ func TestTorrentProductSelectionIsolationAndAtomicPublication(t *testing.T) {
 		t.Fatal("最终Storage字节与候选不一致")
 	}
 	other.request(t, "GET", "/native/files/"+resultID, nil, 404)
-	// 发布完成后，调度器仍需清理节点任务和候选文件，清除记录使用清理后的版本。
+	// 调度器清理节点任务和候选文件后才释放租约。移除前确认两步均已完成。
 	removable := waitDownloadStateWhen(t, owner, path, "completed", func(task map[string]any) bool {
-		return task["cleanupPending"] == false
+		if task["cleanupPending"] != false {
+			return false
+		}
+		adminTask := owner.request(t, "GET", taskCatalog+"/bittorrent/"+taskID, nil, 200)
+		return adminTask["cleanable"] == true && adminTask["revision"] == task["revision"]
 	})
 	owner.request(t, "POST", path+"/remove", map[string]any{"revision": removable["revision"]}, 200)
 	after, _ := transferBytes(t, owner, "GET", "/files/"+entryID+"/content", nil, nil, 200)
