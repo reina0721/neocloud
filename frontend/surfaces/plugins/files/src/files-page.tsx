@@ -85,32 +85,25 @@ import {
 } from '../../../src/files/view-options';
 import { useWorkspaceCreate, useWorkspaceRevision } from '../stores/workspace';
 import { ActiveFilterChips } from './active-filter-chips';
-import { AdvancedSearchDialog } from './advanced-search-dialog';
-import { AnnotationPanel } from './annotation-panel';
 import { FileItem, FileListHeader, type FileSelectionGesture } from './file-item';
 import { FileCategoryMenu } from './file-categories';
 import { CursorFilePagination, NumberedFilePagination } from './file-pagination';
 import { PinDialog } from './pinned-links';
-import { ShareDialog } from './share-dialog';
 import { directLinkBatchLimit } from '../../../src/files/direct-links';
 import { SaveShortcutDialog, ShortcutActionDialog } from './shortcut-dialogs';
-import { TagsBatchDialog } from './tags-batch-dialog';
 import { TagBadges } from './tag-badges';
 import { useFileTime } from './use-file-time';
 import { useFileActionFeedback } from './use-file-action-feedback';
 import type { Preferences } from '../../../src/preferences-model';
-import { VersionsPanel } from './versions-panel';
 import { ViewOptionsDialog } from './view-options-dialog';
 import { useCursorFileFeed } from './use-cursor-file-feed';
 import { useFileReader } from './use-file-reader';
-import { QuickFilePreview } from './quick-file-preview';
 import {
   canOpenQuickPreview,
   useQuickFilePreview,
   type PreviewRoute,
 } from './use-quick-file-preview';
 import { useReaderWorkspace } from './reader-workspace-context';
-import { FileApplicationSelection } from './file-reader';
 import { archiveFile } from './file-reader-session';
 import type { TrashPurgeSelection } from '../../../src/files/trash-purge';
 
@@ -119,6 +112,27 @@ const ArchiveCreateDialog = lazy(() =>
   import('./archive-create-dialog').then((module) => ({ default: module.ArchiveCreateDialog })),
 );
 const DirectLinksDialog = lazy(() => import('./direct-links-dialog'));
+const AdvancedSearchDialog = lazy(() =>
+  import('./advanced-search-dialog').then((module) => ({ default: module.AdvancedSearchDialog })),
+);
+const ShareDialog = lazy(() =>
+  import('./share-dialog').then((module) => ({ default: module.ShareDialog })),
+);
+const AnnotationPanel = lazy(() =>
+  import('./annotation-panel').then((module) => ({ default: module.AnnotationPanel })),
+);
+const TagsBatchDialog = lazy(() =>
+  import('./tags-batch-dialog').then((module) => ({ default: module.TagsBatchDialog })),
+);
+const VersionsPanel = lazy(() =>
+  import('./versions-panel').then((module) => ({ default: module.VersionsPanel })),
+);
+const FileApplicationSelection = lazy(() =>
+  import('./file-reader').then((module) => ({ default: module.FileApplicationSelection })),
+);
+const QuickFilePreview = lazy(() =>
+  import('./quick-file-preview').then((module) => ({ default: module.QuickFilePreview })),
+);
 const HistorySettingsDialog = lazy(() =>
   import('./history-preferences-dialog').then((module) => ({
     default: module.HistoryPreferencesDialog,
@@ -2335,17 +2349,19 @@ export function FilesPage({
         </DialogSurface>
       ) : null}
       {advancedOpen ? (
-        <AdvancedSearchDialog
-          filters={filters}
-          search={search}
-          parent={parent}
-          onClose={() => setAdvancedOpen(false)}
-          onApply={(next) => {
-            const encoded = encodeFileFilters(next);
-            setAdvancedOpen(false);
-            navigate({ parent, category, trash: trash ? 'true' : '', filter: encoded });
-          }}
-        />
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <AdvancedSearchDialog
+            filters={filters}
+            search={search}
+            parent={parent}
+            onClose={() => setAdvancedOpen(false)}
+            onApply={(next) => {
+              const encoded = encodeFileFilters(next);
+              setAdvancedOpen(false);
+              navigate({ parent, category, trash: trash ? 'true' : '', filter: encoded });
+            }}
+          />
+        </Suspense>
       ) : null}
       {viewOptionsOpen && preferenceSnapshot ? (
         <ViewOptionsDialog
@@ -2391,7 +2407,9 @@ export function FilesPage({
         </Suspense>
       ) : null}
       {shareTarget ? (
-        <ShareDialog entry={shareTarget} onClose={() => setShareTarget(undefined)} />
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <ShareDialog entry={shareTarget} onClose={() => setShareTarget(undefined)} />
+        </Suspense>
       ) : null}
       {directTargets ? (
         <Suspense>
@@ -2449,39 +2467,53 @@ export function FilesPage({
           }}
         />
       ) : null}
-      <FileApplicationSelection reader={reader} />
-      <QuickFilePreview controller={quickPreview} download={(entry) => void download(entry)} />
+      {reader.picker ? (
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <FileApplicationSelection reader={reader} />
+        </Suspense>
+      ) : null}
+      {quickPreview.preview ? (
+        <Suspense fallback={<p role="status">{t('files.previewLoading')}</p>}>
+          <QuickFilePreview controller={quickPreview} download={(entry) => void download(entry)} />
+        </Suspense>
+      ) : null}
       {versionEntry ? (
-        <VersionsPanel
-          entry={versionEntry}
-          onClose={() => setVersionEntry(undefined)}
-          onSaved={reload}
-        />
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <VersionsPanel
+            entry={versionEntry}
+            onClose={() => setVersionEntry(undefined)}
+            onSaved={reload}
+          />
+        </Suspense>
       ) : null}
       {detail ? (
-        <AnnotationPanel
-          onVersions={() => {
-            setVersionEntry(detail);
-            setDetail(undefined);
-          }}
-          key={detail.id}
-          entry={detail}
-          onClose={() => setDetail(undefined)}
-          onSaved={reload}
-        />
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <AnnotationPanel
+            onVersions={() => {
+              setVersionEntry(detail);
+              setDetail(undefined);
+            }}
+            key={detail.id}
+            entry={detail}
+            onClose={() => setDetail(undefined)}
+            onSaved={reload}
+          />
+        </Suspense>
       ) : null}
       {tagsBatch && listing ? (
-        <TagsBatchDialog
-          mode={tagsBatch.mode}
-          targets={tagsBatch.targets}
-          limits={listing.annotationLimits}
-          onClose={() => setTagsBatch(undefined)}
-          onUpdated={() => {
-            setTagsBatch(undefined);
-            setNotice(t('files.annotations.batchDone'));
-            reload();
-          }}
-        />
+        <Suspense fallback={<p role="status">{t('files.actionLoading')}</p>}>
+          <TagsBatchDialog
+            mode={tagsBatch.mode}
+            targets={tagsBatch.targets}
+            limits={listing.annotationLimits}
+            onClose={() => setTagsBatch(undefined)}
+            onUpdated={() => {
+              setTagsBatch(undefined);
+              setNotice(t('files.annotations.batchDone'));
+              reload();
+            }}
+          />
+        </Suspense>
       ) : null}
       {historySettingsOpen ? (
         <Suspense fallback={<p role="status">{t('files.retention.loading')}</p>}>

@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -25,7 +27,6 @@ import {
   type ReaderPersistence,
 } from '../../../src/files/runtime';
 import { useWorkspaceRevision } from '../stores/workspace';
-import { FileReader } from './file-reader';
 import {
   makeReaderSession,
   readerApplications,
@@ -42,6 +43,10 @@ import {
 import { ReaderDock } from './reader-dock';
 import { MediaShelf } from './media-shelf';
 import type { PreviewHistory } from './use-quick-file-preview';
+
+const FileReader = lazy(() =>
+  import('./file-reader').then((module) => ({ default: module.FileReader })),
+);
 
 const limit = 8;
 const musicApplication = 'music';
@@ -644,73 +649,75 @@ function MountedReader({
             ),
         }}
       >
-        <FileReader
-          session={session}
-          close={close}
-          replaceWithBuiltIn={replaceWithBuiltIn}
-          download={download}
-          changed={onChanged}
-          saved={onChanged}
-          playback={
-            video
-              ? {
-                  presentation,
-                  ...(item.bookmark.position === undefined
-                    ? {}
-                    : { position: item.bookmark.position }),
-                  onPosition(seconds) {
-                    const position = Math.floor(seconds);
-                    patch((current) =>
-                      current.bookmark.position === position
-                        ? current
-                        : { ...current, bookmark: { ...current.bookmark, position } },
-                    );
-                  },
-                }
-              : undefined
-          }
-          moveImage={(delta) => {
-            const current = session.kind === 'media' ? session : undefined;
-            if (!current?.album) return;
-            const index = current.album.index + delta;
-            const target = current.album.entries[index];
-            if (target)
-              onMoveImage({
-                ...current,
-                entry: target,
-                album: { ...current.album, index },
-                savedImageVersion: false,
-                openImageEditor: false,
-              });
-          }}
-          refreshPublishedImage={async (target, signal) => {
-            const { entry: next } = await port.detail(target.id, signal);
-            signal.throwIfAborted();
-            if (next.contentRevision <= target.contentRevision || next.trashedAt !== null)
-              throw new FilesError('conflict');
-            updateMedia((current) =>
-              current.entry.id !== target.id
-                ? current
-                : {
-                    ...current,
-                    entry: next,
-                    savedImageVersion: true,
-                    openImageEditor: false,
-                    ...(current.album
-                      ? {
-                          album: {
-                            ...current.album,
-                            entries: current.album.entries.map((value) =>
-                              value.id === next.id ? next : value,
-                            ),
-                          },
-                        }
-                      : {}),
-                  },
-            );
-            onChanged();
-          }}
-        />
+        <Suspense fallback={<p role="status">{t('files.previewLoading')}</p>}>
+          <FileReader
+            session={session}
+            close={close}
+            replaceWithBuiltIn={replaceWithBuiltIn}
+            download={download}
+            changed={onChanged}
+            saved={onChanged}
+            playback={
+              video
+                ? {
+                    presentation,
+                    ...(item.bookmark.position === undefined
+                      ? {}
+                      : { position: item.bookmark.position }),
+                    onPosition(seconds) {
+                      const position = Math.floor(seconds);
+                      patch((current) =>
+                        current.bookmark.position === position
+                          ? current
+                          : { ...current, bookmark: { ...current.bookmark, position } },
+                      );
+                    },
+                  }
+                : undefined
+            }
+            moveImage={(delta) => {
+              const current = session.kind === 'media' ? session : undefined;
+              if (!current?.album) return;
+              const index = current.album.index + delta;
+              const target = current.album.entries[index];
+              if (target)
+                onMoveImage({
+                  ...current,
+                  entry: target,
+                  album: { ...current.album, index },
+                  savedImageVersion: false,
+                  openImageEditor: false,
+                });
+            }}
+            refreshPublishedImage={async (target, signal) => {
+              const { entry: next } = await port.detail(target.id, signal);
+              signal.throwIfAborted();
+              if (next.contentRevision <= target.contentRevision || next.trashedAt !== null)
+                throw new FilesError('conflict');
+              updateMedia((current) =>
+                current.entry.id !== target.id
+                  ? current
+                  : {
+                      ...current,
+                      entry: next,
+                      savedImageVersion: true,
+                      openImageEditor: false,
+                      ...(current.album
+                        ? {
+                            album: {
+                              ...current.album,
+                              entries: current.album.entries.map((value) =>
+                                value.id === next.id ? next : value,
+                              ),
+                            },
+                          }
+                        : {}),
+                    },
+              );
+              onChanged();
+            }}
+          />
+        </Suspense>
       </ReaderSurfaceContext>
     </div>
   );
