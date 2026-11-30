@@ -29,6 +29,7 @@ const (
 
 type Access interface {
 	Use(context.Context, func(database.Client) error) error
+	WithinReadTx(context.Context, func(context.Context, database.Client, database.Tx) error) error
 	WithinTx(context.Context, func(context.Context, database.Client, database.Tx) error) error
 }
 
@@ -147,6 +148,12 @@ func New(access Access) (*Store, error) {
 func (store *Store) Use(ctx context.Context, use func(*Unit) error) error {
 	return store.access.Use(ctx, func(client database.Client) error {
 		return use(&Unit{client: client})
+	})
+}
+
+func (store *Store) WithinReadTx(ctx context.Context, use func(context.Context, *Unit) error) error {
+	return store.access.WithinReadTx(ctx, func(txCtx context.Context, client database.Client, tx database.Tx) error {
+		return use(txCtx, &Unit{client: client, tx: tx})
 	})
 }
 

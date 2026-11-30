@@ -9,6 +9,7 @@ import (
 
 	"github.com/reina0721/neocloud/internal/module/auth"
 	authmodel "github.com/reina0721/neocloud/internal/module/auth/model"
+	iamservice "github.com/reina0721/neocloud/internal/module/iam/service"
 	httptransport "github.com/reina0721/neocloud/internal/transport/http"
 	"github.com/reina0721/neocloud/internal/transport/http/humabinding"
 )
@@ -40,7 +41,10 @@ func (adapter operationGateAdapter) Authenticate(request *http.Request, security
 	}
 	authenticated, err := source.AuthenticateRequest(request)
 	if err != nil {
-		return nil, httptransport.ErrUnauthenticated
+		if security != humabinding.SecurityWebUISession || errors.Is(err, authmodel.ErrUnauthenticated) || errors.Is(err, iamservice.ErrSessionInvalid) {
+			return nil, httptransport.ErrUnauthenticated
+		}
+		return nil, err
 	}
 	return authenticated, nil
 }

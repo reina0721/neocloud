@@ -252,6 +252,12 @@ type accessFor struct{ resource database.Resource }
 func (a accessFor) Use(ctx context.Context, use func(database.Client) error) error {
 	return database.Borrow(ctx, a.resource.Client(), use)
 }
+func (a accessFor) WithinReadTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
+	return a.Use(ctx, func(client database.Client) error {
+		return client.WithinReadTx(ctx, func(txCtx context.Context, tx database.Tx) error { return use(txCtx, client, tx) })
+	})
+}
+
 func (a accessFor) WithinTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
 	return a.Use(ctx, func(client database.Client) error {
 		return client.WithinTx(ctx, func(txCtx context.Context, tx database.Tx) error { return use(txCtx, client, tx) })

@@ -118,7 +118,15 @@ type gormClient struct {
 	closed atomic.Bool
 }
 
-func (c *gormClient) WithinTx(ctx context.Context, fn func(context.Context, Tx) error) (resultErr error) {
+func (c *gormClient) WithinTx(ctx context.Context, fn func(context.Context, Tx) error) error {
+	return c.withinTx(ctx, nil, fn)
+}
+
+func (c *gormClient) WithinReadTx(ctx context.Context, fn func(context.Context, Tx) error) error {
+	return c.withinTx(ctx, &sql.TxOptions{ReadOnly: true}, fn)
+}
+
+func (c *gormClient) withinTx(ctx context.Context, options *sql.TxOptions, fn func(context.Context, Tx) error) (resultErr error) {
 	if c.unavailable() {
 		return ErrClientUnavailable
 	}
@@ -128,7 +136,7 @@ func (c *gormClient) WithinTx(ctx context.Context, fn func(context.Context, Tx) 
 	if fn == nil {
 		return ErrNilTransactionFunc
 	}
-	tx := c.db.WithContext(ctx).Begin()
+	tx := c.db.WithContext(ctx).Begin(options)
 	if tx.Error != nil {
 		return fmt.Errorf("begin database transaction: %w", translateError(tx.Error))
 	}

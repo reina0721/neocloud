@@ -126,7 +126,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !publicRead && path != "/auth/csrf" && path != "/auth/login" && path != "/auth/register" && path != "/auth/setup" && path != "/auth/registration-policy" {
 		authenticated, err := h.authenticateRequest(r)
 		if err != nil {
-			failure(w, 401, "unauthenticated", "")
+			status, code := sessionAuthenticationFailure(err)
+			failure(w, status, code, "")
 			return
 		}
 		r = authenticated
@@ -156,6 +157,18 @@ func failure(w http.ResponseWriter, status int, code, reason string) {
 	}
 	reply(w, map[string]any{"error": body})
 }
+func sessionAuthenticationFailure(err error) (int, string) {
+	switch {
+	case errors.Is(err, ErrSessionInvalid):
+		return http.StatusUnauthorized, "unauthenticated"
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		problem, _ := httpx.ProblemOf(nil, err)
+		return problem.Status, problem.Code
+	default:
+		return http.StatusInternalServerError, "unavailable"
+	}
+}
+
 func problem(w http.ResponseWriter, err error) {
 	var status *httpx.StatusError
 	if errors.As(err, &status) && status.StatusCode >= 400 && status.StatusCode < 500 {
@@ -467,10 +480,12 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) sessionCookie(value string, maxAge int) *http.Cookie {
+	// #nosec G124 -- CookiePolicy 默认启用 Secure，仅在显式 HTTP 部署时关闭；HttpOnly 与 SameSite 仍生效。
 	return h.cookies.Cookie(http.Cookie{Name: h.cookieName, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
 func (h *Handler) csrfCookie(value string, maxAge int) *http.Cookie {
+	// #nosec G124 -- CookiePolicy 默认启用 Secure，仅在显式 HTTP 部署时关闭；CSRF 仍校验 Origin 和令牌。
 	return h.cookies.Cookie(http.Cookie{Name: csrfCookie, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
 

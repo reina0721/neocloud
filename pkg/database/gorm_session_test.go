@@ -24,12 +24,23 @@ func TestUseGORMSessionIsBoundToBorrowAndTransactionLifetime(t *testing.T) {
 		t.Fatalf("escaped session context error = %v", err)
 	}
 
-	err := Borrow(t.Context(), resource.Client(), func(client Client) error {
-		return client.WithinTx(t.Context(), func(txCtx context.Context, tx Tx) error {
+	var escapedTx Tx
+	if err := Borrow(t.Context(), resource.Client(), func(client Client) error {
+		if err := client.WithinReadTx(t.Context(), func(txCtx context.Context, tx Tx) error {
+			escapedTx = tx
 			return UseGORMTx(txCtx, tx, func(db *gorm.DB) error { return db.Exec("SELECT 1").Error })
+		}); err != nil {
+			return err
+		}
+		err := UseGORMTx(t.Context(), escapedTx, func(*gorm.DB) error {
+			t.Fatal("escaped transaction opened a session")
+			return nil
 		})
-	})
-	if err != nil {
+		if !errors.Is(err, ErrClientUnavailable) {
+			t.Fatalf("escaped transaction error = %v, want ErrClientUnavailable", err)
+		}
+		return nil
+	}); err != nil {
 		t.Fatalf("transaction session error = %v", err)
 	}
 }

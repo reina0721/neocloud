@@ -28,7 +28,7 @@ type MigrationStatus struct {
 
 // Tx 是事务作用域令牌，只能传给 Repository.WithTx 使用。
 //
-// 事务不暴露 Commit、Rollback 或第三方 session，提交责任始终属于 WithinTx。
+// 事务不暴露 Commit、Rollback 或第三方 session，提交责任始终属于事务入口。
 type Tx interface {
 	databaseTransaction()
 }
@@ -36,6 +36,8 @@ type Tx interface {
 // Client 是业务和仓储层可使用的稳定数据库能力，不包含共享资源关闭权。
 type Client interface {
 	WithinTx(context.Context, func(context.Context, Tx) error) error
+	// WithinReadTx 请求驱动使用只读事务，回调只执行查询。
+	WithinReadTx(context.Context, func(context.Context, Tx) error) error
 	MigrationStatus(context.Context, string) (MigrationStatus, error)
 }
 

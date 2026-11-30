@@ -10,12 +10,12 @@ import (
 	"github.com/reina0721/neocloud/pkg/database"
 )
 
-// databaseAccessAdapter 把 Kernel-owned Access 转成 Todo Adapter 使用方拥有的窄契约。
+// databaseAccessAdapter 将 Kernel 租约装配到模块各自需要的数据库契约。
 type databaseAccessAdapter struct{ access databaseapp.Access }
 
-func adaptDatabaseAccess(access databaseapp.Access) (repo.Access, error) {
+func adaptDatabaseAccess(access databaseapp.Access) (databaseAccessAdapter, error) {
 	if access == nil {
-		return nil, fmt.Errorf("application database access is nil")
+		return databaseAccessAdapter{}, fmt.Errorf("application database access is nil")
 	}
 	return databaseAccessAdapter{access: access}, nil
 }
@@ -35,6 +35,18 @@ func (a databaseAccessAdapter) WithinTx(
 		return database.ErrNilTransactionFunc
 	}
 	return a.access.WithinTx(ctx, func(txCtx context.Context, client databaseapp.Client, tx database.Tx) error {
+		return use(txCtx, client, tx)
+	})
+}
+
+func (a databaseAccessAdapter) WithinReadTx(
+	ctx context.Context,
+	use func(context.Context, database.Client, database.Tx) error,
+) error {
+	if use == nil {
+		return database.ErrNilTransactionFunc
+	}
+	return a.access.WithinReadTx(ctx, func(txCtx context.Context, client databaseapp.Client, tx database.Tx) error {
 		return use(txCtx, client, tx)
 	})
 }

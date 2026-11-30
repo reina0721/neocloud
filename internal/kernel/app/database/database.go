@@ -38,6 +38,7 @@ type Access interface {
 	Ping(context.Context) error
 	Use(context.Context, func(Client) error) error
 	WithinTx(context.Context, func(context.Context, Client, pkgdatabase.Tx) error) error
+	WithinReadTx(context.Context, func(context.Context, Client, pkgdatabase.Tx) error) error
 }
 
 // Config 是 Database App 的 typed 配置契约。
@@ -128,11 +129,23 @@ func (a *access) Use(ctx context.Context, use func(Client) error) error {
 }
 
 func (a *access) WithinTx(ctx context.Context, use func(context.Context, Client, pkgdatabase.Tx) error) error {
+	return a.withinTx(ctx, Client.WithinTx, use)
+}
+
+func (a *access) WithinReadTx(ctx context.Context, use func(context.Context, Client, pkgdatabase.Tx) error) error {
+	return a.withinTx(ctx, Client.WithinReadTx, use)
+}
+
+func (a *access) withinTx(
+	ctx context.Context,
+	begin func(Client, context.Context, func(context.Context, pkgdatabase.Tx) error) error,
+	use func(context.Context, Client, pkgdatabase.Tx) error,
+) error {
 	if use == nil {
 		return pkgdatabase.ErrNilTransactionFunc
 	}
 	return a.Use(ctx, func(client Client) error {
-		return client.WithinTx(ctx, func(txCtx context.Context, tx pkgdatabase.Tx) error {
+		return begin(client, ctx, func(txCtx context.Context, tx pkgdatabase.Tx) error {
 			return use(txCtx, client, tx)
 		})
 	})

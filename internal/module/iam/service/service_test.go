@@ -481,7 +481,12 @@ func serviceForResource(t *testing.T, resource database.Resource, definitions []
 // 配置化策略（076）在创建/重置/修改密码路径上的生效语义。
 func serviceForResourceWithPolicy(t *testing.T, resource database.Resource, definitions []permissioncatalog.Definition, policy model.PasswordPolicy) *service.Service {
 	t.Helper()
-	store := storeForResource(t, resource)
+	iam, _ := serviceForStore(t, storeForResource(t, resource), definitions, policy, clock.Fixed(time.Date(2026, 8, 22, 1, 0, 0, 0, time.UTC)))
+	return iam
+}
+
+func serviceForStore(t *testing.T, store *repo.Store, definitions []permissioncatalog.Definition, policy model.PasswordPolicy, serviceClock clock.Clock) (*service.Service, *authorization.Runtime) {
+	t.Helper()
 	catalog, err := permissioncatalog.BuildCatalog(definitions...)
 	if err != nil {
 		t.Fatal(err)
@@ -490,11 +495,11 @@ func serviceForResourceWithPolicy(t *testing.T, resource database.Resource, defi
 	if err != nil {
 		t.Fatal(err)
 	}
-	iam, err := service.New(store, clock.Fixed(time.Date(2026, 8, 22, 1, 0, 0, 0, time.UTC)), idgen.UUID(), passwordadapter.Hasher{}, service.Config{SetupToken: "setup-secret", IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour, MaxFailedAttempts: 3, LockDuration: 15 * time.Minute, PasswordPolicy: policy}, catalog, runtime)
+	iam, err := service.New(store, serviceClock, idgen.UUID(), passwordadapter.Hasher{}, service.Config{SetupToken: "setup-secret", IdleTimeout: 30 * time.Minute, AbsoluteTimeout: 12 * time.Hour, MaxFailedAttempts: 3, LockDuration: 15 * time.Minute, PasswordPolicy: policy}, catalog, runtime)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return iam
+	return iam, runtime
 }
 
 func storeForResource(t *testing.T, resource database.Resource) *repo.Store {
@@ -634,10 +639,75 @@ type resourceAccess struct{ resource database.Resource }
 func (a resourceAccess) Use(ctx context.Context, use func(database.Client) error) error {
 	return database.Borrow(ctx, a.resource.Client(), use)
 }
+func (a resourceAccess) WithinReadTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
+	return a.Use(ctx, func(client database.Client) error {
+		return client.WithinReadTx(ctx, func(txCtx context.Context, tx database.Tx) error { return use(txCtx, client, tx) })
+	})
+}
+
 func (a resourceAccess) WithinTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
 	return a.Use(ctx, func(client database.Client) error {
 		return client.WithinTx(ctx, func(txCtx context.Context, tx database.Tx) error { return use(txCtx, client, tx) })
 	})
+}
+
+func TestResolveRenewsIdleExpiryAndRechecksRevocation(t *testing.T) {
+	original, resource := newService(t)
+	t.Cleanup(func() {
+		if err := resource.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	const password = "123456789012345"
+	first, err := original.Setup(t.Context(), "setup-secret", "owner", "Owner", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := original.Login(t.Context(), "owner", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	access := &sessionRenewalAccess{resourceAccess: resourceAccess{resource}}
+	store, err := repo.New(access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewalTime := first.CreatedAt.Add(time.Minute)
+	iam, evaluator := serviceForStore(t, store, iampermission.Definitions(), model.DefaultPasswordPolicy(), clock.Fixed(renewalTime))
+	if err := evaluator.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	renewed, err := iam.Resolve(t.Context(), first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIdle := first.IdleExpiresAt.Add(time.Minute)
+	if !renewed.IdleExpiresAt.Equal(wantIdle) || !renewed.AbsoluteExpiresAt.Equal(first.AbsoluteExpiresAt) {
+		t.Fatalf("空闲期限 %v，预期 %v，绝对期限 %v，预期 %v", renewed.IdleExpiresAt, wantIdle, renewed.AbsoluteExpiresAt, first.AbsoluteExpiresAt)
+	}
+
+	access.beforeWrite = func(ctx context.Context) error {
+		return original.Logout(ctx, second.ID)
+	}
+	if _, err := iam.Resolve(t.Context(), second.ID); !errors.Is(err, service.ErrSessionInvalid) {
+		t.Fatalf("读快照完成后、续期写入前撤销的会话应失效，实际 %v", err)
+	}
+}
+
+type sessionRenewalAccess struct {
+	resourceAccess
+	beforeWrite func(context.Context) error
+}
+
+func (access *sessionRenewalAccess) WithinTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
+	if access.beforeWrite != nil {
+		if err := access.beforeWrite(ctx); err != nil {
+			return err
+		}
+	}
+	return access.resourceAccess.WithinTx(ctx, use)
 }
 
 func TestSessionListingAndSelectiveRevocation(t *testing.T) {

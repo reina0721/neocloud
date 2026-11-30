@@ -83,18 +83,32 @@ func TestAccessWithinTxUsesOneLease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newAccess() error = %v", err)
 	}
-	called := false
-	if err := access.WithinTx(context.Background(), func(_ context.Context, client Client, tx pkgdatabase.Tx) error {
-		called = true
-		if client == nil || tx == nil {
-			t.Fatal("WithinTx() exposed nil client or transaction")
-		}
-		return nil
-	}); err != nil {
-		t.Fatalf("WithinTx() error = %v", err)
-	}
-	if !called {
-		t.Fatal("WithinTx() did not invoke callback")
+	for _, tc := range []struct {
+		name  string
+		begin func(context.Context, func(context.Context, Client, pkgdatabase.Tx) error) error
+	}{
+		{name: "write", begin: access.WithinTx},
+		{name: "read", begin: access.WithinReadTx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var escapedClient Client
+			var escapedTx pkgdatabase.Tx
+			if err := tc.begin(t.Context(), func(_ context.Context, client Client, tx pkgdatabase.Tx) error {
+				escapedClient, escapedTx = client, tx
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if escapedClient == nil || escapedTx == nil {
+				t.Fatal("transaction callback must receive a leased client and transaction")
+			}
+			if err := escapedClient.WithinReadTx(t.Context(), func(context.Context, pkgdatabase.Tx) error {
+				t.Fatal("escaped client opened a transaction")
+				return nil
+			}); !errors.Is(err, pkgdatabase.ErrClientUnavailable) {
+				t.Fatalf("escaped client error = %v, want ErrClientUnavailable", err)
+			}
+		})
 	}
 }
 
@@ -135,6 +149,11 @@ func (f *fakeClient) WithinTx(ctx context.Context, use func(context.Context, pkg
 	f.transactions++
 	return nil
 }
+
+func (f *fakeClient) WithinReadTx(ctx context.Context, use func(context.Context, pkgdatabase.Tx) error) error {
+	return f.WithinTx(ctx, use)
+}
+
 func (*fakeClient) MigrationStatus(context.Context, string) (pkgdatabase.MigrationStatus, error) {
 	return pkgdatabase.MigrationStatus{}, nil
 }

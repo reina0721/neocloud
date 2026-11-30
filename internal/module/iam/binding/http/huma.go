@@ -345,7 +345,10 @@ func RegisterHuma(api huma.API, handler *Handler) {
 		}
 		csrf, err := handler.service.RotateCSRF(ctx, id)
 		if err != nil {
-			return nil, httpx.NewProtocolProblemError(ctx, statusError(http.StatusUnauthorized, "unauthenticated", err))
+			if errors.Is(err, service.ErrSessionInvalid) {
+				err = statusError(http.StatusUnauthorized, "unauthenticated", err)
+			}
+			return nil, httpx.NewProtocolProblemError(ctx, err)
 		}
 		current.CSRFToken = csrf
 		return handler.sessionEnvelope(current), nil

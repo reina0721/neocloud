@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	authmodel "github.com/reina0721/neocloud/internal/module/auth/model"
 	"github.com/reina0721/neocloud/internal/module/console"
 	iammodel "github.com/reina0721/neocloud/internal/module/iam/model"
 	iamrepo "github.com/reina0721/neocloud/internal/module/iam/repo"
@@ -213,6 +214,9 @@ func consoleAuthenticate(source func(*http.Request) (*http.Request, error)) func
 	return func(request *http.Request) (*http.Request, error) {
 		authenticated, err := source(request)
 		if err != nil {
+			if errors.Is(err, authmodel.ErrUnauthenticated) {
+				return nil, fmt.Errorf("%w: %w", console.ErrSessionInvalid, err)
+			}
 			return nil, consoleError(err)
 		}
 		_, session, ok := iamservice.SessionFromContext(authenticated.Context())

@@ -61,6 +61,14 @@ type borrowedClient struct {
 }
 
 func (c *borrowedClient) WithinTx(ctx context.Context, use func(context.Context, Tx) error) error {
+	return c.withinTx(ctx, c.delegate.WithinTx, use)
+}
+
+func (c *borrowedClient) WithinReadTx(ctx context.Context, use func(context.Context, Tx) error) error {
+	return c.withinTx(ctx, c.delegate.WithinReadTx, use)
+}
+
+func (c *borrowedClient) withinTx(ctx context.Context, begin func(context.Context, func(context.Context, Tx) error) error, use func(context.Context, Tx) error) error {
 	if !c.state.available() {
 		return ErrClientUnavailable
 	}
@@ -72,7 +80,7 @@ func (c *borrowedClient) WithinTx(ctx context.Context, use func(context.Context,
 		return err
 	}
 	defer cancel()
-	return c.delegate.WithinTx(operationCtx, func(txCtx context.Context, tx Tx) error {
+	return begin(operationCtx, func(txCtx context.Context, tx Tx) error {
 		provider, ok := tx.(sessionProvider)
 		if !ok || isNilProvider(provider) {
 			return ErrClientUnavailable

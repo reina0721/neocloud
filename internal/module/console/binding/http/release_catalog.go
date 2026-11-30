@@ -14,8 +14,9 @@ func (h *Handler) serveReleaseCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	authenticated, err := h.authenticateRequest(r)
 	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		reply(w, map[string]string{"error": "unauthenticated"})
+		status, code := sessionAuthenticationFailure(err)
+		w.WriteHeader(status)
+		reply(w, map[string]string{"error": code})
 		return
 	}
 	if current(authenticated).Identity.MustChangePassword || !allowed(authenticated, managementRead) {

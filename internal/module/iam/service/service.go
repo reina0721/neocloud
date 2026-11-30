@@ -688,42 +688,71 @@ func (s *Service) Resolve(ctx context.Context, sessionID string) (Session, error
 	if sessionID == "" {
 		return Session{}, ErrSessionInvalid
 	}
+	sessionHash := digest(sessionID)
 	var session repo.SessionRecord
 	var account repo.AccountRecord
 	var revision uint64
+	var now time.Time
+	var valid bool
 	var passwordExpired bool
-	err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+	read := func(txCtx context.Context, r *repo.Unit) error {
+		valid = false
 		var err error
-		session, err = r.SessionByHash(txCtx, digest(sessionID))
-		if err != nil {
-			return ErrSessionInvalid
+		session, err = r.SessionByHash(txCtx, sessionHash)
+		if repo.IsNotFound(err) {
+			return nil
 		}
-		now := s.clock.Now().UTC()
-		if session.RevokedAt != nil || !now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
-			return ErrSessionInvalid
-		}
-		account, err = r.AccountByID(txCtx, session.AccountID)
-		if err != nil || account.Status != string(model.AccountActive) || account.Archived || account.SecurityRevision != session.SecurityRevision {
-			return ErrSessionInvalid
-		}
-		credential, credentialErr := r.CredentialByAccount(txCtx, session.AccountID)
-		if credentialErr != nil {
-			return ErrSessionInvalid
-		}
-		passwordExpired = s.passwordExpired(now, credential.PasswordChangedAt)
-		revision, err = r.CurrentAuthorizationRevision(txCtx)
 		if err != nil {
 			return err
 		}
-		if now.Sub(session.LastSeenAt) >= time.Minute {
+		now = s.clock.Now().UTC()
+		if session.RevokedAt != nil || !now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
+			return nil
+		}
+		account, err = r.AccountByID(txCtx, session.AccountID)
+		if repo.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if account.Status != string(model.AccountActive) || account.Archived || account.SecurityRevision != session.SecurityRevision {
+			return nil
+		}
+		credential, err := r.CredentialByAccount(txCtx, session.AccountID)
+		if repo.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		passwordExpired = s.passwordExpired(now, credential.PasswordChangedAt)
+		revision, err = r.CurrentAuthorizationRevision(txCtx)
+		valid = err == nil
+		return err
+	}
+	if err := s.store.WithinReadTx(ctx, read); err != nil {
+		return Session{}, err
+	}
+	if !valid {
+		return Session{}, ErrSessionInvalid
+	}
+	if now.Sub(session.LastSeenAt) >= time.Minute {
+		err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+			// 续期前在写事务内重查，防止并发撤销或重复延长。
+			if err := read(txCtx, r); err != nil || !valid || now.Sub(session.LastSeenAt) < time.Minute {
+				return err
+			}
 			session.LastSeenAt = now
 			session.IdleExpiresAt = now.Add(s.config.IdleTimeout)
-			err = r.TouchSession(txCtx, digest(sessionID), nil, session.LastSeenAt, session.IdleExpiresAt)
+			return r.TouchSession(txCtx, sessionHash, nil, session.LastSeenAt, session.IdleExpiresAt)
+		})
+		if err != nil {
+			return Session{}, err
 		}
-		return err
-	})
-	if err != nil {
-		return Session{}, err
+		if !valid {
+			return Session{}, ErrSessionInvalid
+		}
 	}
 	principal := modelAccount(account)
 	if passwordExpired {
@@ -753,7 +782,13 @@ func (s *Service) RotateCSRF(ctx context.Context, sessionID string) (string, err
 	now := s.clock.Now().UTC()
 	err = s.store.Use(ctx, func(r *repo.Unit) error {
 		session, err := r.SessionByHash(ctx, digest(sessionID))
-		if err != nil || session.RevokedAt != nil || !now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
+		if repo.IsNotFound(err) {
+			return ErrSessionInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if session.RevokedAt != nil || !now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
 			return ErrSessionInvalid
 		}
 		return r.TouchSession(ctx, digest(sessionID), digest(token), time.Time{}, time.Time{})

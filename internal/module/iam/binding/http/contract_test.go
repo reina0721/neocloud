@@ -510,6 +510,12 @@ type testAccess struct{ resource database.Resource }
 func (access testAccess) Use(ctx context.Context, use func(database.Client) error) error {
 	return database.Borrow(ctx, access.resource.Client(), use)
 }
+func (access testAccess) WithinReadTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
+	return access.Use(ctx, func(client database.Client) error {
+		return client.WithinReadTx(ctx, func(txContext context.Context, tx database.Tx) error { return use(txContext, client, tx) })
+	})
+}
+
 func (access testAccess) WithinTx(ctx context.Context, use func(context.Context, database.Client, database.Tx) error) error {
 	return access.Use(ctx, func(client database.Client) error {
 		return client.WithinTx(ctx, func(txContext context.Context, tx database.Tx) error { return use(txContext, client, tx) })

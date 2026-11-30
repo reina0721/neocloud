@@ -2,13 +2,22 @@ package composition
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	authmodel "github.com/reina0721/neocloud/internal/module/auth/model"
+	"github.com/reina0721/neocloud/internal/module/console"
+	iamhttp "github.com/reina0721/neocloud/internal/module/iam/binding/http"
+	iamservice "github.com/reina0721/neocloud/internal/module/iam/service"
 	"github.com/reina0721/neocloud/internal/transport/http"
 	"github.com/reina0721/neocloud/internal/transport/http/humabinding"
+	"github.com/reina0721/neocloud/pkg/execution"
+	"github.com/reina0721/neocloud/pkg/logger"
 )
 
 // stubOperationAuthorizer 是可编程 operation authorizer。
@@ -32,6 +41,92 @@ func (stub *stubRequestAuthenticator) AuthenticateRequest(request *http.Request)
 }
 
 var errInternalGateFailure = errors.New("database refresh failed")
+
+type testSessionResolver func(context.Context, string) (iamservice.Session, error)
+
+func (resolve testSessionResolver) Resolve(ctx context.Context, id string) (iamservice.Session, error) {
+	return resolve(ctx, id)
+}
+
+func TestSessionAuthenticationFailureResponses(t *testing.T) {
+	for _, item := range []struct {
+		name                    string
+		resolveErr              error
+		withCookie              bool
+		status                  int
+		consoleCode, nativeCode string
+	}{
+		{name: "missing cookie", status: http.StatusUnauthorized, consoleCode: "unauthenticated", nativeCode: "unauthenticated"},
+		{name: "invalid session", withCookie: true, resolveErr: fmt.Errorf("resolve: %w", iamservice.ErrSessionInvalid), status: http.StatusUnauthorized, consoleCode: "unauthenticated", nativeCode: "unauthenticated"},
+		{name: "unauthenticated", withCookie: true, resolveErr: authmodel.ErrUnauthenticated, status: http.StatusUnauthorized, consoleCode: "unauthenticated", nativeCode: "unauthenticated"},
+		{name: "database failure", withCookie: true, resolveErr: errInternalGateFailure, status: http.StatusInternalServerError, consoleCode: "unavailable", nativeCode: "internal_server_error"},
+		{name: "canceled", withCookie: true, resolveErr: fmt.Errorf("resolve: %w", context.Canceled), status: http.StatusRequestTimeout, consoleCode: "request_canceled", nativeCode: "request_canceled"},
+		{name: "deadline", withCookie: true, resolveErr: fmt.Errorf("resolve: %w", context.DeadlineExceeded), status: http.StatusGatewayTimeout, consoleCode: "request_timeout", nativeCode: "request_timeout"},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			session, err := newIAMSessionAuthAdapter(testSessionResolver(func(context.Context, string) (iamservice.Session, error) {
+				if !item.withCookie {
+					t.Fatal("缺少 Cookie 的请求调用了会话解析")
+				}
+				return iamservice.Session{}, item.resolveErr
+			}), iamservice.SessionCookieName)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gate, err := newOperationGate(stubOperationAuthorizer{}, &stubRequestAuthenticator{}, session)
+			if err != nil {
+				t.Fatal(err)
+			}
+			native, err := httptransport.NewRouteBinding(gate, iamhttp.HumaRegistration(&iamhttp.Handler{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection, err := console.New(console.Dependencies{
+				Runtime: func() console.RuntimeMetadata { return console.RuntimeMetadata{} },
+				IAM:     consoleIAMPort{}, Database: struct{ console.Access }{}, Logger: logger.Noop(),
+				Executor: struct{ execution.OperationExecutor }{}, Todos: consoleTodoPort{}, Navigation: consoleNavigationPort{},
+				CookieName: iamservice.SessionCookieName, Native: httptransport.IsolatedRoutes(native),
+				Authenticate: consoleAuthenticate(session.AuthenticateRequest),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, route := range []struct {
+				path, code string
+				handler    http.Handler
+			}{
+				{console.Prefix + "/auth/session", item.consoleCode, projection},
+				{"/api/v1/iam/session", item.nativeCode, native},
+			} {
+				request := httptest.NewRequest(http.MethodGet, route.path, nil)
+				if item.withCookie {
+					request.AddCookie(&http.Cookie{Name: iamservice.SessionCookieName, Value: "session-fixture"})
+				}
+				response := httptest.NewRecorder()
+				route.handler.ServeHTTP(response, request)
+				if response.Code != item.status {
+					t.Fatalf("%s: HTTP %d, want %d: %s", route.path, response.Code, item.status, response.Body)
+				}
+				var body struct {
+					Code  string `json:"code"`
+					Error struct {
+						Code string `json:"code"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				code := body.Code
+				if route.handler == projection {
+					code = body.Error.Code
+				}
+				if code != route.code || strings.Contains(response.Body.String(), errInternalGateFailure.Error()) {
+					t.Fatalf("%s: unexpected public error: %s", route.path, response.Body)
+				}
+			}
+		})
+	}
+}
 
 // TestOperationGateMapsAuthorizationErrors 验证 401/403 与内部错误映射，
 // 与 transport writeGateError 的 HTTP 状态码契约一致。
