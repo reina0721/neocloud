@@ -496,11 +496,24 @@ test('Pinned page tabs track the header; unpinned tabs scroll and persist after 
   await expect(pinned).toBeChecked();
   const tabs = page.getByRole('navigation', { name: '页面标签', exact: true });
   await expect(tabs).toBeHidden();
-  const managementPage = '/ui-elements/forms';
-  await page.goto(managementPage);
+  const openForms = async () => {
+    await page.goto('/ui-elements/forms');
+    await expect(
+      page
+        .getByRole('main')
+        .getByRole('heading', { level: 1, name: 'Fields 与 Pickers', exact: true }),
+    ).toBeVisible();
+  };
+  const scrollForms = async (top: number) => {
+    await expect
+      .poll(() => page.evaluate(() => (document.scrollingElement?.scrollHeight ?? 0) - innerHeight))
+      .toBeGreaterThan(100);
+    await page.evaluate((position) => window.scrollTo({ top: position, behavior: 'instant' }), top);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  };
+  await openForms();
   await expect(tabs).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 700));
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await scrollForms(700);
   const pinnedBounds = await tabs.boundingBox();
   const headerBounds = await page.getByRole('banner').boundingBox();
   expect(pinnedBounds?.y).toBe((headerBounds?.y ?? 0) + (headerBounds?.height ?? 0));
@@ -508,9 +521,9 @@ test('Pinned page tabs track the header; unpinned tabs scroll and persist after 
   await pinned.focus();
   await page.keyboard.press('Space');
   await expect(pinned).not.toBeChecked();
-  await page.goto(managementPage);
+  await openForms();
   await expect(tabs).toBeVisible();
-  await page.evaluate(() => window.scrollTo(0, 900));
+  await scrollForms(900);
   await expect.poll(async () => (await tabs.boundingBox())?.y ?? Infinity).toBeLessThan(0);
   await page.goto('/settings/navigation');
   await expect(pinned).not.toBeChecked();
@@ -519,7 +532,7 @@ test('Pinned page tabs track the header; unpinned tabs scroll and persist after 
   await enabled.focus();
   await page.keyboard.press('Space');
   await expect(enabled).not.toBeChecked();
-  await page.goto(managementPage);
+  await openForms();
   await expect(tabs).toBeHidden();
 });
 

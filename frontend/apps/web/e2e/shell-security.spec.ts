@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: '当前用户', exact: true })).toBeVisible();
 });
 
-test('quick preferences drawer toggles watermark and layout with immediate effect', async ({
+test('quick preferences and navigation settings apply and persist watermark and layout', async ({
   page,
 }) => {
   const drawer = await openDrawer(page);
@@ -26,11 +26,23 @@ test('quick preferences drawer toggles watermark and layout with immediate effec
   await expect(page.locator('[data-shell-watermark]')).toBeVisible();
   await expect(page.locator('[data-shell-watermark]')).toHaveAttribute('aria-hidden', 'true');
 
-  const topNav = drawer.getByRole('radio', { name: /顶部导航/ });
+  await drawer.getByRole('link', { name: '打开完整设置', exact: true }).click();
+  await expect(page).toHaveURL('/settings');
+  await expect(drawer).toBeHidden();
+  const personalNav = page.getByRole('navigation', { name: '个人中心导航', exact: true });
+  await personalNav.getByRole('button', { name: '更多界面选项', exact: true }).click();
+  await personalNav.getByRole('link', { name: '高级导航', exact: true }).click();
+  await expect(page).toHaveURL('/settings/navigation');
+  const topNav = page
+    .getByRole('radiogroup', { name: '布局模式', exact: true })
+    .getByRole('radio', { name: '顶部导航', exact: true });
   await topNav.focus();
   await topNav.press('Space');
+  await expect(topNav).toBeChecked();
+  await personalNav.getByRole('link', { name: '进入管理面板', exact: true }).click();
+  await expect(page).toHaveURL('/workspace');
   await expect(page.locator('.surface-shell-grid')).toHaveAttribute('data-layout', 'horizontal');
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-shell-watermark]')).toBeVisible();
 
   await page.reload();
   // 偏好复用同一 store：刷新后仍是顶部导航 + 水印。
@@ -45,7 +57,8 @@ test('quick preferences drawer toggles watermark and layout with immediate effec
 });
 
 test('lock screen blocks content and requires the account password to unlock', async ({ page }) => {
-  await page.getByRole('button', { name: '锁定屏幕', exact: true }).click();
+  await page.getByRole('button', { name: '当前用户', exact: true }).click();
+  await page.getByRole('menuitem', { name: '锁定屏幕', exact: true }).click();
   const lock = page.getByRole('dialog', { name: '锁屏' });
   await expect(lock).toBeVisible();
   await expect(

@@ -205,9 +205,14 @@ test('Column resizing preserves pointer and keyboard widths through reload', asy
 
 test('Closing the active page tab can be cancelled without losing inputs', async ({ page }) => {
   await page.goto('/settings/navigation');
-  await page.getByRole('switch', { name: '顶部页面标签', exact: true }).focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('navigation', { name: '页面标签' })).toBeVisible();
+  const pageTabs = page.getByRole('switch', { name: '顶部页面标签', exact: true });
+  await pageTabs.press('Space');
+  await expect(pageTabs).toBeChecked();
+  await page
+    .getByRole('navigation', { name: '个人中心导航', exact: true })
+    .getByRole('link', { name: '进入管理面板', exact: true })
+    .click();
+  await expect(page).toHaveURL('/workspace');
   await page
     .getByRole('navigation', { name: '主导航' })
     .getByRole('link', { name: '参考资源', exact: true })

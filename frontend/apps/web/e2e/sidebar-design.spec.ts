@@ -55,7 +55,13 @@ test('Compact rail uses coherent geometry, current route, named groups and focus
   await expect(page.getByRole('tooltip')).toBeHidden();
   await settings.press('Enter');
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(settings).toHaveAttribute('aria-current', 'page');
+  const personal = page.getByRole('navigation', { name: '个人中心导航', exact: true });
+  await expect(personal.getByRole('link', { name: '外观与显示', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await page.goBack();
+  await expect(page).toHaveURL(/\/ui-elements\/navigation$/);
   await page.reload();
   await expect(page.locator('aside').first()).toHaveCSS('width', '64px');
 });
@@ -137,8 +143,15 @@ test('Compact rail stays usable at 1024/1440/2560, dark English, short height an
 }, testInfo) => {
   const evidence = testInfo.outputDir;
   await collapse(page);
-  await page.getByRole('button', { name: '切换语言', exact: true }).click();
-  await page.getByRole('button', { name: 'Switch theme', exact: true }).click();
+  const html = page.locator('html');
+  await page.getByRole('button', { name: '当前用户', exact: true }).click();
+  await page.getByRole('menuitem', { name: '语言 简体中文', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await page.getByRole('button', { name: 'Current user', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Theme / }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
   for (const width of [1024, 1440, 2560]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator('aside').first()).toHaveCSS('width', '64px');
