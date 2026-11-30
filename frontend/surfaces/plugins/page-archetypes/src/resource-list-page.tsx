@@ -40,6 +40,7 @@ import {
   useNarrowWorkbench,
   useWorkbenchDetailDrawer,
 } from './browser-workbench';
+import { ColumnSettingsDialog } from './column-settings-dialog';
 import {
   FilterBar,
   PageHeader,
@@ -69,9 +70,6 @@ type SceneMode =
   | 'offline'
   | 'permission';
 
-const ColumnSettingsDialog = lazy(() =>
-  import('./column-settings-dialog').then((module) => ({ default: module.ColumnSettingsDialog })),
-);
 const ConfirmDialog = lazy(() =>
   import('@neocloud/ui-adapter/overlays').then((module) => ({ default: module.ConfirmDialog })),
 );
@@ -437,7 +435,6 @@ export function ReferenceWorkspacePage() {
     persistColumnLayout(next);
   };
   const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
-  const [columnSettingsRequested, setColumnSettingsRequested] = useState(false);
 
   // 排序记忆（数据展示 → rememberSort，默认关）：页码排序状态变化即存（与列布局
   // 同一 per-page 记录合并），进入页面恢复。
@@ -639,11 +636,10 @@ export function ReferenceWorkspacePage() {
           {rememberColumnLayout ? (
             <button
               aria-label={t('reference.columnSettings')}
-              className="rounded-control px-1.5 text-xs font-semibold text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-brand"
-              onClick={() => {
-                setColumnSettingsRequested(true);
-                setColumnSettingsOpen(true);
-              }}
+              aria-haspopup="dialog"
+              className="rounded-control px-1.5 text-xs font-semibold text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-40"
+              disabled={columnHydration === 'idle' || columnHydration === 'hydrating'}
+              onClick={() => setColumnSettingsOpen(true)}
               type="button"
             >
               {t('reference.columnSettings')}
@@ -830,19 +826,15 @@ export function ReferenceWorkspacePage() {
                 />
               </Suspense>
             ) : null}
-            {columnSettingsRequested ? (
-              <Suspense fallback={<BusyIndicator label={t('reference.sceneMode.loading')} />}>
-                <ColumnSettingsDialog
-                  columns={columns}
-                  orderedIds={orderedIds}
-                  mandatoryColumns={MANDATORY_COLUMNS}
-                  onVisibleOrderChange={persistColumnLayout}
-                  onMove={moveColumn}
-                  isOpen={columnSettingsOpen}
-                  onOpenChange={setColumnSettingsOpen}
-                />
-              </Suspense>
-            ) : null}
+            <ColumnSettingsDialog
+              columns={columns}
+              orderedIds={orderedIds}
+              mandatoryColumns={MANDATORY_COLUMNS}
+              onVisibleOrderChange={persistColumnLayout}
+              onMove={moveColumn}
+              isOpen={columnSettingsOpen}
+              onOpenChange={setColumnSettingsOpen}
+            />
           </>
         }
       />
