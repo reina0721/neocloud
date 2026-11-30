@@ -1,7 +1,9 @@
 apps/web/next-env.d.ts
 pnpm-lock.yaml
 
+# Go contract-gen snapshots
 apps/web/src/generated/native-openapi.json
+apps/web/src/generated/console-server-paths.json
 
 apps/web/public/file-viewers/pdf/
 apps/web/src/files/pdf/locales/
