@@ -218,6 +218,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
                   <SearchBox
                     label={t('notifications.search')}
                     placeholder={t('notifications.search')}
+                    submitLabel={t('notifications.search')}
                     value={search}
                     onValueChange={(value) => {
                       setSearch(value);

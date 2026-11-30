@@ -63,7 +63,12 @@ test('M2–M5 user, role grants, inbox and audit form a durable management workf
   ).toBeChecked();
   await page.goto(`/roles/detail?id=${encodeURIComponent(roleId)}`);
   await expect(page.getByRole('link', { name: 'M25 Updated member', exact: true })).toBeVisible();
-  await page.goto('/audit-logs?q=M25');
+  await page.goto('/audit-logs');
+  const main = page.getByRole('main');
+  const auditSearch = '搜索操作主体或对象';
+  await main.getByRole('searchbox', { name: auditSearch, exact: true }).fill('M25');
+  await main.getByRole('button', { name: auditSearch, exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get('q') === 'M25');
   await expect(page.getByRole('main')).toContainText('M25 Audit reviewer');
   await expect(page.getByRole('main')).toContainText('M25 Updated member');
   await page.getByRole('main').getByRole('link', { name: '修改用户角色', exact: true }).click();
@@ -75,6 +80,12 @@ test('M2–M5 user, role grants, inbox and audit form a durable management workf
   ).toHaveCount(0);
 
   await page.goto('/notifications?read=unread');
+  const notificationSearch = '搜索通知';
+  await main.getByRole('searchbox', { name: notificationSearch, exact: true }).fill('M25');
+  await main.getByRole('button', { name: notificationSearch, exact: true }).click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get('q') === 'M25' && url.searchParams.get('read') === 'unread',
+  );
   await expect(page.getByRole('main')).toContainText('M25 Updated member');
   await page.getByRole('button', { name: '全部标为已读', exact: true }).click();
   await expect(page.getByRole('main')).toContainText('0 条未读');

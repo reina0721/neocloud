@@ -333,6 +333,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
                   <SearchBox
                     label={t('audit.search')}
                     placeholder={t('audit.search')}
+                    submitLabel={t('audit.search')}
                     value={search}
                     onValueChange={(val) => {
                       setSearch(val);
