@@ -45,14 +45,14 @@ load_config() {
         [[ -z $declared_project || $declared_project == "$value" ]] || fail "项目名称配置冲突：$1"
         declared_project=$value
         project=$value ;;
-      INSTALL_DIR|DATA_DIR|WEB_BIND|WEB_PORT|PUBLIC_ORIGIN|ALLOW_INSECURE_HTTP|ALLOWED_ORIGINS) printf -v "$key" '%s' "$value" ;;
+      INSTALL_DIR|DATA_DIR|WEB_BIND|WEB_PORT|PUBLIC_ORIGIN|ALLOW_INSECURE_HTTP|ALLOWED_ORIGINS|SITE_ORIGINS) printf -v "$key" '%s' "$value" ;;
       *) fail "未知配置键：$key" ;;
     esac
   done < "$1"
 }
 
 load_defaults() {
-  unset ALLOWED_ORIGINS
+  unset ALLOWED_ORIGINS SITE_ORIGINS
   load_config "$root/deploy-docker.env.example"
   DATA_DIR=
 }
@@ -138,7 +138,7 @@ unset COMPOSE_COMPATIBILITY
 export SETUP_TOKEN=
 export API_IMAGE="$project-api:local" WEB_IMAGE="$project-web:local"
 export NEOCLOUD_SOURCE_PROJECT="$project" WEB_BIND WEB_PORT PUBLIC_ORIGIN ALLOW_INSECURE_HTTP
-export ALLOWED_ORIGINS
+export ALLOWED_ORIGINS SITE_ORIGINS
 volume="$project-data"
 access=$PUBLIC_ORIGIN
 if [[ -z $access ]]; then
@@ -162,6 +162,7 @@ show_plan() {
   fi
   printf '端口：%s:%s → Web 4173/tcp；Go 8080/9090 仅在容器网络\n访问地址：%s\n允许 HTTP Cookie：%s\n' \
     "$WEB_BIND" "$WEB_PORT" "$access" "$ALLOW_INSECURE_HTTP"
+  printf '可发布站点地址（SITE_ORIGINS）：%s\n' "${SITE_ORIGINS:-[]}"
 }
 if [[ $action == plan ]]; then show_plan; exit 0; fi
 
@@ -289,6 +290,7 @@ prepare_instance() {
       printf "INSTALL_DIR='%s'\nCOMPOSE_PROJECT_NAME=%s\nDATA_DIR='%s'\nWEB_BIND=%s\nWEB_PORT=%s\nPUBLIC_ORIGIN=%s\nALLOW_INSECURE_HTTP=%s\n" \
         "$state" "$project" "$data_dir" "$WEB_BIND" "$WEB_PORT" "$PUBLIC_ORIGIN" "$http_setting" > "$config"
       if [[ -n ${ALLOWED_ORIGINS:-} ]]; then printf 'ALLOWED_ORIGINS=%s\n' "$ALLOWED_ORIGINS" >> "$config"; fi
+      if [[ -n ${SITE_ORIGINS:-} ]]; then printf 'SITE_ORIGINS=%s\n' "$SITE_ORIGINS" >> "$config"; fi
     fi
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$token_file"
     printf '\n' >> "$token_file"

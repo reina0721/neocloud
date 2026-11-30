@@ -62,7 +62,9 @@ cosign=$(command -v "${NEOCLOUD_COSIGN:-cosign}") || cosign=
 [[ -n $cosign || $requires_cosign == false ]] ||
   fail '请先安装 Cosign，再使用向导或启用网页运维。安装说明：https://docs.sigstore.dev/cosign/system_config/installation/'
 
-work=$(mktemp -d)
+export TMPDIR=${TMPDIR:-/var/tmp}
+work=$(mktemp -d -- "$TMPDIR/neocloud-bootstrap.XXXXXXXX") ||
+  fail "无法在 $TMPDIR 创建安装暂存目录；请将 TMPDIR 指向可写且空间充足的磁盘目录。"
 trap 'rm -rf -- "$work" || progress "无法清理临时目录：$work"' EXIT
 curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
 if [[ -z $cosign ]]; then

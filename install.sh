@@ -66,6 +66,11 @@ upgrade 支持 --version；install/upgrade/check-update 支持 --release-dir 离
 HELP
 }
 progress() { printf '[NeoCloud] %s\n' "$*" >&2; }
+release_work_dir() {
+  local parent=${TMPDIR:-/var/tmp}
+  mktemp -d -- "$parent/neocloud-release.XXXXXXXX" ||
+    fail "无法在 $parent 创建发布暂存目录；请将 TMPDIR 指向可写且空间充足的磁盘目录"
+}
 open_terminal() { { exec 3<>/dev/tty; } 2>/dev/null; }
 prompt() {
   local label=$1 default=$2 result=$3 answer
@@ -540,7 +545,9 @@ cleanup() {
     else printf '未自动回退数据库。请保留现场，参照备份进行人工恢复或修复升级。\n' >&2; fi
   fi
   if [[ $claim_created == true ]] && check_layout_owner; then docker volume rm "$project-instance" >/dev/null || true; fi
-  [[ -z $work ]] || rm -rf -- "$work"
+  if [[ -n $work ]] && ! rm -rf -- "$work"; then
+    progress "无法清理发布暂存目录：$work"
+  fi
   exit "$status"
 }
 trap cleanup EXIT
@@ -548,16 +555,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 fetch_asset() {
   local name=$1 destination=$2
-  local -a display=(--silent)
-  [[ ! -t 2 ]] || display=(--progress-bar)
+  local -a display=()
+  [[ -t 2 ]] || display=(--silent)
   if [[ -n $release_source ]]; then
     progress "读取本地包 $name"
     [[ -f $release_source/$name && ! -L $release_source/$name ]] || fail "离线目录缺少普通文件 $name"
-    cp -- "$release_source/$name" "$destination"
+    cp -- "$release_source/$name" "$destination" || fail "暂存 $name 失败；请检查 ${destination%/*} 的可用空间"
   else
     [[ $offline == false ]] || fail "缺少 $version 的本地资产 $name；请先导入离线包"
     progress "下载 $name"
-    curl --fail --location "${display[@]}" --show-error --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 1800 "https://github.com/$REPOSITORY/releases/download/$version/$name" --output "$destination" || fail "下载 $name 失败"
+    curl --fail --location "${display[@]}" --show-error --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 1800 "https://github.com/$REPOSITORY/releases/download/$version/$name" --output "$destination" || fail "下载 $name 失败；请检查网络和 ${destination%/*} 的可用空间"
   fi
 }
 asset_digest() {
@@ -595,6 +602,7 @@ verify_config_identity() {
   local ref=$1 expected=$2 saved="$work/$3-runtime.tar" digest
   local -a platform_args=()
   # containerd 的显示 ID 是 manifest/index；读取本地导出的原始配置摘要。
+  progress "导出本地镜像以校验配置摘要：$ref"
   if [[ $(docker image save --help) == *--platform* ]]; then platform_args=(--platform "linux/$arch"); fi
   docker image save "${platform_args[@]}" "$ref" > "$saved" || fail '无法核对已导入镜像配置'
   if ! digest=$(tar -xOf "$saved" "blobs/sha256/${expected#sha256:}" 2>/dev/null | sha256sum); then
@@ -603,10 +611,23 @@ verify_config_identity() {
   [[ "sha256:${digest%% *}" == "$expected" ]] || fail '镜像配置内容摘要不匹配'
   rm -- "$saved"
 }
+extract_release_files() {
+  progress '解包已校验的发布文件'
+  tar --extract --gzip --file "$work/$release_archive" --directory "$work/bundle" \
+    --no-same-owner --no-same-permissions "$@" ||
+    fail "发布包解包失败；请检查 ${work%/*} 的可用空间和 inode，必要时用 TMPDIR 指定其他磁盘目录"
+}
+load_release_images() {
+  progress '导入配套 Docker 镜像，解包镜像层和写入磁盘可能需要一些时间'
+  docker image load --input "$work/bundle/images.tar" ||
+    fail 'Docker 镜像导入失败；请检查 Docker 日志和 Docker 数据目录的可用空间'
+  verify_release_images "$work/bundle"
+}
 prepare_release() {
   local mode=${1:-load} name listing
   if [[ -n $work ]]; then rm -rf -- "$work"; fi
-  work=$(mktemp -d)
+  work=$(release_work_dir)
+  progress "发布包暂存位置：$work"
   if [[ $offline == true && -z $release_source ]]; then
     release_source="$root/.control/maintenance/assets/$version"
   fi
@@ -623,13 +644,11 @@ prepare_release() {
   mkdir "$work/bundle"
   local -a members=()
   if [[ $mode == verify ]]; then members=(manifest.txt compose.yaml images.env install.sh); fi
-  tar --extract --gzip --file "$work/$name" --directory "$work/bundle" --no-same-owner --no-same-permissions "${members[@]}"
+  extract_release_files "${members[@]}"
   verify_asset_file install.sh "$work/bundle/install.sh"
   validate_release_metadata "$work/bundle"
   [[ $mode == load ]] || return 0
-  progress '导入配套 Docker 镜像'
-  docker image load --input "$work/bundle/images.tar" >/dev/null
-  verify_release_images "$work/bundle"
+  load_release_images
 }
 validate_release_metadata() {
   local directory=$1 manifest=$1/manifest.txt kind
@@ -651,6 +670,7 @@ validate_release_metadata() {
 }
 verify_release_images() {
   local manifest=$1/manifest.txt commit
+  progress '核对配套 Docker 镜像的架构、版本和内容标识'
   commit=$(read_manifest COMMIT "$manifest")
   for kind in API WEB; do
     local ref expected actual
@@ -794,7 +814,7 @@ refresh_local_tool() (
 update_maintenance() {
   [[ -n $release_source ]] || fail '更新维护程序需要 --release-dir 指向已签名的正式发布包'
   if [[ -n $work ]]; then rm -rf -- "$work"; fi
-  work=$(mktemp -d)
+  work=$(release_work_dir)
   resolve_version
   fetch_asset checksums.txt "$work/checksums.txt"
   verify_release_signature
@@ -833,7 +853,7 @@ enable_maintenance() {
     return
   fi
   [[ -z $work ]] || rm -rf -- "$work"
-  work=$(mktemp -d)
+  work=$(release_work_dir)
   fetch_asset checksums.txt "$work/checksums.txt"
   name="neocloud-maintenance_${version}_linux_${arch}"
   verify_release_signature
@@ -972,7 +992,7 @@ if [[ $command_name == _* ]]; then
   case $command_name in
     _prepare) prepare_release; store_release ;;
     _images)
-      work=$(mktemp -d)
+      work=$(release_work_dir)
       validate_release_metadata "$root/releases/$version"
       verify_release_images "$root/releases/$version"
       compose_at "$version" config --quiet ;;
@@ -1077,11 +1097,8 @@ case $command_name in
       is_newer_version "$version" "$old_version" || fail 'upgrade 只接受更新版本；旧版本请使用 rollback 或完整恢复'
     fi
     if [[ $verified_legacy_bundle == true ]]; then
-      tar --extract --gzip --file "$work/$release_archive" --directory "$work/bundle" \
-        --no-same-owner --no-same-permissions images.tar
-      progress '导入配套 Docker 镜像'
-      docker image load --input "$work/bundle/images.tar" >/dev/null
-      verify_release_images "$work/bundle"
+      extract_release_files images.tar
+      load_release_images
     else prepare_release; fi
     store_release
     if [[ $version == "$old_version" ]]; then

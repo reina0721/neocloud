@@ -122,7 +122,9 @@ case "$1" in
    fi ;;
  image)
    case "$2" in
-     load) true ;;
+     load)
+       if [[ \${FAKE_IMAGE_LOAD_FAILURE:-0} == 1 ]]; then echo 'fixture load failed' >&2; exit 1; fi
+       if [[ \${FAKE_IMAGE_LOAD_OUTPUT:-0} == 1 ]]; then echo 'Loaded image: neocloud-api:v1.0.0-amd64'; fi ;;
      inspect) ref=\${!#}; v=\${ref#*:}; v=\${v%-amd64}; id='${webID}'; [[ $ref != neocloud-api:* ]] || id='${apiID}'; [[ \${FAKE_MANIFEST_IDS:-0} != 1 ]] || id='sha256:${"3".repeat(64)}'; echo "$id|linux|amd64|$v|${commit}" ;;
      save) if [[ \${3:-} == --help ]]; then echo '--platform'; else tar -cf - -C "$FAKE_BASE/exported" blobs; fi ;;
    esac ;;
@@ -480,6 +482,37 @@ test("下载校验失败不会创建实例或执行迁移", async (t) => {
   assert.match(r.stderr, /摘要不匹配/);
   assert.doesNotMatch(await readFile(f.log, "utf8"), /migrate| stop/);
 });
+test("发布暂存默认使用 /var/tmp 并保留镜像导入失败原因", async (t) => {
+  const f = await fixture(t),
+    source = await f.bundle("v1.0.0");
+  const result = f.run(
+    ["install", "--dir", f.root, "--version", "v1.0.0", "--release-dir", source],
+    { TMPDIR: "", FAKE_IMAGE_LOAD_FAILURE: "1" },
+  );
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /发布包暂存位置：\/var\/tmp\/neocloud-release\./);
+  assert.match(result.stderr, /解包已校验的发布文件/);
+  assert.match(result.stderr, /fixture load failed/);
+  assert.match(result.stderr, /Docker 镜像导入失败/);
+  await assert.rejects(access(f.root), { code: "ENOENT" });
+  assert.doesNotMatch(await readFile(f.log, "utf8"), /migrate| stop/);
+});
+test("显式指定 TMPDIR 时在该处暂存、显示导入结果并清理工作目录", async (t) => {
+  const f = await fixture(t),
+    source = await f.bundle("v1.0.0");
+  const scratch = join(f.base, "release scratch");
+  await mkdir(scratch);
+  const args = ["install", "--dir", f.root, "--version", "v1.0.0", "--release-dir", source];
+  const missing = f.run(args, { TMPDIR: join(scratch, "missing") });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /创建发布暂存目录；请将 TMPDIR 指向可写且空间充足的磁盘目录/);
+  const result = f.run(args, { TMPDIR: scratch, FAKE_IMAGE_LOAD_OUTPUT: "1" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stderr.includes(`发布包暂存位置：${scratch}/neocloud-release.`));
+  assert.match(result.stderr, /核对配套 Docker 镜像的架构、版本和内容标识/);
+  assert.match(result.stdout, /Loaded image: neocloud-api:v1\.0\.0-amd64/);
+  assert.deepEqual(await readdir(scratch), []);
+});
 test("containerd 显示 ID 不同仍以原始配置摘要验证镜像，损坏配置禁止迁移", async (t) => {
   const f = await fixture(t),
     source = await f.bundle("v1.0.0");
@@ -743,7 +776,7 @@ test("目标版本启动超时仅在旧数据库兼容时恢复旧服务", async
   );
 });
 
-test("高级入口仍可明确配置，升级保持网络配置", async (t) => {
+test("高级入口仍可明确配置，升级保持网络配置和站点地址许可", async (t) => {
   const f = await fixture(t),
     source = await f.bundle("v1.0.0");
   const result = f.run([
@@ -765,7 +798,8 @@ test("高级入口仍可明确配置，升级保持网络配置", async (t) => {
     "https://files.example.test",
   ]);
   assert.equal(result.status, 0, result.stderr);
-  const configuration = await readFile(join(f.root, "runtime.env"), "utf8");
+  const runtime = join(f.root, "runtime.env");
+  const configuration = await readFile(runtime, "utf8");
   assert.match(configuration, /^WEB_BIND=0\.0\.0\.0$/m);
   assert.match(
     configuration,
@@ -773,6 +807,8 @@ test("高级入口仍可明确配置，升级保持网络配置", async (t) => {
   );
   assert.match(configuration, /^ALLOW_INSECURE_HTTP=true$/m);
   assert.match(configuration, /https:\/\/files\.example\.test/);
+  const withSiteOrigins = `${configuration}SITE_ORIGINS='["https://drive.example.test"]'\n`;
+  await writeFile(runtime, withSiteOrigins);
   const target = await f.bundle("v1.0.1");
   const upgrade = f.run([
     "upgrade",
@@ -784,10 +820,7 @@ test("高级入口仍可明确配置，升级保持网络配置", async (t) => {
     target,
   ]);
   assert.equal(upgrade.status, 0, upgrade.stderr);
-  assert.equal(
-    await readFile(join(f.root, "runtime.env"), "utf8"),
-    configuration,
-  );
+  assert.equal(await readFile(runtime, "utf8"), withSiteOrigins);
 });
 
 test("拒绝不明确或可注入的入口，在迁移前终止", async (t) => {

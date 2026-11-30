@@ -71,7 +71,9 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 
 ### 自动化与离线安装
 
-在线自动化可运行 `sudo -H bash ./neocloud-install.sh --version vX.Y.Z` 并传入实例参数。需要单独准备依赖的 Linux 或断网目标机，可按以下流程使用已验签的附件安装。安装器需要访问本机 Docker Unix socket、Compose 2.20 或更新版本和 Cosign，并需要足够空间暂存下载归档、解包 `images.tar` 和导入镜像。可用 `TMPDIR` 指定临时解包目录，用 `docker info --format '{{.DockerRootDir}}'` 查看镜像存储目录。
+在线自动化可运行 `sudo -H bash ./neocloud-install.sh --version vX.Y.Z` 并传入实例参数。需要单独准备依赖的 Linux 或断网目标机，可按以下流程使用已验签的附件安装。安装器需要访问本机 Docker Unix socket、Compose 2.20 或更新版本和 Cosign。
+
+安装和升级默认在 `/var/tmp` 暂存下载归档及解包后的 `images.tar`。临时目录需同时容纳这两份文件，Docker 存储还需可用空间导入镜像。使用 `df -h /var/tmp` 和 `df -i /var/tmp` 检查空间和 inode，使用 `docker info --format '{{.DockerRootDir}}'` 查看 Docker 存储目录。若需换到有充足空间的现有目录，可使用 `sudo -H env TMPDIR=/mnt/scratch bash ./neocloud-install.sh`。小容量的内存盘 `/tmp` 可能在解包阶段写满。新版安装器会分别显示解包阶段和 Docker 镜像导入输出。
 
 先确认公开 Release 的 Assets 中列齐下载清单中的文件，并在下载和安装时输入同一正式标签。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
 
@@ -192,9 +194,10 @@ neocloud/
 | --- | --- | --- |
 | `WEB_BIND` | `0.0.0.0` | 宿主机监听 IP，IPv6 写作 `[::]` |
 | `WEB_PORT` | `4173` | 宿主机 Web 端口，1024–65535 |
-| `PUBLIC_ORIGIN` | 空 | 可选的绝对链接地址覆写；未设置时采用当前 Web 入口 |
+| `PUBLIC_ORIGIN` | 空 | Web Host 和 WebDAV 使用的部署公开地址；未设置时采用当前入口 |
 | `ALLOW_INSECURE_HTTP` | `true` | HTTP Cookie 模式；HTTPS Cookie 策略设为 `false` |
 | `ALLOWED_ORIGINS` | `'[]'` | 可选额外跨域白名单，JSON 精确 Origin 数组，不接受 `*` |
+| `SITE_ORIGINS` | `'[]'` | 可在后台发布的站点地址，JSON Origin 数组。参见[站点信息](#站点信息) |
 | `SETUP_TOKEN` | 随机生成 | 首次管理员创建令牌 |
 
 首次安装仍兼容 `--public-url`、`--allow-origin`、`--allow-http` 高级参数；显式 HTTPS 地址且未提供 `--allow-http` 时使用 HTTPS Cookie。切换 Cookie 模式需重新登录，账号、文件与权限保留。
@@ -315,6 +318,7 @@ WEB_PORT=4180
 | `PUBLIC_ORIGIN` | 空 | 可选的公开入口，例如 `https://drive.example.com`。填写完整 HTTP(S) Origin，无路径或尾斜杠 |
 | `ALLOW_INSECURE_HTTP` | 空，随公开入口推断 | `PUBLIC_ORIGIN` 为 HTTPS 时使用 HTTPS Cookie。公开入口为空或为 HTTP 时允许 HTTP Cookie。可显式填 `true` 或 `false` |
 | `ALLOWED_ORIGINS` | 空 | 可选的额外跨域访问白名单，填精确 Origin 的 JSON 数组，例如 `["https://reader.example.com"]` |
+| `SITE_ORIGINS` | 空 | 可在后台发布的站点地址，填精确 Origin 的 JSON 数组 |
 | `--config FILE` | 使用模板默认配置 | 从指定文件读取新实例的设置，也可用来查找已安装实例 |
 | `--dir DIR` | 由 `INSTALL_DIR` 或默认目录决定 | 直接选择安装目录。相对路径从执行脚本的当前目录解析 |
 
@@ -612,7 +616,9 @@ NEOCLOUD_BACKEND_URL=http://127.0.0.1:8080 HOSTNAME=127.0.0.1 PORT=4173 node sta
 
 所有字段均对访客公开。图片和条款链接使用 HTTPS 或以单个斜杠开头的站内路径。浏览器直接请求图片，Go 服务不代理图像。
 
-需要由公网域名生成分享、直链或文档回调时，先在 `console.siteOrigins` 登记转发到同一实例的根地址，再到「站点地址」保存主站及最多八个备选站点。分享和直链在主站或备选站点访问时沿用该地址，其他访问来源生成主站链接。外部阅读器和 WOPI 回调始终使用主站地址。清空后沿用浏览器当前地址。反向代理需要在主站转发相应的网页、公开 API 和 `/wopi/` 路径。
+需要由公网域名生成分享、直链或文档回调时，先让 HTTPS 地址转发到同一实例，再把该站点登记为可发布地址。Docker 正式版在安装目录的 `runtime.env` 设置 `SITE_ORIGINS='["https://drive.example.com"]'` 后执行 `install.sh restart`。已安装的旧版若无此配置入口，先升级到支持它的正式版。Docker 源码部署在 `deploy.env` 设置相同的配置值后重新执行 `scripts/deploy-docker.sh up`。原生部署使用 `console.siteOrigins`。
+
+后台「系统配置 → 站点信息 → 站点地址」可从许可的地址中设置一个主站和最多八个备选站点。许可列表最多 32 个根 Origin，公网地址使用 HTTPS，HTTP 仅接受回环地址。`SITE_ORIGINS` 管理可发布的站点，`ALLOWED_ORIGINS` 管理额外跨域访问。分享和直链在主站或备选站点访问时沿用该地址，其他访问来源生成主站链接。外部阅读器和 WOPI 回调始终使用主站地址。清空站点地址后沿用浏览器当前地址。反向代理需要在主站转发相应的网页、公开 API 和 `/wopi/` 路径。
 
 ## 数据库与调度
 
