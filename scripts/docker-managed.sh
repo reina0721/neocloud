@@ -190,14 +190,23 @@ managed_verify() {
 }
 
 managed_verify_migrated_ingress() {
-  local commit=$1 origin result status
+  local commit=$1 origin result status csrf
+  local cookie_jar="$work/ingress-cookies"
+  local csrf_response='^\{[[:space:]]*"token"[[:space:]]*:[[:space:]]*"([0-9a-f]{64})"[[:space:]]*\}$'
+  local -a request=(curl --silent --show-error --noproxy '*' --proto '=https' --max-time 15)
   origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' "$root/runtime.env")
   [[ $origin == https://* ]] || return 0
-  result=$(curl --fail --silent --show-error --noproxy '*' --proto '=https' --max-time 15 "$origin/api/host/v1/web-build") || return 1
-  [[ $result == *\"buildId\":\""$commit"\"* ]] || return 1
-  status=$(curl --silent --show-error --noproxy '*' --proto '=https' --max-time 15 --output /dev/null --write-out '%{http_code}' \
-    --header "Origin: $origin" --header 'Content-Type: application/json' --data '{}' "$origin/api/console/v1/deployment/native-update/jobs") || return 1
-  [[ $status == 401 ]]
+  result=$("${request[@]}" --fail "$origin/api/host/v1/web-build") || return 1
+  [[ $result == *\"buildId\":\""$commit"\"* ]] || { printf 'HTTPS 入口的 Web 构建与原实例不一致。\n' >&2; return 1; }
+  # 先取得匿名 CSRF 凭据，验证同源写请求能通过 CSRF 并到达会话鉴权。
+  result=$("${request[@]}" --fail --cookie-jar "$cookie_jar" --header "Origin: $origin" \
+    "$origin/api/console/v1/auth/csrf") || return 1
+  [[ $result =~ $csrf_response && -s $cookie_jar ]] || { printf 'HTTPS 入口未返回有效的匿名 CSRF 凭据。\n' >&2; return 1; }
+  csrf=${BASH_REMATCH[1]}
+  status=$("${request[@]}" --cookie "$cookie_jar" --output /dev/null --write-out '%{http_code}' \
+    --header "Origin: $origin" --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
+    --data '{}' "$origin/api/console/v1/deployment/native-update/jobs") || return 1
+  [[ $status == 401 ]] || { printf 'HTTPS 更新入口的匿名请求返回 HTTP %s，预期为 401。\n' "$status" >&2; return 1; }
 }
 
 managed_verify_data() {

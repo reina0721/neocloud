@@ -387,6 +387,15 @@ async function migrateBehindHTTPS() {
       JSON.parse(curl("--fail", f.origin + "/api/host/v1/web-build")).buildId,
       previous.commit,
     );
+    const csrfHeaders = join(base, "https-csrf-headers");
+    const { token: csrf } = JSON.parse(
+      curl("--fail", "--dump-header", csrfHeaders, f.origin + api + "/auth/csrf"),
+    );
+    assert.match(csrf, /^[a-f0-9]{64}$/);
+    const cookie = /^set-cookie:[ \t]*([^;\r\n]+);/im.exec(
+      await readFile(csrfHeaders, "utf8"),
+    )?.[1];
+    assert.ok(cookie?.endsWith(`=${csrf}`), "HTTPS 入口未发出 CSRF Cookie");
     assert.equal(
       curl(
         "--output",
@@ -395,6 +404,10 @@ async function migrateBehindHTTPS() {
         "%{http_code}",
         "--header",
         `Origin: ${f.origin}`,
+        "--cookie",
+        cookie,
+        "--header",
+        `X-CSRF-Token: ${csrf}`,
         "--header",
         "Content-Type: application/json",
         "--data",
@@ -414,12 +427,16 @@ async function migrateBehindHTTPS() {
       "node",
       "-e",
       `
-        const origin = new URL(process.argv[1]);
+        const [address, cookie, csrf] = process.argv.slice(1);
+        const origin = new URL(address);
         require('node:http').request('http://managed:8080${update}/jobs', {
-          method: 'POST', headers: { Host: origin.host, Origin: origin.origin, 'X-Forwarded-Proto': 'https', 'Content-Type': 'application/json' },
+          method: 'POST', headers: { Host: origin.host, Origin: origin.origin, 'X-Forwarded-Proto': 'https',
+            Cookie: cookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
         }, (res) => { console.log(res.statusCode); res.resume(); }).end('{}');
       `,
       f.origin,
+      cookie,
+      csrf,
     );
     assert.equal(forged, "403", "普通容器不能伪装成 HTTPS 反向代理");
   } finally {
