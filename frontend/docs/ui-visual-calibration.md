@@ -41,7 +41,7 @@ Host 随构建自托管 Inter Variable 5.3.0 和 Noto Sans SC Variable 5.3.1，�
 | border / border-strong         | outline variant / outline | 分区与可交互边界     |
 | danger / danger-soft           | error / error container   | 失败与破坏性操作     |
 
-默认樱花粉使用具有文字对比度的深粉主色，浅粉用于装饰与容器；既有紫、蓝、绿、橙色偏好保留。浅色背景以白色为主，深色使用暖灰层次。主题与强调色同时作用于 Portal、日期、焦点、进度和确认动作。
+NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层级，深色使用冷灰层次和更亮的蓝色动作。已保存的强调色偏好继续生效。主题与强调色同时作用于 Portal、日期、焦点、进度和确认动作。
 
 标准字段圆角 8px、内容容器 10px、Shell/Dialog 20px；按钮保持 Material 的 full 形状，导航项使用轻量小圆角。标准控件高 44px，小型控件 36px，明确的窄屏导航、图标和日期控件按各自可用空间安排。紧凑与宽松 Profile 独立于字号、主题和内容宽度。所有数值从 Schema 或产品层几何 Token 获取。
 
