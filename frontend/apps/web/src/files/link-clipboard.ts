@@ -1,6 +1,6 @@
 import { FilesError } from '@neocloud/surface/files';
 
-export async function copyShareLinkText(value: string): Promise<void> {
+export async function copyLinkText(value: string): Promise<void> {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(value);

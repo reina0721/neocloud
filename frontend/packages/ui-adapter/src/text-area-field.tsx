@@ -9,6 +9,7 @@ export type TextAreaFieldProps = FieldTextProps &
     ref?: Ref<HTMLTextAreaElement>;
     placeholder?: string;
     disabled?: boolean;
+    readOnly?: boolean;
     rows?: number;
     content?: 'text' | 'code';
     onChange?: (event: ChangeEvent<HTMLTextAreaElement>) => void;
@@ -21,6 +22,7 @@ export function TextAreaField({
   hint,
   error,
   disabled = false,
+  readOnly = false,
   rows = 4,
   content = 'text',
   name,
@@ -54,6 +56,7 @@ export function TextAreaField({
         onBlur={onBlur}
         helperText={error || hint}
         slotProps={{
+          input: { readOnly },
           htmlInput: {
             ...inputProps,
             onKeyDown,

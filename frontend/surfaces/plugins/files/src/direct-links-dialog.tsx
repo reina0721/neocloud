@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
+import { TextAreaField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
 import type { DirectLink, DirectLinkPage, DirectLinkResult } from '../../../src/files/direct-links';
 import { FilesError, type FileEntry } from '../../../src/files/model';
@@ -15,6 +16,8 @@ const zh = {
   copyDownload: '复制下载链接',
   copyAll: '复制全部链接',
   copied: '链接已复制',
+  manualCopy: '浏览器未能自动复制，请选中下面的地址并手动复制。',
+  linkAddresses: '链接地址',
   suspended: '文件在回收站中，直链暂停',
   unavailable: '文件不可用',
   limit: '直链数量已达上限',
@@ -33,6 +36,8 @@ const en: typeof zh = {
   copyDownload: 'Copy download link',
   copyAll: 'Copy all links',
   copied: 'Links copied',
+  manualCopy: 'The browser could not copy automatically. Select and copy the addresses below.',
+  linkAddresses: 'Link addresses',
   suspended: 'File is in trash. Link suspended.',
   unavailable: 'File unavailable',
   limit: 'Direct link limit reached',
@@ -64,6 +69,7 @@ export default function DirectLinksDialog({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  const [manualCopy, setManualCopy] = useState<readonly string[]>([]);
   const [confirm, setConfirm] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -93,6 +99,7 @@ export default function DirectLinksDialog({
     setPending(true);
     setFailure('');
     setNotice('');
+    setManualCopy([]);
     try {
       await action(signal);
     } catch (error) {
@@ -105,9 +112,20 @@ export default function DirectLinksDialog({
 
   const copy = (urls: readonly string[]) =>
     perform(async (signal) => {
-      await files.copyDirectLinks(urls);
-      if (!signal.aborted) setNotice(labels.copied);
+      try {
+        await files.copyDirectLinks(urls);
+        if (!signal.aborted) setNotice(labels.copied);
+      } catch (error) {
+        if (!(error instanceof FilesError) || error.code !== 'clipboard-unavailable') throw error;
+        if (!signal.aborted) setManualCopy(urls);
+      }
     });
+
+  function changePage(next: number) {
+    setManualCopy([]);
+    setListing(undefined);
+    setPage(next);
+  }
 
   function revoke(link: DirectLink) {
     void perform(async (signal) => {
@@ -180,6 +198,20 @@ export default function DirectLinksDialog({
           </div>
         ) : null}
         {notice ? <p role="status">{notice}</p> : null}
+        {manualCopy.length ? (
+          <div className="space-y-2">
+            <p className="text-sm" role="status">
+              {labels.manualCopy}
+            </p>
+            <TextAreaField
+              label={labels.linkAddresses}
+              value={manualCopy.join('\n')}
+              readOnly
+              content="code"
+              rows={Math.min(Math.max(manualCopy.length, 2), 4)}
+            />
+          </div>
+        ) : null}
         {result && links.length > 1 ? (
           <Action
             variant="secondary"
@@ -276,10 +308,7 @@ export default function DirectLinksDialog({
               size="sm"
               variant="secondary"
               disabled={page <= 1 || pending}
-              onPress={() => {
-                setListing(undefined);
-                setPage(page - 1);
-              }}
+              onPress={() => changePage(page - 1)}
             >
               {labels.back}
             </Action>
@@ -287,10 +316,7 @@ export default function DirectLinksDialog({
               size="sm"
               variant="secondary"
               disabled={page * listing.pageSize >= listing.total || pending}
-              onPress={() => {
-                setListing(undefined);
-                setPage(page + 1);
-              }}
+              onPress={() => changePage(page + 1)}
             >
               {labels.next}
             </Action>

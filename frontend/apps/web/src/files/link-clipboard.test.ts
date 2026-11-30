@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyShareLinkText } from './share-clipboard';
+import { copyLinkText } from './link-clipboard';
 
 const link = 'http://files.example.test/share#token=fixture';
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('copyShareLinkText', () => {
+describe('copyLinkText', () => {
   it('保留浏览器剪贴板拒绝的原因', async () => {
     const cause = new DOMException('Clipboard permission denied', 'NotAllowedError');
     const writeText = vi.fn().mockRejectedValue(cause);
@@ -13,7 +13,7 @@ describe('copyShareLinkText', () => {
     const execCommand = vi.fn();
     vi.stubGlobal('document', { execCommand });
 
-    await expect(copyShareLinkText(link)).rejects.toMatchObject({
+    await expect(copyLinkText(link)).rejects.toMatchObject({
       code: 'clipboard-unavailable',
       cause,
     });
@@ -34,7 +34,7 @@ describe('copyShareLinkText', () => {
     });
     vi.stubGlobal('document', Object.assign(target, { execCommand }));
 
-    await copyShareLinkText(link);
+    await copyLinkText(link);
     expect(execCommand).toHaveBeenCalledWith('copy');
     expect(setData).toHaveBeenCalledExactlyOnceWith('text/plain', link);
     target.dispatchEvent(event());
@@ -45,6 +45,6 @@ describe('copyShareLinkText', () => {
     vi.stubGlobal('navigator', {});
     vi.stubGlobal('document', Object.assign(new EventTarget(), { execCommand: () => true }));
 
-    await expect(copyShareLinkText(link)).rejects.toMatchObject({ code: 'clipboard-unavailable' });
+    await expect(copyLinkText(link)).rejects.toMatchObject({ code: 'clipboard-unavailable' });
   });
 });

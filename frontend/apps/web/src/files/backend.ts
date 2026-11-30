@@ -40,7 +40,7 @@ import { nativeDownload, downloadBlob as saveBlob } from './native-download';
 import { createFileNavigationPort } from './navigation';
 import { fileListParameters } from './query';
 import { fileShareAddress } from './share-address';
-import { copyShareLinkText } from './share-clipboard';
+import { copyLinkText } from './link-clipboard';
 import type { SiteAddresses } from '@neocloud/surface/administration';
 import { publishedSiteOrigin } from '@neocloud/surface/administration/runtime';
 import { createTransferRuntime } from './transfer-runtime';
@@ -191,7 +191,7 @@ export function createFilesRuntime(
     const shareLink = (token: string) => fileShareAddress(token, origin());
     return {
       shareLink,
-      copyShareLink: async (token) => copyShareLinkText(shareLink(token)),
+      copyShareLink: async (token) => copyLinkText(shareLink(token)),
       directLink: (token, delivery) => {
         if (!directLinkTokenPattern.test(token)) throw new FilesError('missing');
         return (
@@ -467,11 +467,7 @@ export function createFilesRuntime(
     ...fileLinks(),
     copyDirectLinks: async (urls) => {
       assertCurrent();
-      try {
-        await navigator.clipboard.writeText(urls.join('\n'));
-      } catch (error) {
-        throw new FilesError('unavailable', { cause: error });
-      }
+      return copyLinkText(urls.join('\n'));
     },
     chooseFiles: () => choose('files'),
     chooseDirectory: () => choose('directory'),
