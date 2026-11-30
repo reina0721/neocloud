@@ -117,7 +117,7 @@ export function DialogSurface({
         open={open}
         keepMounted={keepMounted}
         disableRestoreFocus={preview}
-        onKeyDown={onKeyDown}
+        {...(onKeyDown ? { onKeyDown } : {})}
         onClose={() => {
           if (!pending) setOpen(false);
         }}
