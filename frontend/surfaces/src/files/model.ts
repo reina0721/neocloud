@@ -69,6 +69,7 @@ export type FilesErrorCode =
   | 'timeout'
   | 'metadata-limited'
   | 'history-full'
+  | 'clipboard-unavailable'
   | 'unavailable'
   | 'unauthenticated'
   | 'forbidden'

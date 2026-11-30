@@ -118,7 +118,7 @@ export function MySharesPage() {
             setFeedback({
               shareId: share.id,
               error: true,
-              message: t('files.collaboration.copyFailed', { reason: errorText(error) }),
+              message: errorText(error),
             }),
         )
         .finally(() => {

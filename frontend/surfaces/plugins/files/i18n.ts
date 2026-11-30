@@ -247,6 +247,7 @@ const zh = {
     locked: '分享访问凭据无效。',
     checksum: '源文件内容不一致，请重新选择正确的文件。',
     expired: '暂存已到期，请重新上传。',
+    'clipboard-unavailable': '无法自动复制分享链接。请右键或长按链接，选择复制链接地址。',
     unavailable: '服务暂时不可用，请重试。',
     invalid: '名称、内容或有效期不符合要求，请检查输入。',
     unauthenticated: '登录已失效，请重新登录。',
@@ -518,6 +519,8 @@ const en: typeof zh = {
     locked: 'The share access grant is invalid.',
     checksum: 'The source content does not match. Select the correct file.',
     expired: 'The staged upload expired. Start a new upload.',
+    'clipboard-unavailable':
+      'Could not copy the share link automatically. Right-click or press and hold the link to copy its address.',
     unavailable: 'The service is unavailable. Please retry.',
     invalid: 'Check the name, content, or expiry and try again.',
     unauthenticated: 'Your session expired. Sign in again.',

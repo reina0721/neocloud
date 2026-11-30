@@ -14,7 +14,6 @@ export const zhCollaboration = {
   emptyPageHint: '分享数量可能已变化，可以返回第一页继续查看。',
   firstPage: '返回第一页',
   pagination: '分享分页',
-  copyFailed: '{{reason}} 你可以打开分享详情，手动打开或复制链接。',
   statusHints: {
     paused: '访问已暂停，可以恢复。原文件保持不变。',
     expired: '链接已到期。修改有效期后，可以继续使用此链接。',
@@ -126,7 +125,6 @@ export const enCollaboration = {
   emptyPageHint: 'The number of shares may have changed. Return to the first page to continue.',
   firstPage: 'First page',
   pagination: 'Share pages',
-  copyFailed: '{{reason}} Open share details to open or copy the link manually.',
   statusHints: {
     paused: 'Access is paused and can be resumed. The original files are unchanged.',
     expired: 'This link has expired. Change its expiration to use it again.',

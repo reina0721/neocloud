@@ -5,6 +5,17 @@ import { openReadingFixtureFolder, readPreviewAccess } from './reading-fixture';
 
 test.use({ actionTimeout: 15_000 });
 
+const manualCopyHint = '无法自动复制分享链接。请右键或长按链接，选择复制链接地址。';
+
+async function denyClipboard(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: () => Promise.reject(new DOMException('Clipboard is unavailable', 'NotAllowedError')),
+    });
+  });
+}
+
 async function login(page: Page) {
   const account = readPreviewAccess();
   await page.goto('/login?returnTo=%2Fhome');
@@ -157,14 +168,22 @@ test('分享先明确访问与能力，创建过程保留窗口，结果能复�
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
   await noAccessibilityErrors(page);
   await page.screenshot({ path: info.outputPath('share-ready-desktop.png') });
-  await page.evaluate(() => {
-    Object.defineProperty(navigator.clipboard, 'writeText', {
-      configurable: true,
-      value: () => Promise.reject(new DOMException('Clipboard is unavailable', 'NotAllowedError')),
-    });
+  await page.evaluate(async () => {
+    await navigator.clipboard.writeText('等待兼容复制');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
   });
   await dialog.getByRole('button', { name: '链接已复制', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '链接已复制', exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      return navigator.clipboard.readText();
+    }),
+  ).toBe(link);
+  await denyClipboard(page);
+  await dialog.getByRole('button', { name: '链接已复制', exact: true }).click();
   await expect(dialog.getByRole('alert')).toBeFocused();
+  await expect(dialog.getByRole('alert')).toHaveText(manualCopyHint);
   await expect(dialog.getByRole('button', { name: '复制链接', exact: true })).toBeVisible();
   await expect(dialog.getByRole('link')).toBeVisible();
 
@@ -215,6 +234,14 @@ test('手机分享与详情可达，登录范围真正拒绝匿名访问', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await noAccessibilityErrors(page);
   await page.screenshot({ path: info.outputPath('share-detail-mobile.png') });
+  await denyClipboard(page);
+  await detail.getByRole('button', { name: '复制链接', exact: true }).click();
+  await expect(detail.getByRole('alert')).toHaveText(manualCopyHint);
+  await expect(detail.getByRole('link', { name: '以访客身份预览' })).toHaveAttribute('href', link!);
+  await detail.getByRole('button', { name: '关闭', exact: true }).click();
+  await card.getByRole('button', { name: '复制链接', exact: true }).click();
+  await expect(card.getByRole('alert')).toHaveText(manualCopyHint);
+  await expect(card.getByRole('link', { name: '以访客身份预览' })).toHaveAttribute('href', link!);
 });
 
 test('共享表单页脚使用真实提交语义，外部操作结束前不能提前关闭', async ({ page }) => {
