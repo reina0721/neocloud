@@ -120,6 +120,7 @@ function renderTreeItem(
             {hasChildItems ? (
               <ButtonBase
                 component={AriaButton}
+                nativeButton
                 aria-label={isExpanded ? collapseLabel : expandLabel}
                 className="grid size-5 shrink-0 place-items-center rounded-control text-ink-muted outline-none transition-colors hover:bg-surface-raised hover:text-ink focus-visible:ring-2 focus-visible:ring-focus"
                 slot="chevron"

@@ -55,6 +55,7 @@ export function ToggleGroup({
         {options.map((option) => (
           <MuiToggleButton
             component={AriaToggleButton}
+            nativeButton
             id={option.id}
             key={option.id}
             value={option.id}
