@@ -84,7 +84,7 @@ Feedback 解释刚发生的结果、风险或可恢复问题；Status 描述对�
 - `FeedbackProvider` 显式拥有全局 Toast queue 与 Region；Feature 只通过 `useFeedback` 发送 tone、title、description 和可选 action，不直接访问 notistack queue。Toast 用于用户动作后的短暂反馈，不能代替流内 Alert、长期 Notification 或对象 Status。
   Queue 在 Provider 生命周期内始终同步可用；Region 使用 MUI SnackbarContent；notistack 管理有界队列、时长、关闭和操作。加载边界不创建第二个队列，不改变 Feature Contract、Toast anatomy、Portal、Focus 或视觉 Token。
   Provider 的 `loadingLabel` 与 `closeLabel` 均由装配方传入已本地化文案；首次显示模块加载期间使用正式 BusyIndicator，位于浮层且不改变页面 Layout。
-- 动态 Inline Alert/Notification 需要完整 Enter/Exit 时使用 `FeedbackPresence`；退出阶段立即设置 inert/aria-hidden，动画结束再卸载，并允许快速反转。Toast 继续由 notistack queue 主持，不嵌套该 Presence。
+- 动态 Inline Alert/Notification 需要完整 Enter/Exit 时使用 `FeedbackPresence`。退出阶段立即设置 `inert` 和 `aria-hidden`，由反馈容器自身的退出动画结束事件卸载内容，并允许快速反转。Toast 继续由 notistack queue 主持。
 - `Badge` 表达类别、属性或短元数据，可使用 Soft/Solid、Icon 与尺寸；`StatusPill` 专门表达对象生命周期状态，保持 Dot + Soft 的单一结构。
 - `StateSurface` 承担 Empty、Error、Offline、Permission 等大范围内容状态；恢复动作的文案与处理函数必须成对，禁止渲染无行为按钮。静态状态默认不进入 Live Region；只有用户操作后动态出现的结果才显式选择 `polite`，会阻断安全操作的紧急失败才选择 `urgent`。
 - `ProgressMeter` 只表达已知的确定进度；它复用 MUI LinearProgress 的数值与 ARIA 语义，并由项目样式固定 Label、Output、Track 和 Fill。未知等待使用 `Action loading`、Skeleton 或 Loading State，不伪造百分比。

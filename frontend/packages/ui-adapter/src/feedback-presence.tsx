@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 type PresencePhase = 'enter' | 'stable' | 'exit';
 
@@ -13,7 +13,6 @@ export type FeedbackPresenceProps = Readonly<{
 export function FeedbackPresence({ visible, children }: FeedbackPresenceProps) {
   const [rendered, setRendered] = useState(visible);
   const [phase, setPhase] = useState<PresencePhase>(visible ? 'stable' : 'exit');
-  const elementRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -27,20 +26,6 @@ export function FeedbackPresence({ visible, children }: FeedbackPresenceProps) {
     return () => cancelAnimationFrame(frame);
   }, [rendered, visible]);
 
-  useEffect(() => {
-    const element = elementRef.current;
-    if (!element) return;
-    const finishPresence = () => {
-      if (phase === 'exit' && !visible) {
-        setRendered(false);
-        return;
-      }
-      if (phase === 'enter' && visible) setPhase('stable');
-    };
-    element.addEventListener('animationend', finishPresence);
-    return () => element.removeEventListener('animationend', finishPresence);
-  }, [phase, visible]);
-
   if (!rendered) return null;
 
   return (
@@ -50,7 +35,19 @@ export function FeedbackPresence({ visible, children }: FeedbackPresenceProps) {
       data-motion-recipe="feedback"
       data-presence={phase}
       inert={visible ? undefined : true}
-      ref={elementRef}
+      onAnimationEnd={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (phase === 'exit' && !visible && event.animationName === 'feedback-exit') {
+          setRendered(false);
+        }
+        if (
+          phase === 'enter' &&
+          visible &&
+          (event.animationName === 'content-fade-in' || event.animationName === 'content-rise-in')
+        ) {
+          setPhase('stable');
+        }
+      }}
     >
       {children}
     </div>
