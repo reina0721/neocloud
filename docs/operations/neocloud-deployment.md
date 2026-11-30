@@ -1,8 +1,228 @@
 # NeoCloud 安装与部署
 
-本手册覆盖 `main` 源码部署和 NeoCloud 下载版。使用下载版前，确认目标版本已公开发布，且 Assets 列有目标平台的 NeoCloud 安装包和配套校验附件。只有 Git 标签、自动生成的源码压缩包或旧品牌发行版时，请从源码部署。原 CloudDrive 发行版的数据和配置应保留在原实例。安装 NeoCloud 时选择独立目录、数据位置和空闲端口。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
+## Release 下载版安装与升级
 
-选择与目标机匹配的入口。Windows 和 Linux 可运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)，也可[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器可用 [Docker Release 安装脚本](#release-下载版安装与升级)下载配套包、将附件复制到[离线目标机](#自动化与离线安装)，或在本机[构建 Docker 镜像](#从源码部署)。
+### 安装指定正式版
+
+在联网且使用 systemd 的 Debian 12/13 或 Ubuntu 22.04/24.04/26.04（amd64、arm64）服务器上执行这条命令。需要 `curl` 和 `sudo` 权限。脚本会补齐缺少的系统工具，复用可用的 Docker 和 Compose，并验签启动 NeoCloud v0.4.3。[查看安装脚本](../../scripts/install-docker-online.sh) · [v0.4.3 发布附件](https://github.com/reina0721/neocloud/releases/tag/v0.4.3)
+
+```bash
+curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neocloud/main/scripts/install-docker-online.sh && sudo -H bash ./neocloud-install.sh
+```
+
+1. 安装完成后，打开 `http://服务器IP:4180/setup`。
+2. 在服务器上执行 `sudo cat /root/neocloud/.control/setup-token`，将令牌填入设置页并创建管理员。设置令牌仅交给负责初始化的管理员。
+
+已用 root 登录时，可把 `sudo -H bash` 改成 `bash`，令牌路径以安装输出为准。系统缺少 `curl` 时，先运行 `sudo apt-get update && sudo apt-get install -y curl`。
+
+如果 4180 已占用，运行 `sudo -H bash ./neocloud-install.sh --port 4280`，然后通过 4280 打开设置页。要通过 SSH 隧道或本机 HTTPS 反向代理访问，可加 `--bind 127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
+
+安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。在线入口通过 GitHub 仓库取得引导脚本，再用固定摘要核对 Cosign，并按所选标签验签后执行 Release 安装器。其他 Linux 发行版可按发行版指引手动准备 Docker、Compose 和 Cosign，再按[签名附件安装流程](#自动化与离线安装)操作。[Docker 安装说明](https://docs.docker.com/engine/install/)
+
+保留原 CloudDrive 实例的数据和配置。安装 NeoCloud 时选择独立的目录、数据位置与端口。Windows 和 Linux 还可以运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)或[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器也可[在本机构建 Docker 镜像](#从源码部署)。
+
+| 项目 | 上例的实际位置或名称 |
+| --- | --- |
+| 安装目录和管理入口 | `/root/neocloud/`（以 root 家目录为准），日常管理使用其中的 `install.sh` |
+| 数据与备份 | 安装目录下的 `data/` 包含 `app.db`、`storage/` 和 `transfers/`，挂载到 `/app/.data`。备份在安装目录下的 `backups/` |
+| Compose 项目 | `neocloud-<安装目录 SHA-256 的前 12 位>`，以解析后的绝对路径派生 |
+| 容器和网络 | `<项目>-backend-1`、`<项目>-web-1`、`<项目>_default` |
+| 镜像 | `neocloud-api:<版本>-<架构>`、`neocloud-web:<版本>-<架构>` |
+| 端口 | 宿主机 `0.0.0.0:4180` 映射到 Web 容器 `4173/tcp`。Go 的 `8080` 和 `9090` 在容器网络内 |
+
+#### 安装参数
+
+| 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `--dir DIR` | `~/neocloud` | 保存安装脚本、配置、备份与部署记录。相对路径以当前目录为基准 |
+| `--name NAME` | 从安装目录派生 | 指定 Compose 项目名，影响容器、网络和名称保留卷。需要 `INSTANCE_LAYOUT=1` |
+| `--data-dir DIR` | 安装目录的 `data/` | 指定持久化路径。相对路径以安装目录为基准。需要 `INSTANCE_LAYOUT=1` |
+| `--bind IP` | `0.0.0.0` | 宿主机监听 IP。`127.0.0.1` 仅供本机、SSH 隧道或本机反向代理。IPv6 例如 `[::1]` |
+| `--port PORT` | 一键命令 `4180`，Release 安装器 `4173` | 宿主机 Web 端口，范围 1024–65535。容器 Web 端口固定为 `4173` |
+| `--public-url ORIGIN` | 空 | 浏览器使用的可选公开地址，例如 `https://drive.example.com`。只接受 HTTP(S) 根 Origin，省略路径、尾斜杠、查询、片段及凭据 |
+| `--allow-origin ORIGIN` | 无额外 Origin | 单次允许一个精确的跨域 Origin，可重复，支持最多 32 项 Origin 配置（包含显式公开地址）。同源网页通常省略 |
+| `--allow-http` | 无 HTTPS 公开地址时允许 HTTP | 显式使用 HTTP Cookie 模式。公网 HTTPS 部署填 HTTPS 地址并省略此参数 |
+| `--version TAG` | 一键命令 `v0.4.3`，离线读 `version.txt` | 可指定附件齐全的正式标签。直接使用 Release 安装器在线安装时，默认解析 GitHub 最新正式标签 |
+| `--release-dir DIR` | 在线下载 | 读取目标机已有的 Release 附件，启用本地安装或更新路径。参见[离线安装](#自动化与离线安装) |
+| `--trust-dir DIR` | 实例已保存的信任目录 | 指定独立准备的 Sigstore 信任目录。首次签名离线安装需显式提供 |
+| `--wait-timeout SECONDS` | `120` | 安装器等待启动就绪的秒数，范围 5–600 |
+| `--yes`、`-y` | 交互式向导 | 省略子命令时可跳过向导，使用默认或显式参数安装。`install` 子命令本身即可非交互运行 |
+| `--enable-web-management` | 关闭 | 完成安装后启用同址网页维护。需要 systemd、Cosign 和宿主机管理权限 |
+| `--trusted-proxy IP` | 无 | 启用网页维护时，指定直接连接维护网关的反代 IP。只在使用该网关的反代部署中需要 |
+
+### 自定义实例与安装检查
+
+自定义实例需要归档声明 `INSTANCE_LAYOUT=1`。下载在线安装入口后，可以在执行时指定实例名、安装目录、数据路径和端口。
+
+```bash
+sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
+  --data-dir /mnt/cloud-data/cloud-main --bind 127.0.0.1 --port 44180
+```
+
+本例在 `http://127.0.0.1:44180/setup` 设置实例，令牌位于 `/opt/neocloud-main/.control/setup-token`。项目名以小写字母或数字开头，最多 40 个字符，可含小写字母、数字、下划线和短横线。本例创建 `cloud-main-backend-1`、`cloud-main-web-1`、`cloud-main_default` 和名称保留卷 `cloud-main-instance`。该卷在容器停止后仍保留实例名称。相同版本和架构的实例共用镜像。
+
+首次安装使用可创建或为空的专用数据目录。独立数据盘使用挂载点下的子目录。数据目录不能是挂载点本身、安装目录或安装目录的上级。项目名与解析后的数据位置在安装后固定，升级沿用此实例的真实路径。第二个实例需要独立的安装目录、数据路径、项目名和空闲端口。
+
+在线入口可在脚本名后加 `plan`，准备依赖并预检部署参数、Docker 资源与本机端口，无需创建实例。直接使用 Release 安装器时，`plan` 显示名称、路径与端口映射，无需连接 Docker 或写入安装目录。使用 `--version` 或带有 `version.txt` 的 `--release-dir` 时可离线预览。`plan --check` 额外通过本机 Docker 和 `ss` 检查项目名、数据目录和端口冲突。若曾显式传入不同的安装参数，请按状态输出中的实际实例与路径管理。
+
+### 安装向导
+
+下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示选择安装目录、监听地址、端口和网页运维。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4173`。安装中断后，可用向导中填写的目录和原版本重新运行安装命令。
+
+### 自动化与离线安装
+
+在线自动化可运行 `sudo -H bash ./neocloud-install.sh --version vX.Y.Z` 并传入实例参数。需要单独准备依赖的 Linux 或断网目标机，可按以下流程使用已验签的附件安装。安装器需要访问本机 Docker Unix socket、Compose 2.20 或更新版本和 Cosign，并需要足够空间暂存下载归档、解包 `images.tar` 和导入镜像。可用 `TMPDIR` 指定临时解包目录，用 `docker info --format '{{.DockerRootDir}}'` 查看镜像存储目录。
+
+先确认公开 Release 的 Assets 中列齐下载清单中的文件，并在下载和安装时输入同一正式标签。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
+
+1. 在目标机运行 `docker info --format '{{.OSType}}/{{.Architecture}}'` 确认架构。到可信的联网工作站安装 [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)，此示例使用项目发布工具的 `v2.6.5`。在联网的 Linux 工作站运行以下命令，将 `arch` 改为目标架构。准备目录应位于实例目录之外。
+
+   ```bash
+   (
+     set -euo pipefail
+     read -r -p '输入已确认附件齐全的 NeoCloud 正式标签：' tag
+     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+     arch=amd64
+     prepare="$PWD/neocloud-offline"
+     release_base="https://github.com/reina0721/neocloud/releases/download/$tag"
+     mkdir -p "$prepare/release" "$prepare/tools"
+     for name in install.sh version.txt checksums.txt checksums.txt.sigstore.json \
+       "neocloud_${tag}_linux_${arch}_docker.tar.gz" "neocloud-maintenance_${tag}_linux_${arch}"; do
+       curl -fsSL --proto '=https' --proto-redir '=https' "$release_base/$name" -o "$prepare/release/$name"
+     done
+     curl -fsSL --proto '=https' --proto-redir '=https' \
+       "https://raw.githubusercontent.com/reina0721/neocloud/$tag/scripts/prepare-offline-trust.sh" \
+       -o "$prepare/tools/prepare-offline-trust.sh"
+     bash "$prepare/tools/prepare-offline-trust.sh" "$prepare/sigstore-trust"
+   )
+   ```
+
+   目标机也需要 Cosign。若其未预装，可从 [Cosign v2.6.5 附件](https://github.com/sigstore/cosign/releases/tag/v2.6.5)获取并校验目标架构的 `cosign-linux-amd64` 或 `cosign-linux-arm64`，放入 `tools/` 一起转移。目标机以 `sudo install -m 0755 <Cosign文件> /usr/local/bin/cosign` 安装，并执行 `cosign version` 检查。Sigstore bundle 使用 `trusted_root.json`。[信任准备脚本](../../scripts/prepare-offline-trust.sh) · [Cosign 离线验证](https://github.com/sigstore/cosign#air-gapped-verification)
+
+2. 将 `release/` 与单独准备的 `sigstore-trust/` 转移到目标机。本例放在 `~/neocloud-offline/`。运行下列命令。在执行新下载的安装脚本前，先用信任根核验签名与已取得的四个附件摘要。签名身份绑定本例的正式标签，换版时同时更新 `tag`、附件和身份。
+
+   ```bash
+   (
+     set -euo pipefail
+     read -r -p '输入下载附件时使用的 NeoCloud 正式标签：' tag
+     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+     arch=amd64
+     assets="$HOME/neocloud-offline/release"
+     trust="$HOME/neocloud-offline/sigstore-trust"
+     cd "$assets"
+     cosign verify-blob --bundle checksums.txt.sigstore.json \
+       --offline --new-bundle-format --trusted-root "$trust/trusted_root.json" \
+       --certificate-identity "https://github.com/reina0721/neocloud/.github/workflows/release.yml@refs/tags/$tag" \
+       --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+     for name in install.sh version.txt \
+       "neocloud_${tag}_linux_${arch}_docker.tar.gz" "neocloud-maintenance_${tag}_linux_${arch}"; do
+       digest=$(awk -v name="$name" '$2 == name {print $1}' checksums.txt)
+       [[ $digest =~ ^[0-9a-f]{64}$ ]]
+       printf '%s  %s\n' "$digest" "$name" | sha256sum --check --strict
+     done
+     bash "$assets/install.sh" install --dir "$HOME/neocloud" --bind 127.0.0.1 --port 4180 \
+       --version "$tag" --release-dir "$assets" --trust-dir "$trust"
+     "$HOME/neocloud/install.sh" status
+   )
+   ```
+
+安装器再次校验签名、文件摘要、架构与归档，导入镜像并迁移数据库。带 `OFFLINE_MAINTENANCE=1` 的正式版会把信任材料和验证后的发布包保存到实例，供[离线检查与升级](#离线检查与升级)使用。首次设置地址、令牌位置与在线安装相同。
+
+### 管理和更新
+
+用一键入口安装的实例可运行 `sudo /root/neocloud/install.sh status` 查看状态。以下示例从安装账户的终端操作默认实例，使用自定义目录时替换路径。脚本根据自身位置定位实例，无须先 `cd`。
+
+```bash
+~/neocloud/install.sh                 # 管理菜单
+~/neocloud/install.sh status
+~/neocloud/install.sh logs --tail 100
+~/neocloud/install.sh logs -f
+~/neocloud/install.sh check-update
+~/neocloud/install.sh backup
+~/neocloud/install.sh stop
+~/neocloud/install.sh start
+~/neocloud/install.sh restart
+```
+
+`restart` 会应用修改后的配置并检查就绪状态。启用新版维护工具后，应用升级和宿主维护工具更新分别执行。相同版本不会重复迁移。重复安装不重建已有实例，目标目录非空且无实例标记时拒绝接管。不同实例使用独立 Compose project、配置和数据目录。
+
+在线升级已有 NeoCloud 实例时，确认目标正式版比当前版本新且配套附件齐全，再用 `~/neocloud/install.sh upgrade --version "$tag"`，其中 `tag` 是已确认的正式标签。`update` 是同义命令。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
+
+#### 离线检查与升级
+
+每个 NeoCloud 正式版本单独存放一个资产目录。需要更新已启用的宿主维护工具时，使用实际安装目录，并核对目标版本的签名资产与信任目录。
+
+```bash
+assets="$HOME/neocloud-offline/release"
+trust="$HOME/neocloud-offline/sigstore-trust"
+bash "$assets/install.sh" update-maintenance --dir "$HOME/neocloud" \
+  --release-dir "$assets" --trust-dir "$trust"
+```
+
+之后可以直接检查、导入和升级。`check-update --release-dir` 检查指定目录的签名与归档，报告目标版本能否用于升级。导入会把验证过的发布包保存到实例，便于重复使用。
+
+```bash
+manager="$HOME/neocloud/install.sh"
+next=/mnt/cloud-install/next-release
+"$manager" check-update --release-dir "$next"
+"$manager" import-release --release-dir "$next"
+"$manager" check-update --offline
+"$manager" upgrade --offline --version "$(cat "$next/version.txt")"
+```
+
+`check-update --offline` 列出已验证的本地正式版本。省略升级版本时，`upgrade --offline` 选择高于当前版本的最新本地正式包。没有较新的本地包时，命令检查当前版本镜像，必要时从已导入的同版本包恢复镜像，无须迁移。保留当前版本和上一版本的已校验附件。回退或恢复需要对应版本的本地镜像或已导入的签名发布包。
+
+主目录结构：
+
+```text
+neocloud/
+├── install.sh          # 本实例管理入口
+├── runtime.env         # 用户配置，升级保留
+├── data/               # 数据库、文件与传输暂存
+├── releases/           # 已校验的版本编排和清单
+├── backups/            # 数据库及配置备份
+└── .control/           # 实例、当前版本、锁及设置令牌
+```
+
+### 高级应用配置
+
+编辑本实例的 `runtime.env`，随后执行 `restart`。升级逐字保留已有配置；原有实例不会被改成新安装默认值。
+
+| 变量 | 新安装默认值 | 用途 |
+| --- | --- | --- |
+| `WEB_BIND` | `0.0.0.0` | 宿主机监听 IP，IPv6 写作 `[::]` |
+| `WEB_PORT` | `4173` | 宿主机 Web 端口，1024–65535 |
+| `PUBLIC_ORIGIN` | 空 | 可选的绝对链接地址覆写；未设置时采用当前 Web 入口 |
+| `ALLOW_INSECURE_HTTP` | `true` | HTTP Cookie 模式；HTTPS Cookie 策略设为 `false` |
+| `ALLOWED_ORIGINS` | `'[]'` | 可选额外跨域白名单，JSON 精确 Origin 数组，不接受 `*` |
+| `SETUP_TOKEN` | 随机生成 | 首次管理员创建令牌 |
+
+首次安装仍兼容 `--public-url`、`--allow-origin`、`--allow-http` 高级参数；显式 HTTPS 地址且未提供 `--allow-http` 时使用 HTTPS Cookie。切换 Cookie 模式需重新登录，账号、文件与权限保留。
+
+Web Host 校验外部 Host/Origin，并向 Go 转发内部同源请求；额外跨域 Origin 仍由显式白名单约束。Go 继续独立执行会话、权限和 CSRF 校验。WOPI 保留协议自身的票据验证。Web Host 覆盖客户端转发头；用于连接 URL 展示的元数据不参与鉴权、Cookie 策略或 DAV 目标授权。
+
+安装包保持 `FORMAT=1`、`NETWORK=1` 和原五项文件集合。`ENTRYPOINT=1` 表示支持无固定外部地址的 Web 入口，`INSTANCE_LAYOUT=1` 表示支持自定义项目名或数据目录，`OFFLINE_MAINTENANCE=1` 表示有配套的离线维护工具。升级沿用已有实例的布局，并在停服前校验目标版本是否支持已用能力。签名、SBOM 与维护者发布验收见[发布说明](release.md)。
+
+### 数据与升级失败
+
+宿主机数据目录持久化数据库、文件和传输暂存，默认是安装目录中的 `data/`。容器内统一挂载到 `/app/.data`。`runtime.env` 保留应用配置与设置令牌，`.control/` 记录实例身份和当前版本，`releases/` 保留已校验的 Compose 与镜像清单。
+
+升级先核对产物和配套镜像，再停服备份、执行迁移和兼容检查，最后启动并核对 `/readyz` 与 `/build` 版本。旧安装器执行 SQLite 备份。新版宿主维护工具在升级前创建完整恢复点。启动检查默认等待 120 秒。直接使用安装器升级可用 `--wait-timeout 180` 调整（5–600 秒）。
+
+备份位于安装目录的 `backups/时间戳/`，包含 `database.tar`、`runtime.env`、原版本、实例标记和校验和。文件 Blob 留在数据目录中的 `storage/`，整机恢复须同时备份安装目录和实际数据目录。
+
+新版宿主维护工具支持不启用网页运维的完整备份、兼容回退与恢复。`backup --full` 把数据库、文件、传输暂存和应用配置写入 `backups/full-<编号>/`。查看命令返回的恢复点编号或从状态输出中选取恢复点。
+
+```bash
+"$HOME/neocloud/install.sh" backup --full
+"$HOME/neocloud/install.sh" rollback --offline
+# 将 ID 替换为要恢复的完整恢复点编号。
+"$HOME/neocloud/install.sh" restore --offline --backup-id ID --confirm-restore ID
+```
+
+下载或校验失败不会停止服务。备份失败不会执行目标迁移。后续失败会保留数据、候选版本和备份；只有旧镜像报告各迁移集精确兼容时才恢复旧服务。否则停止自动回退，按[迁移与回滚](migration-and-rollback.md)选择 forward-fix 或经所有者确认的备份恢复，不执行自动 `down`、删除版本记录或覆盖数据库。恢复前先停止实例、另存失败现场并校验备份，不在运行中的数据库上解包。
+
+首次初始化失败的目录保留安装器标记，可以使用相同安装命令重试；dirty migration 等数据库问题仍必须先按迁移规范解决。任意管理操作均使用实例锁，拒绝并发安装、备份或升级。
 
 ## 安装 Docker 与系统依赖
 
@@ -131,313 +351,6 @@ bash scripts/deploy-docker.sh up --config ./deploy.env
 镜像构建成功后，脚本会停止本实例，备份 SQLite，再执行迁移并等待 Web 和 Go 就绪。迁移失败时按[迁移与回滚](migration-and-rollback.md)处理。完整备份包括安装目录和实际数据路径。使用单独的数据目录时须单独备份该目录。
 
 已有 NeoCloud 源码部署继续使用原来的 Docker 数据卷。保留 `DATA_DIR` 空白或省略该键，部署及 `status` 会列出原卷名称和宿主机挂载路径，备份时需保留该卷。
-
-## Release 下载版安装与升级
-
-下载版支持 Linux amd64、arm64，使用 SQLite 和本地文件存储。安装器需要本机 Docker Unix socket、Compose 2.20 或更新版本和 Cosign。在线方式从 GitHub Releases 下载并验签，离线方式使用单独准备的可信根校验同一套归档。目标机无需 Go、Node.js 或 pnpm。安装器会暂存下载归档和解包后的 `images.tar`，Docker 导入后还需要镜像空间。可用 `TMPDIR` 指定临时解包目录，用 `docker info --format '{{.DockerRootDir}}'` 查看 Docker 存储目录。
-
-### 安装指定正式版
-
-在联网且使用 systemd 的 Debian 12/13 或 Ubuntu 22.04/24.04/26.04（amd64、arm64）服务器上，用 root 的 Bash 终端复制执行下面整段。命令会补齐系统工具、Docker 和 Compose，校验并安装 Cosign 2.6.5，然后验签、启动已公开的 NeoCloud v0.4.3。已有可用的 Docker 和 Compose 会直接复用。其他发行版可按 Docker 官方说明准备系统依赖。[Docker Debian 安装](https://docs.docker.com/engine/install/debian/) · [Docker Ubuntu 安装](https://docs.docker.com/engine/install/ubuntu/) · [Cosign 官方附件与摘要](https://github.com/sigstore/cosign/releases/expanded_assets/v2.6.5) · [NeoCloud v0.4.3 公开附件](https://github.com/reina0721/neocloud/releases/tag/v0.4.3)
-
-```bash
-(
-  set -euo pipefail
-  tag=v0.4.3
-  bind=0.0.0.0
-  port=4180
-  instance="$HOME/neocloud"
-
-  [[ $EUID == 0 ]] || { echo '请在 root 的 Bash 终端执行。' >&2; exit 1; }
-  . /etc/os-release
-  case "${ID:-}:${VERSION_ID:-}" in
-    debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
-    *) echo '此段命令适用于 Debian 12/13 和 Ubuntu 22.04/24.04/26.04。' >&2; exit 1 ;;
-  esac
-  arch=$(dpkg --print-architecture)
-  case "$arch" in
-    amd64) cosign_sha=c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644 ;;
-    arm64) cosign_sha=426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7 ;;
-    *) echo 'NeoCloud Docker 正式包支持 amd64 和 arm64。' >&2; exit 1 ;;
-  esac
-
-  work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
-  cd "$work"
-  export DEBIAN_FRONTEND=noninteractive
-  curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
-  apt-get update
-  apt-get install -y --no-remove ca-certificates curl coreutils diffutils grep gzip iproute2 mawk sed tar util-linux
-
-  compose_ready() {
-    local version
-    version=$(docker compose version --short 2>/dev/null) &&
-      dpkg --compare-versions "${version#v}" ge 2.20
-  }
-  docker_packages=()
-  if ! command -v docker >/dev/null; then
-    docker_packages=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
-  elif ! compose_ready; then
-    docker_packages=(docker-compose-plugin)
-  fi
-  if [[ -n ${docker_packages[0]:-} ]]; then
-    if ! apt-cache show "${docker_packages[0]}" >/dev/null 2>&1; then
-      docker_repo="https://download.docker.com/linux/$ID"
-      curl "${curl_opts[@]}" "$docker_repo/gpg" -o docker.asc
-      install -d -m 0755 /etc/apt/keyrings
-      install -m 0644 docker.asc /etc/apt/keyrings/docker.asc
-      cat > /etc/apt/sources.list.d/docker.sources <<EOF
-Types: deb
-URIs: $docker_repo
-Suites: $VERSION_CODENAME
-Components: stable
-Architectures: $arch
-Signed-By: /etc/apt/keyrings/docker.asc
-EOF
-      apt-get update
-    fi
-    apt-get install -y --no-remove "${docker_packages[@]}"
-  fi
-  if [[ ${docker_packages[0]:-} == docker-ce ]]; then
-    systemctl enable --now docker
-  elif ! docker info >/dev/null 2>&1; then
-    systemctl start docker
-  fi
-  docker info --format '{{.OSType}}/{{.Architecture}}'
-  compose_ready || { echo '需要 Docker Compose 2.20 或更新版本。' >&2; exit 1; }
-
-  cosign=/usr/local/bin/cosign-v2.6.5
-  if [[ ! -x $cosign ]] || ! printf '%s  %s\n' "$cosign_sha" "$cosign" | sha256sum --check --status; then
-    curl "${curl_opts[@]}" "https://github.com/sigstore/cosign/releases/download/v2.6.5/cosign-linux-$arch" -o cosign
-    printf '%s  %s\n' "$cosign_sha" cosign | sha256sum --check --strict
-    mkdir -p /usr/local/bin
-    install -m 0755 cosign "$cosign"
-  fi
-  if [[ ! -e /usr/local/bin/cosign && ! -L /usr/local/bin/cosign ]]; then
-    ln -s "$cosign" /usr/local/bin/cosign
-  fi
-
-  release="https://github.com/reina0721/neocloud/releases/download/$tag"
-  for asset in install.sh checksums.txt checksums.txt.sigstore.json; do
-    curl "${curl_opts[@]}" "$release/$asset" -o "$asset"
-  done
-  "$cosign" verify-blob --new-bundle-format --bundle checksums.txt.sigstore.json \
-    --certificate-identity "https://github.com/reina0721/neocloud/.github/workflows/release.yml@refs/tags/$tag" \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
-  awk '$2 == "install.sh" {print}' checksums.txt | sha256sum --check --strict
-  NEOCLOUD_COSIGN="$cosign" bash ./install.sh install --version "$tag" --dir "$instance" --bind "$bind" --port "$port"
-  curl --noproxy '*' -fsS "http://127.0.0.1:$port/api/console/v1/auth/registration-policy" -o /dev/null
-)
-```
-
-命令以 `0.0.0.0:4180` 监听，成功后打开 `http://服务器IP:4180/setup`。运行 `cat "$HOME/neocloud/.control/setup-token"` 读取令牌并创建管理员。令牌文件权限为 `0600`，应仅交给负责初始化的管理员。如果使用 SSH 隧道或本机反向代理，可把命令开头的 `bind` 改为 `127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
-
-首次登录后可上传一个小文件，再运行 `"$HOME/neocloud/install.sh" restart` 并确认仍可下载原文件。
-
-安装中断时可以重跑整段。升级、导入或启用网页运维时，也可为管理命令传入 `NEOCLOUD_COSIGN=/usr/local/bin/cosign-v2.6.5`。换用其他 NeoCloud 版本前，先确认该版本已公开发布并提供安装脚本、目标架构的 Docker 归档与签名校验附件，再修改命令中的 `tag`。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
-
-| 项目 | 上例的实际位置或名称 |
-| --- | --- |
-| 安装目录和管理入口 | `~/neocloud/`，日常管理使用其中的 `install.sh` |
-| 数据与备份 | 数据为 `~/neocloud/data/`，包括 `app.db`、`storage/` 和 `transfers/`，挂载到容器内 `/app/.data`。备份为 `~/neocloud/backups/` |
-| Compose 项目 | `neocloud-<安装目录 SHA-256 的前 12 位>`，以解析后的绝对路径派生 |
-| 容器和网络 | `<项目>-backend-1`、`<项目>-web-1`、`<项目>_default` |
-| 镜像 | `neocloud-api:<版本>-<架构>`、`neocloud-web:<版本>-<架构>` |
-| 端口 | 宿主机 `0.0.0.0:4180` 映射到 Web 容器 `4173/tcp`。Go 的 `8080` 和 `9090` 在容器网络内 |
-
-#### 安装参数
-
-| 参数 | 默认值 | 用途 |
-| --- | --- | --- |
-| `--dir DIR` | `~/neocloud` | 保存安装脚本、配置、备份与部署记录。相对路径以当前目录为基准 |
-| `--name NAME` | 从安装目录派生 | 指定 Compose 项目名，影响容器、网络和名称保留卷。需要 `INSTANCE_LAYOUT=1` |
-| `--data-dir DIR` | 安装目录的 `data/` | 指定持久化路径。相对路径以安装目录为基准。需要 `INSTANCE_LAYOUT=1` |
-| `--bind IP` | `0.0.0.0` | 宿主机监听 IP。`127.0.0.1` 仅供本机、SSH 隧道或本机反向代理。IPv6 例如 `[::1]` |
-| `--port PORT` | `4173` | 宿主机 Web 端口，范围 1024–65535。容器 Web 端口固定为 `4173` |
-| `--public-url ORIGIN` | 空 | 浏览器使用的可选公开地址，例如 `https://drive.example.com`。只接受 HTTP(S) 根 Origin，省略路径、尾斜杠、查询、片段及凭据 |
-| `--allow-origin ORIGIN` | 无额外 Origin | 单次允许一个精确的跨域 Origin，可重复，支持最多 32 项 Origin 配置（包含显式公开地址）。同源网页通常省略 |
-| `--allow-http` | 无 HTTPS 公开地址时允许 HTTP | 显式使用 HTTP Cookie 模式。公网 HTTPS 部署填 HTTPS 地址并省略此参数 |
-| `--version TAG` | 在线按 GitHub 的最新发布标签解析，离线读 `version.txt` | 在线安装显式指定已确认附件齐全的 NeoCloud 标签，下载地址与此参数使用同一标签 |
-| `--release-dir DIR` | 在线下载 | 读取目标机已有的 Release 附件，启用本地安装或更新路径。参见[离线安装](#自动化与离线安装) |
-| `--trust-dir DIR` | 实例已保存的信任目录 | 指定独立准备的 Sigstore 信任目录。首次签名离线安装需显式提供 |
-| `--wait-timeout SECONDS` | `120` | 安装器等待启动就绪的秒数，范围 5–600 |
-| `--yes`、`-y` | 交互式向导 | 省略子命令时可跳过向导，使用默认或显式参数安装。`install` 子命令本身即可非交互运行 |
-| `--enable-web-management` | 关闭 | 完成安装后启用同址网页维护。需要 systemd、Cosign 和宿主机管理权限 |
-| `--trusted-proxy IP` | 无 | 启用网页维护时，指定直接连接维护网关的反代 IP。只在使用该网关的反代部署中需要 |
-
-### 自定义实例与安装检查
-
-自定义实例需要归档声明 `INSTANCE_LAYOUT=1`。可用下面的命令替换上面代码块最后的安装和 HTTP 检查两行，沿用验签后的脚本和 `tag`。以下使用由部署账户拥有的路径，也可指定已授权的 `/opt/`、`/mnt/` 专用目录。
-
-```bash
-bash ./install.sh plan --check --version "$tag" --name cloud-main --dir "$HOME/neocloud-main" \
-  --data-dir "$HOME/cloud-data/cloud-main" --bind 127.0.0.1 --port 44180 &&
-  NEOCLOUD_COSIGN="$cosign" bash ./install.sh install --version "$tag" --name cloud-main --dir "$HOME/neocloud-main" \
-    --data-dir "$HOME/cloud-data/cloud-main" --bind 127.0.0.1 --port 44180
-```
-
-本例在 `http://127.0.0.1:44180/setup` 设置第二个实例，令牌位于 `~/neocloud-main/.control/setup-token`。项目名以小写字母或数字开头，最多 40 个字符，可含小写字母、数字、下划线和短横线。上例创建 `cloud-main-backend-1`、`cloud-main-web-1`、`cloud-main_default` 和名称保留卷 `cloud-main-instance`。该卷在容器停止后仍保留实例名称。相同版本和架构的实例共用镜像。
-
-首次安装使用可创建或为空的专用数据目录。独立数据盘使用挂载点下的子目录。若 `/mnt/data` 已挂载，可用 `sudo install -d -m 0700 -o "$USER" -g "$(id -gn)" /mnt/data/cloud-main` 创建专用空目录，并将两个命令的 `--data-dir` 都改成 `/mnt/data/cloud-main`。数据目录不能是挂载点本身、安装目录或安装目录的上级。项目名与解析后的数据位置在安装后固定，升级沿用此实例的真实路径。第二个实例需要独立的安装目录、数据路径、项目名和空闲端口。
-
-`plan` 显示名称、路径与端口映射，无需连接 Docker 或写入安装目录。使用 `--version` 或带有 `version.txt` 的 `--release-dir` 时可离线预览。`plan --check` 额外通过本机 Docker 和 `ss` 检查项目名、数据目录和端口冲突。若曾显式传入不同的安装参数，请按状态输出中的实际实例与路径管理。
-
-### 安装向导
-
-需要交互式安装时，可将上面代码块最后的安装和 HTTP 检查两行替换为 `NEOCLOUD_COSIGN="$cosign" bash ./install.sh --version "$tag"`。向导询问安装目录、监听地址、端口和是否启用网页运维。新安装默认 `~/neocloud`、`0.0.0.0:4173`。首次安装中断后，使用带 `install` 子命令的在线安装块重试原版本。
-
-### 自动化与离线安装
-
-在线自动化使用目标正式标签构造脚本下载 URL，并将同一标签传给 `install --version`。断网目标机使用以下流程。先确认公开 Release 的 Assets 中列齐下载清单中的文件，并在下载和安装时输入同一正式标签。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
-
-1. 在目标机运行 `docker info --format '{{.OSType}}/{{.Architecture}}'` 确认架构。到可信的联网工作站安装 [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)，此示例使用项目发布工具的 `v2.6.5`。在联网的 Linux 工作站运行以下命令，将 `arch` 改为目标架构。准备目录应位于实例目录之外。
-
-   ```bash
-   (
-     set -euo pipefail
-     read -r -p '输入已确认附件齐全的 NeoCloud 正式标签：' tag
-     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-     arch=amd64
-     prepare="$PWD/neocloud-offline"
-     release_base="https://github.com/reina0721/neocloud/releases/download/$tag"
-     mkdir -p "$prepare/release" "$prepare/tools"
-     for name in install.sh version.txt checksums.txt checksums.txt.sigstore.json \
-       "neocloud_${tag}_linux_${arch}_docker.tar.gz" "neocloud-maintenance_${tag}_linux_${arch}"; do
-       curl -fsSL --proto '=https' --proto-redir '=https' "$release_base/$name" -o "$prepare/release/$name"
-     done
-     curl -fsSL --proto '=https' --proto-redir '=https' \
-       "https://raw.githubusercontent.com/reina0721/neocloud/$tag/scripts/prepare-offline-trust.sh" \
-       -o "$prepare/tools/prepare-offline-trust.sh"
-     bash "$prepare/tools/prepare-offline-trust.sh" "$prepare/sigstore-trust"
-   )
-   ```
-
-   目标机也需要 Cosign。若其未预装，可从 [Cosign v2.6.5 附件](https://github.com/sigstore/cosign/releases/tag/v2.6.5)获取并校验目标架构的 `cosign-linux-amd64` 或 `cosign-linux-arm64`，放入 `tools/` 一起转移。目标机以 `sudo install -m 0755 <Cosign文件> /usr/local/bin/cosign` 安装，并执行 `cosign version` 检查。Sigstore bundle 使用 `trusted_root.json`。[信任准备脚本](../../scripts/prepare-offline-trust.sh) · [Cosign 离线验证](https://github.com/sigstore/cosign#air-gapped-verification)
-
-2. 将 `release/` 与单独准备的 `sigstore-trust/` 转移到目标机。本例放在 `~/neocloud-offline/`。运行下列命令。在执行新下载的安装脚本前，先用信任根核验签名与已取得的四个附件摘要。签名身份绑定本例的正式标签，换版时同时更新 `tag`、附件和身份。
-
-   ```bash
-   (
-     set -euo pipefail
-     read -r -p '输入下载附件时使用的 NeoCloud 正式标签：' tag
-     [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-     arch=amd64
-     assets="$HOME/neocloud-offline/release"
-     trust="$HOME/neocloud-offline/sigstore-trust"
-     cd "$assets"
-     cosign verify-blob --bundle checksums.txt.sigstore.json \
-       --offline --new-bundle-format --trusted-root "$trust/trusted_root.json" \
-       --certificate-identity "https://github.com/reina0721/neocloud/.github/workflows/release.yml@refs/tags/$tag" \
-       --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
-     for name in install.sh version.txt \
-       "neocloud_${tag}_linux_${arch}_docker.tar.gz" "neocloud-maintenance_${tag}_linux_${arch}"; do
-       digest=$(awk -v name="$name" '$2 == name {print $1}' checksums.txt)
-       [[ $digest =~ ^[0-9a-f]{64}$ ]]
-       printf '%s  %s\n' "$digest" "$name" | sha256sum --check --strict
-     done
-     bash "$assets/install.sh" install --dir "$HOME/neocloud" --bind 127.0.0.1 --port 4180 \
-       --version "$tag" --release-dir "$assets" --trust-dir "$trust"
-     "$HOME/neocloud/install.sh" status
-   )
-   ```
-
-安装器再次校验签名、文件摘要、架构与归档，导入镜像并迁移数据库。带 `OFFLINE_MAINTENANCE=1` 的正式版会把信任材料和验证后的发布包保存到实例，供[离线检查与升级](#离线检查与升级)使用。首次设置地址、令牌位置与在线安装相同。
-
-### 管理和更新
-
-以下示例使用默认目录，自定义目录时替换路径。脚本根据自身位置定位实例，无须先 `cd`：
-
-```bash
-~/neocloud/install.sh                 # 管理菜单
-~/neocloud/install.sh status
-~/neocloud/install.sh logs --tail 100
-~/neocloud/install.sh logs -f
-~/neocloud/install.sh check-update
-~/neocloud/install.sh backup
-~/neocloud/install.sh stop
-~/neocloud/install.sh start
-~/neocloud/install.sh restart
-```
-
-`restart` 会应用修改后的配置并检查就绪状态。启用新版维护工具后，应用升级和宿主维护工具更新分别执行。相同版本不会重复迁移。重复安装不重建已有实例，目标目录非空且无实例标记时拒绝接管。不同实例使用独立 Compose project、配置和数据目录。
-
-在线升级已有 NeoCloud 实例时，确认目标正式版比当前版本新且配套附件齐全，再用 `~/neocloud/install.sh upgrade --version "$tag"`，其中 `tag` 是已确认的正式标签。`update` 是同义命令。[GitHub Releases](https://github.com/reina0721/neocloud/releases)
-
-#### 离线检查与升级
-
-每个 NeoCloud 正式版本单独存放一个资产目录。需要更新已启用的宿主维护工具时，使用实际安装目录，并核对目标版本的签名资产与信任目录。
-
-```bash
-assets="$HOME/neocloud-offline/release"
-trust="$HOME/neocloud-offline/sigstore-trust"
-bash "$assets/install.sh" update-maintenance --dir "$HOME/neocloud" \
-  --release-dir "$assets" --trust-dir "$trust"
-```
-
-之后可以直接检查、导入和升级。`check-update --release-dir` 检查指定目录的签名与归档，报告目标版本能否用于升级。导入会把验证过的发布包保存到实例，便于重复使用。
-
-```bash
-manager="$HOME/neocloud/install.sh"
-next=/mnt/cloud-install/next-release
-"$manager" check-update --release-dir "$next"
-"$manager" import-release --release-dir "$next"
-"$manager" check-update --offline
-"$manager" upgrade --offline --version "$(cat "$next/version.txt")"
-```
-
-`check-update --offline` 列出已验证的本地正式版本。省略升级版本时，`upgrade --offline` 选择高于当前版本的最新本地正式包。没有较新的本地包时，命令检查当前版本镜像，必要时从已导入的同版本包恢复镜像，无须迁移。保留当前版本和上一版本的已校验附件。回退或恢复需要对应版本的本地镜像或已导入的签名发布包。
-
-主目录结构：
-
-```text
-neocloud/
-├── install.sh          # 本实例管理入口
-├── runtime.env         # 用户配置，升级保留
-├── data/               # 数据库、文件与传输暂存
-├── releases/           # 已校验的版本编排和清单
-├── backups/            # 数据库及配置备份
-└── .control/           # 实例、当前版本、锁及设置令牌
-```
-
-### 高级应用配置
-
-编辑本实例的 `runtime.env`，随后执行 `restart`。升级逐字保留已有配置；原有实例不会被改成新安装默认值。
-
-| 变量 | 新安装默认值 | 用途 |
-| --- | --- | --- |
-| `WEB_BIND` | `0.0.0.0` | 宿主机监听 IP，IPv6 写作 `[::]` |
-| `WEB_PORT` | `4173` | 宿主机 Web 端口，1024–65535 |
-| `PUBLIC_ORIGIN` | 空 | 可选的绝对链接地址覆写；未设置时采用当前 Web 入口 |
-| `ALLOW_INSECURE_HTTP` | `true` | HTTP Cookie 模式；HTTPS Cookie 策略设为 `false` |
-| `ALLOWED_ORIGINS` | `'[]'` | 可选额外跨域白名单，JSON 精确 Origin 数组，不接受 `*` |
-| `SETUP_TOKEN` | 随机生成 | 首次管理员创建令牌 |
-
-首次安装仍兼容 `--public-url`、`--allow-origin`、`--allow-http` 高级参数；显式 HTTPS 地址且未提供 `--allow-http` 时使用 HTTPS Cookie。切换 Cookie 模式需重新登录，账号、文件与权限保留。
-
-Web Host 校验外部 Host/Origin，并向 Go 转发内部同源请求；额外跨域 Origin 仍由显式白名单约束。Go 继续独立执行会话、权限和 CSRF 校验。WOPI 保留协议自身的票据验证。Web Host 覆盖客户端转发头；用于连接 URL 展示的元数据不参与鉴权、Cookie 策略或 DAV 目标授权。
-
-安装包保持 `FORMAT=1`、`NETWORK=1` 和原五项文件集合。`ENTRYPOINT=1` 表示支持无固定外部地址的 Web 入口，`INSTANCE_LAYOUT=1` 表示支持自定义项目名或数据目录，`OFFLINE_MAINTENANCE=1` 表示有配套的离线维护工具。升级沿用已有实例的布局，并在停服前校验目标版本是否支持已用能力。签名、SBOM 与维护者发布验收见[发布说明](release.md)。
-
-### 数据与升级失败
-
-宿主机数据目录持久化数据库、文件和传输暂存，默认是安装目录中的 `data/`。容器内统一挂载到 `/app/.data`。`runtime.env` 保留应用配置与设置令牌，`.control/` 记录实例身份和当前版本，`releases/` 保留已校验的 Compose 与镜像清单。
-
-升级先核对产物和配套镜像，再停服备份、执行迁移和兼容检查，最后启动并核对 `/readyz` 与 `/build` 版本。旧安装器执行 SQLite 备份。新版宿主维护工具在升级前创建完整恢复点。启动检查默认等待 120 秒。直接使用安装器升级可用 `--wait-timeout 180` 调整（5–600 秒）。
-
-备份位于安装目录的 `backups/时间戳/`，包含 `database.tar`、`runtime.env`、原版本、实例标记和校验和。文件 Blob 留在数据目录中的 `storage/`，整机恢复须同时备份安装目录和实际数据目录。
-
-新版宿主维护工具支持不启用网页运维的完整备份、兼容回退与恢复。`backup --full` 把数据库、文件、传输暂存和应用配置写入 `backups/full-<编号>/`。查看命令返回的恢复点编号或从状态输出中选取恢复点。
-
-```bash
-"$HOME/neocloud/install.sh" backup --full
-"$HOME/neocloud/install.sh" rollback --offline
-# 将 ID 替换为要恢复的完整恢复点编号。
-"$HOME/neocloud/install.sh" restore --offline --backup-id ID --confirm-restore ID
-```
-
-下载或校验失败不会停止服务。备份失败不会执行目标迁移。后续失败会保留数据、候选版本和备份；只有旧镜像报告各迁移集精确兼容时才恢复旧服务。否则停止自动回退，按[迁移与回滚](migration-and-rollback.md)选择 forward-fix 或经所有者确认的备份恢复，不执行自动 `down`、删除版本记录或覆盖数据库。恢复前先停止实例、另存失败现场并校验备份，不在运行中的数据库上解包。
-
-首次初始化失败的目录保留安装器标记，可以使用相同安装命令重试；dirty migration 等数据库问题仍必须先按迁移规范解决。任意管理操作均使用实例锁，拒绝并发安装、备份或升级。
 
 ## 网页运维
 
