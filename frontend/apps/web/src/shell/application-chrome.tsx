@@ -68,7 +68,7 @@ export function ApplicationChrome({ children }: Readonly<{ children: ReactNode }
         <LockScreen key={`${account}:${lockedAt}`} />
         <div inert={locked}>
           {fileWorkspace ? (
-            <RouteTransition>{children}</RouteTransition>
+            <RouteTransition recordRecent={false}>{children}</RouteTransition>
           ) : personalSpace ? (
             <PersonalShell>{children}</PersonalShell>
           ) : (

@@ -4,7 +4,13 @@ import { useLayoutEffect, useRef } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { completeRouteNavigation, commitResolvedHref } from './navigation-lifecycle';
+import {
+  completeRouteNavigation,
+  getCommittedRouteScroll,
+  getCurrentResolvedHref,
+} from './navigation-lifecycle';
+import { observeRouteScroll } from './scroll-preference';
+import { useRecentVisitRecorder, type RecentVisitLabel } from './recent-visit-recorder';
 import { useShellStore } from '../state/use-shell-store';
 
 /**
@@ -13,7 +19,7 @@ import { useShellStore } from '../state/use-shell-store';
  * 职责分离：
  * - 导航生命周期：对 resolved location（pathname + search + hash）的**任一**实际变化
  *   调用 completeRouteNavigation 收敛活跃导航事务（同 URL 自导航 / search-only /
- *   hash-only 也必须收敛，避免 pendingCount 遗留）。首次挂载只建立基线。
+ *   hash-only 也必须收敛，避免 pendingCount 遗留）。壳切换后的首次挂载也可提交导航。
  * - 视觉转场：只在 pathname 真正变化时设置 data-route-enter / data-route-kind，
  *   由 surface-foundation 的 CSS recipe（route-content choreography / 方向位移）消费。
  *   search/hash-only 变化不重放。**不依赖 React ViewTransition 实验组件**
@@ -24,25 +30,39 @@ import { useShellStore } from '../state/use-shell-store';
  * 比较**序列化后的 resolved href**，只有真实变化才触发 complete / 转场标记。
  * SSR 首帧不读 window（hash 在客户端 effect 内读取）。
  */
-export function RouteTransition({ children }: Readonly<{ children: ReactNode }>) {
+export function RouteTransition({
+  children,
+  recordRecent = true,
+  recentVisitLabels,
+}: Readonly<{
+  children: ReactNode;
+  recordRecent?: boolean;
+  recentVisitLabels?: readonly RecentVisitLabel[];
+}>) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const search = searchParams.toString();
   const contentRef = useRef<HTMLDivElement>(null);
   const previousPathnameRef = useRef<string | null>(null);
   const previousResolvedHrefRef = useRef<string | null>(null);
+  useRecentVisitRecorder(
+    recordRecent ? contentRef : null,
+    pathname,
+    searchParams.get('id'),
+    recentVisitLabels,
+  );
 
   useLayoutEffect(() => {
     const element = contentRef.current;
-    const search = searchParams.toString();
     const hash = typeof window === 'undefined' ? '' : window.location.hash;
     const resolvedHref = `${pathname}${search ? `?${search}` : ''}${hash}`;
     if (!element) return;
 
-    // 首次挂载：只建立基线（pathname 与 resolved href），不触发完成信号。
+    // 首次挂载也可能来自壳切换，并已提交新的目标路径。
     if (previousResolvedHrefRef.current === null) {
       previousPathnameRef.current = pathname;
       previousResolvedHrefRef.current = resolvedHref;
-      commitResolvedHref(resolvedHref);
+      if (getCurrentResolvedHref() !== resolvedHref) completeRouteNavigation(resolvedHref);
       return;
     }
 
@@ -76,7 +96,22 @@ export function RouteTransition({ children }: Readonly<{ children: ReactNode }>)
         delete document.documentElement.dataset.routeIntent;
       }
     });
-  }, [pathname, searchParams]);
+  }, [pathname, search, searchParams]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    const href = `${pathname}${search ? `?${search}` : ''}${window.location.hash}`;
+    const restoration = getCommittedRouteScroll(href);
+    if (!content || !restoration) return;
+    const stop = observeRouteScroll(content, restoration);
+    return () => {
+      stop();
+      // layout effect 的清理也会在开发模式重放。只在 DOM 真正卸载时放弃当前捕获。
+      queueMicrotask(() => {
+        if (!content.isConnected) restoration.finish();
+      });
+    };
+  }, [pathname, search]);
 
   return (
     <div

@@ -35,7 +35,6 @@ import { DrawerSurface } from '@neocloud/ui-adapter/overlays';
 import { useAuth } from '../auth/context';
 import { proceedAfterLeaveConfirm } from '../host/leave-confirm';
 import { HostNavigationPortProvider } from '../host/navigation-port';
-import { useRecentVisitRecorder } from '../host/recent-visit-recorder';
 import { routeTargetResolver } from '../host/route-target-resolver';
 import { RouteTransition } from '../host/route-transition';
 import { markForwardRouteIntent, pageTransitionTypes } from '../host/route-transition-constants';
@@ -261,7 +260,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
     return [...navItems, ...commandItemsFromRegistry];
   }, [t, registeredCommands, navigationGroups, labelOverrides]);
 
-  // 页面入口 href → 标题（供 recents 记录消费；i18n 解析后 memo，保持引用稳定）。
+  // 页面入口标题供页签与最近访问兜底，保留管理员定义的导航名称。
   const navEntries = useMemo(
     () =>
       flattenNavigationLeaves(
@@ -272,8 +271,6 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
       })),
     [t, navigationGroups, labelOverrides],
   );
-  // 最近访问记录：pathname 页面入口提交时写入 Workbench recents（SET-005-004 消费）。
-  useRecentVisitRecorder(navEntries);
   // 页面标签记录：同一提交同时打开顶部标签（pageTabsEnabled 门控）。
   usePageTabsRecorder(navEntries);
 
@@ -479,7 +476,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
           className={`surface-mobile-content mx-auto max-w-screen-2xl ${pathname.startsWith('/settings') ? 'p-0 md:p-6 xl:px-10 xl:py-8' : 'p-3 sm:px-6 xl:px-8'}`}
           id="main-content"
         >
-          <RouteTransition>
+          <RouteTransition recentVisitLabels={navEntries}>
             <PluginLocaleProvider
               port={{
                 locale,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useGlobalProgressStore } from '../host/global-progress-state';
 import {
@@ -6,11 +6,14 @@ import {
   completeRouteNavigation,
   commitResolvedHref,
   failRouteNavigation,
+  getCommittedRouteScroll,
   getCurrentResolvedHref,
   hasActiveNavigation,
   resetNavigationLifecycle,
   shouldProceedWithNavigation,
 } from '../host/navigation-lifecycle';
+import { observeRouteScroll } from '../host/scroll-preference';
+import { useShellStore } from '../state/use-shell-store';
 
 function resetProgress() {
   useGlobalProgressStore.setState({ pendingCount: 0, phase: 'idle', activeLabel: null });
@@ -19,6 +22,13 @@ function resetProgress() {
 beforeEach(() => {
   resetProgress();
   resetNavigationLifecycle();
+});
+
+afterEach(() => {
+  resetNavigationLifecycle();
+  useShellStore.getState().resetCategory('navigation');
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('navigation lifecycle no-op short-circuit', () => {
@@ -142,5 +152,144 @@ describe('navigation lifecycle cancel/fail convergence', () => {
     completeRouteNavigation('/motion');
     expect(useGlobalProgressStore.getState().phase).toBe('completing');
     expect(useGlobalProgressStore.getState().pendingCount).toBe(0);
+  });
+});
+
+describe('navigation lifecycle document scroll', () => {
+  beforeEach(() => {
+    useShellStore.getState().updateCategory('navigation', { scrollToTopOnNavigate: false });
+    commitResolvedHref('/source?q=1');
+    vi.stubGlobal('scrollY', 800);
+  });
+
+  it('captures the source before loading and releases it once the exact destination has committed', () => {
+    shouldProceedWithNavigation('/target?a=1&b=2');
+    vi.stubGlobal('scrollY', 0);
+    expect(getCommittedRouteScroll('/target?a=1&b=2')).toBeNull();
+
+    const target = '/target?b=2&a=1';
+    completeRouteNavigation(target);
+    const restoration = getCommittedRouteScroll(target);
+    expect(restoration?.top).toBe(800);
+    restoration?.finish();
+    expect(restoration?.signal.aborted).toBe(true);
+    expect(getCommittedRouteScroll(target)).toBeNull();
+  });
+
+  it.each(['/source?q=2', '/source?q=1#anchor', '/target#anchor'])(
+    'does not capture search-only or anchor navigation to %s',
+    (target) => {
+      shouldProceedWithNavigation(target);
+      completeRouteNavigation(target);
+      expect(getCommittedRouteScroll(target)).toBeNull();
+    },
+  );
+
+  it('leaves default scroll-to-top and untracked history changes to the existing path', () => {
+    completeRouteNavigation('/history');
+    expect(getCommittedRouteScroll('/history')).toBeNull();
+
+    useShellStore.getState().resetCategory('navigation');
+    shouldProceedWithNavigation('/target');
+    completeRouteNavigation('/target');
+    expect(getCommittedRouteScroll('/target')).toBeNull();
+  });
+
+  it('discards a capture when a different path or search is committed', () => {
+    shouldProceedWithNavigation('/target?q=1');
+    completeRouteNavigation('/target?q=2');
+    completeRouteNavigation('/target?q=1');
+    expect(getCommittedRouteScroll('/target?q=1')).toBeNull();
+  });
+
+  it.each([
+    ['cancellation', cancelRouteNavigation],
+    ['render error', failRouteNavigation],
+    ['browser history', () => window.dispatchEvent(new PopStateEvent('popstate'))],
+    ['hash change', () => window.dispatchEvent(new HashChangeEvent('hashchange'))],
+  ])('stops restoring after %s even after the target commits', (_, interrupt) => {
+    shouldProceedWithNavigation('/target');
+    completeRouteNavigation('/target');
+    const restoration = getCommittedRouteScroll('/target');
+    expect(restoration).not.toBeNull();
+    interrupt();
+    expect(restoration?.signal.aborted).toBe(true);
+    expect(getCommittedRouteScroll('/target')).toBeNull();
+  });
+
+  it('a new confirmed navigation replaces the previous capture', () => {
+    shouldProceedWithNavigation('/old-target');
+    completeRouteNavigation('/old-target');
+    const oldRestoration = getCommittedRouteScroll('/old-target');
+    vi.stubGlobal('scrollY', 120);
+    shouldProceedWithNavigation('/target');
+    expect(oldRestoration?.signal.aborted).toBe(true);
+    oldRestoration?.finish();
+    completeRouteNavigation('/target');
+    expect(getCommittedRouteScroll('/target')?.top).toBe(120);
+  });
+
+  it('expires a capture even when the destination never mounts', () => {
+    vi.useFakeTimers();
+    shouldProceedWithNavigation('/target');
+    vi.runAllTimers();
+
+    completeRouteNavigation('/target');
+    expect(getCommittedRouteScroll('/target')).toBeNull();
+  });
+
+  it('uses the new scroll range and stops after reaching the original offset', () => {
+    vi.useFakeTimers();
+    shouldProceedWithNavigation('/target');
+    completeRouteNavigation('/target');
+    const restoration = getCommittedRouteScroll('/target');
+    const realScrollingElement = Object.getOwnPropertyDescriptor(document, 'scrollingElement');
+    const content = document.createElement('div');
+    const sizes = { scrollHeight: 720, clientHeight: 720 };
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, value: sizes });
+    document.body.append(content);
+    const disconnect = vi.fn();
+    let resize = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const scrollTo = vi.fn(({ top }: ScrollToOptions) => vi.stubGlobal('scrollY', top));
+    vi.stubGlobal('scrollY', 0);
+    vi.stubGlobal('scrollTo', scrollTo);
+    if (!restoration) throw new Error('Expected a committed scroll capture');
+    const stop = observeRouteScroll(content, restoration);
+
+    try {
+      vi.advanceTimersToNextFrame();
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      sizes.scrollHeight = 1120;
+      resize();
+      vi.advanceTimersToNextFrame();
+      expect(window.scrollY).toBe(400);
+      expect(restoration.signal.aborted).toBe(false);
+
+      sizes.scrollHeight = 2470;
+      resize();
+      vi.advanceTimersToNextFrame();
+      expect(window.scrollY).toBe(800);
+      expect(getCommittedRouteScroll('/target')).toBeNull();
+      expect(disconnect).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      content.remove();
+      if (realScrollingElement) {
+        Object.defineProperty(document, 'scrollingElement', realScrollingElement);
+      } else {
+        Reflect.deleteProperty(document, 'scrollingElement');
+      }
+    }
   });
 });

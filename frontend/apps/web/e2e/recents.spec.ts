@@ -38,4 +38,32 @@ test('最近访问记录：页面入口导航写入 workbench recents（LRU 去�
   expect(pathnames).toContain('/reference-resources');
   expect(pathnames[0]).toBe('/reference-resources'); // 最近在前
   expect(recents[0]?.title.length ?? 0).toBeGreaterThan(0); // 标题非空（i18n 解析）
+
+  await page.goto('/');
+  const recentPages = page.locator('#workbench-recents');
+  await expect(recentPages.getByRole('link', { name: '个人偏好', exact: true })).toHaveAttribute(
+    'href',
+    '/settings',
+  );
+  await recentPages.getByRole('link', { name: '参考资源', exact: true }).click();
+  for (const [index, id] of ['resource-alpha', 'resource-beta'].entries()) {
+    const href = `/reference-resources/detail?id=${id}`;
+    await page.getByRole('link', { name: '查看', exact: true }).nth(index).click();
+    await expect(page).toHaveURL(href);
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('neocloud.workbench')))
+      .toContain(`"${href}"`);
+    await page.goBack();
+  }
+  await page.goto('/');
+  const details = recentPages.getByRole('link', { name: '参考资源详情', exact: true });
+  await expect(details).toHaveCount(2);
+  await expect(details.first()).toHaveAttribute(
+    'href',
+    '/reference-resources/detail?id=resource-beta',
+  );
+  await expect(details.last()).toHaveAttribute(
+    'href',
+    '/reference-resources/detail?id=resource-alpha',
+  );
 });

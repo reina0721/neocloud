@@ -460,6 +460,8 @@ Breadcrumb UI（route.meta 与 breadcrumb/command/permission 展示模型已删�
 
 RouteTarget 的 query 和 fragment 为可选结构化定位信息；Registry 负责编码解析，Host 委托 Next 执行导航及关闭浮层后的字段焦点交接。query 不参与页面标签 pathname 身份，实体 id 可作为已解析目标保留于通知、收藏、最近访问和标签恢复。Plugin 不读取 Host pathname/history，不自行接管 Router。
 
+Host 根据路由注册表，从管理工作区与个人中心已挂载的页面记录最近访问，并保留允许的实体标识。记录遵循用户偏好。文件工作区独立管理目录与文件入口。
+
 ## Navigation Administration Port（116）
 
 菜单管理需要"业务呈现覆盖真正作用于侧栏"，但 Host 不得 import Plugin 内部实现、Plugin 也不得

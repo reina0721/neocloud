@@ -1,6 +1,7 @@
 import {
   parseResolvedHref,
   isResolvedNavigationEqual,
+  normalizePathnameForComparison,
   type ResolvedLocation,
 } from '@neocloud/core';
 
@@ -10,6 +11,11 @@ import {
   completeNavigation,
   failNavigation,
 } from './navigation-progress';
+import { resolveScrollOption, type RouteScrollRestoration } from './scroll-preference';
+
+type PendingRouteScroll = RouteScrollRestoration & Readonly<{ target: ResolvedLocation }>;
+
+const scrollObservationLimitMs = 10_000;
 
 /**
  * Host 导航生命周期事务层。
@@ -36,6 +42,7 @@ import {
 let lastCommittedHref: string | null = null;
 /** 当前活跃导航事务的目标 resolved href；null = 无进行中的客户端导航。 */
 let activeTargetHref: string | null = null;
+let pendingRouteScroll: PendingRouteScroll | null = null;
 
 /** 读取当前已提交（commit 观测）的 resolved location href；未建立基线返回 null。 */
 export function getCurrentResolvedHref(): string | null {
@@ -50,6 +57,7 @@ export function commitResolvedHref(resolvedHref: string): void {
 /** 测试/装配辅助：重置事务层状态（不在生产路径调用）。 */
 export function resetNavigationLifecycle(): void {
   if (activeTargetHref !== null) cancelNavigation();
+  pendingRouteScroll?.finish();
   activeTargetHref = null;
   lastCommittedHref = null;
 }
@@ -77,6 +85,7 @@ function isCurrentLocationEqualTo(targetHref: string): boolean {
  */
 export function shouldProceedWithNavigation(targetHref: string, label?: string): boolean {
   if (isCurrentLocationEqualTo(targetHref)) return false;
+  captureRouteScroll(targetHref);
   beginNavigation(label);
   activeTargetHref = targetHref;
   return true;
@@ -84,6 +93,7 @@ export function shouldProceedWithNavigation(targetHref: string, label?: string):
 
 /** 取消当前活跃事务（被中断/放弃的导航），不遗留 pending。 */
 export function cancelRouteNavigation(): void {
+  pendingRouteScroll?.finish();
   if (activeTargetHref === null) return;
   cancelNavigation();
   activeTargetHref = null;
@@ -91,6 +101,7 @@ export function cancelRouteNavigation(): void {
 
 /** 渲染失败：立即结束活跃事务并触发失败收敛。 */
 export function failRouteNavigation(): void {
+  pendingRouteScroll?.finish();
   if (activeTargetHref === null) return;
   failNavigation();
   activeTargetHref = null;
@@ -103,11 +114,67 @@ export function failRouteNavigation(): void {
  * - 无活跃事务（浏览器后退/前进、地址栏、外部导航）只更新基线，不产生 pending。
  */
 export function completeRouteNavigation(resolvedHref: string): void {
-  lastCommittedHref = resolvedHref;
+  if (
+    pendingRouteScroll &&
+    !isResolvedNavigationEqual(pendingRouteScroll.target, parseResolvedHref(resolvedHref))
+  ) {
+    pendingRouteScroll.finish();
+  }
+  commitResolvedHref(resolvedHref);
   if (activeTargetHref !== null) {
     completeNavigation();
     activeTargetHref = null;
   }
+}
+
+function captureRouteScroll(targetHref: string): void {
+  pendingRouteScroll?.finish();
+  if (typeof window === 'undefined' || lastCommittedHref === null || !resolveScrollOption()) {
+    return;
+  }
+
+  const source = parseResolvedHref(lastCommittedHref);
+  const target = parseResolvedHref(targetHref);
+  const top = window.scrollY;
+  if (
+    top <= 0 ||
+    target.hash ||
+    normalizePathnameForComparison(source.pathname) ===
+      normalizePathnameForComparison(target.pathname)
+  ) {
+    return;
+  }
+
+  const controller = new AbortController();
+  const finish = () => {
+    if (pendingRouteScroll === restoration) pendingRouteScroll = null;
+    window.clearTimeout(limit);
+    controller.abort();
+  };
+  const restoration: PendingRouteScroll = {
+    top,
+    target,
+    signal: controller.signal,
+    finish,
+  };
+  // 即使目标未挂载或始终无法容纳原位置，也定期释放该次捕获。
+  const limit = window.setTimeout(finish, scrollObservationLimitMs);
+  pendingRouteScroll = restoration;
+  window.addEventListener('popstate', restoration.finish, { signal: controller.signal });
+  window.addEventListener('hashchange', restoration.finish, { signal: controller.signal });
+}
+
+/** 仅允许已经提交的目标页使用该事务捕获的位置。 */
+export function getCommittedRouteScroll(resolvedHref: string): RouteScrollRestoration | null {
+  if (
+    pendingRouteScroll &&
+    activeTargetHref === null &&
+    lastCommittedHref === resolvedHref &&
+    isResolvedNavigationEqual(pendingRouteScroll.target, parseResolvedHref(resolvedHref))
+  ) {
+    return pendingRouteScroll;
+  }
+  return null;
 }
 
 /** 供诊断/测试读取当前 resolved location 解析结果。 */

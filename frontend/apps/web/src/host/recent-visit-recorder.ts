@@ -1,47 +1,51 @@
 'use client';
-import { usePathname } from 'next/navigation';
-import { useEffect } from 'react';
-import { generatedSurfaceRegistry } from '@neocloud/surface/generated/composition';
+import { useEffect, type RefObject } from 'react';
+import { generatedRouteCatalog } from '@neocloud/surface/generated/catalog';
 import { useWorkbenchStore } from '../state/use-workbench-store';
+
+export type RecentVisitLabel = Readonly<{ href: string; label: string }>;
+
+const entityRoutes = new Set([
+  '/reference-resources/detail',
+  '/reference-resources/edit',
+  '/users/detail',
+  '/users/edit',
+  '/roles/detail',
+  '/roles/edit',
+  '/notifications/detail',
+  '/audit-logs/detail',
+]);
 
 /** Record committed catalog pages. Only entity identity is retained from search parameters. */
 export function useRecentVisitRecorder(
-  entries: ReadonlyArray<{ href: string; label: string }>,
+  contentRef: RefObject<HTMLElement | null> | null,
+  pathname: string,
+  searchId: string | null,
+  labels?: readonly RecentVisitLabel[],
 ): void {
-  const pathname = usePathname();
+  const entityPage = /\/(detail|edit)$/.test(pathname);
+  const id = entityPage ? searchId : null;
   useEffect(() => {
+    const content = contentRef?.current;
+    if (!content) return;
     if (
       pathname !== '/' &&
-      !Object.values(generatedSurfaceRegistry.routes).some((route) => route.pattern === pathname)
+      !generatedRouteCatalog.routes.some((route) => route.pattern === pathname)
     )
       return;
+    if (entityPage && !id) return;
+    const href =
+      id && entityRoutes.has(pathname) ? `${pathname}?id=${encodeURIComponent(id)}` : pathname;
     let frame = 0;
     let previous = '';
     const record = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const content = document.querySelector('.surface-route-content');
         const title =
-          content?.querySelector('h1')?.textContent?.trim() ||
-          entries.find((entry) => entry.href === pathname)?.label;
+          content.querySelector('h1')?.textContent?.trim() ||
+          labels?.find((entry) => entry.href === pathname)?.label;
         if (!title || location.pathname !== pathname) return;
-        const id = new URLSearchParams(location.search).get('id');
-        if (/\/(detail|edit)$/.test(pathname) && !id) return;
-        const href =
-          pathname +
-          (id &&
-          [
-            '/reference-resources/detail',
-            '/reference-resources/edit',
-            '/users/detail',
-            '/users/edit',
-            '/roles/detail',
-            '/roles/edit',
-            '/notifications/detail',
-            '/audit-logs/detail',
-          ].includes(pathname)
-            ? '?id=' + encodeURIComponent(id)
-            : '');
+        if (entityPage && new URLSearchParams(location.search).get('id') !== id) return;
         const signature = href + ':' + title;
         if (signature === previous) return;
         previous = signature;
@@ -49,12 +53,11 @@ export function useRecentVisitRecorder(
       });
     };
     const observer = new MutationObserver(record);
-    const content = document.querySelector('.surface-route-content');
-    if (content) observer.observe(content, { childList: true, subtree: true, characterData: true });
+    observer.observe(content, { childList: true, subtree: true, characterData: true });
     record();
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [pathname, entries]);
+  }, [contentRef, pathname, labels, entityPage, id]);
 }
