@@ -141,7 +141,11 @@ function renderTreeItem(
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium">{node.label}</span>
               {node.description ? (
-                <span className="block truncate text-xs text-ink-muted">{node.description}</span>
+                <span
+                  className={`block truncate text-xs ${isSelected ? 'text-current' : 'text-ink-muted'}`}
+                >
+                  {node.description}
+                </span>
               ) : null}
             </span>
           </div>

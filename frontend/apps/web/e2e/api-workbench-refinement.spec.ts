@@ -226,7 +226,12 @@ test('global appearance edits propagate to the workbench and persist after refre
     .getByRole('radio', { name: '紧凑', exact: true })
     .focus();
   await page.keyboard.press('Space');
-  await page.getByRole('link', { name: '接口调试', exact: true }).click();
+  await page.getByRole('link', { name: '进入管理面板', exact: true }).click();
+  await expect(page).toHaveURL('/workspace');
+  await page
+    .getByRole('navigation', { name: '主导航', exact: true })
+    .getByRole('link', { name: '接口调试', exact: true })
+    .click();
   await expect(page.getByRole('textbox', { name: '请求 URL', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'blue');
@@ -234,7 +239,9 @@ test('global appearance edits propagate to the workbench and persist after refre
   await page.reload();
   await expect(page.getByRole('textbox', { name: '请求 URL', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'blue');
-  await page.getByRole('button', { name: '切换主题', exact: true }).click();
+  await page.getByRole('button', { name: '当前用户', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^主题 / }).click();
+  await page.getByRole('menuitemradio', { name: '浅色', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.screenshot({ path: `${evidence}/global-settings-live.png`, animations: 'disabled' });
 });

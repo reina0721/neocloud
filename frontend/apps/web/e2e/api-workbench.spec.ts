@@ -348,8 +348,13 @@ test('dark English layout, keyboard collection navigation and floating layer bou
   page,
 }) => {
   await openWorkbench(page, 1440, 1000);
-  await page.getByRole('button', { name: '切换语言', exact: true }).click();
-  await page.getByRole('button', { name: 'Switch theme', exact: true }).click();
+  await page.getByRole('button', { name: '当前用户', exact: true }).click();
+  await page.getByRole('menuitem', { name: '语言 简体中文', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+  await page.getByRole('button', { name: 'Current user', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Theme / }).click();
+  await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(page.getByRole('heading', { name: 'API Workbench', exact: true })).toBeVisible();
   const projects = page.getByRole('button', { name: 'Projects and requests', exact: true });
   if (await projects.isVisible()) await projects.click();
