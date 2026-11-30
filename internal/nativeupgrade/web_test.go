@@ -44,6 +44,7 @@ func TestStaticWebRoutingAndPreviousAssets(t *testing.T) {
 		headers                 http.Header
 	}{
 		{"root", "GET", "/?preview=123", "", 307, nil},
+		{"root with external URL in query", "GET", "/?next=https://example.test&name=a%26b", "", 307, nil},
 		{"deep link", "GET", "/home/view?file=123", "a:home/view.html", 200, nil},
 		{"head", "HEAD", "/login", "", 200, nil},
 		{"not found", "GET", "/not-a-page", "a:404.html", 404, nil},
@@ -73,6 +74,10 @@ func TestStaticWebRoutingAndPreviousAssets(t *testing.T) {
 			case "root":
 				if rec.Header().Get("Location") != "/home?preview=123" {
 					t.Fatal("root lost the query")
+				}
+			case "root with external URL in query":
+				if rec.Header().Get("Location") != "/home?next=https://example.test&name=a%26b" {
+					t.Fatal("root redirect must keep the local path and preserve the query")
 				}
 			case "previous flight":
 				if rec.Header().Get("x-nextjs-deployment-id") != previous.build || rec.Header().Get("Cache-Control") != "no-store" {

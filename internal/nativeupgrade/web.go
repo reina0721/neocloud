@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -112,11 +113,8 @@ func (site *webSite) serve(w http.ResponseWriter, r *http.Request, assets, fligh
 		return
 	}
 	if r.URL.Path == "/" {
-		location := "/home"
-		if r.URL.RawQuery != "" {
-			location += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, location, http.StatusTemporaryRedirect)
+		location := url.URL{Path: "/home", RawQuery: r.URL.RawQuery}
+		http.Redirect(w, r, location.RequestURI(), http.StatusTemporaryRedirect)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/")

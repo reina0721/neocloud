@@ -100,6 +100,7 @@ func run(ctx context.Context, args []string) error {
 		if *root == "" {
 			return errors.New("本机维护需要 --root")
 		}
+		// #nosec G703 -- 安装根目录由本机命令调用者指定，检查的实例内相对路径固定。
 		if _, err := os.Stat(filepath.Join(*root, ".control", "maintenance", "gateway.json")); err == nil {
 			return errors.New("此实例已启用网页运维，请通过 client 提交维护任务")
 		} else if !errors.Is(err, os.ErrNotExist) {
