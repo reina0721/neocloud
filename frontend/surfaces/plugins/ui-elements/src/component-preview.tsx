@@ -2,7 +2,7 @@ import { useFrontendTranslation } from '@neocloud/i18n';
 import { Badge } from '@neocloud/ui-adapter/feedback';
 import { Panel } from '@neocloud/ui-adapter/panel';
 import type { ReactNode } from 'react';
-import type { PreviewStateLabel } from '../i18n';
+import type { PreviewStateLabel } from '../page-messages';
 import { previewAnchor } from './preview-anchor';
 
 export type ComponentPreviewProps = Readonly<{
