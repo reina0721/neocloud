@@ -200,22 +200,24 @@ async function finishedJob(id, action, limit) {
 }
 
 async function publicUpgradeFlow(page, visitor) {
-  const publicOrigin = `http://${publicHost}:${port}`;
+  const publicAuthority = `${publicHost}:${port}`;
+  const publicOrigin = `http://${publicAuthority}`;
   const publicPage = publicOrigin + "/maintenance";
   const requestUpgrade = visitor.getByRole("button", {
     name: "申请升级到最新正式版",
     exact: true,
   });
   await visitor.goto(publicPage);
-  const capabilities = await visitor.evaluate(async () => {
-    const response = await fetch("/maintenance", { method: "HEAD" });
-    return [
-      response.status,
-      response.headers.get("X-NeoCloud-Maintenance-Connection"),
-      response.headers.get("X-NeoCloud-Maintenance-Upgrade-Request"),
-    ];
+  // 维护页只允许表单导航。协议探测通过独立 HTTP 客户端发送至同一监听地址。
+  const endpoint = origin + "/maintenance";
+  const capabilities = await visitor.request.head(endpoint, {
+    headers: { Host: publicAuthority },
+    maxRedirects: 0,
   });
-  assert.deepEqual(capabilities, [200, "restricted", "1"]);
+  assert.equal(capabilities.status(), 200);
+  const headers = capabilities.headers();
+  assert.equal(headers["x-neocloud-maintenance-connection"], "restricted");
+  assert.equal(headers["x-neocloud-maintenance-upgrade-request"], "1");
 
   await requestUpgrade.click();
   await visitor
@@ -230,15 +232,16 @@ async function publicUpgradeFlow(page, visitor) {
   assert.equal(pending.upgradeIntent?.id, id);
   assert.equal(pending.upgradeIntent?.target, version);
   assert.equal((pending.jobs ?? []).length, 0, "申请不应创建部署任务");
-  const denied = await visitor.evaluate(async (requestID) => {
-    const body = new URLSearchParams({
+  const denied = await visitor.request.post(endpoint, {
+    headers: { Host: publicAuthority, Origin: publicOrigin },
+    maxRedirects: 0,
+    form: {
       action: "approve-upgrade",
-      id: requestID,
+      id,
       confirm: "approve",
-    });
-    return (await fetch("/maintenance", { method: "POST", body })).status;
-  }, id);
-  assert.equal(denied, 403);
+    },
+  });
+  assert.equal(denied.status(), 403);
 
   await visitor.goto(publicPage);
   await requestUpgrade.click();

@@ -55,6 +55,10 @@ func TestPublicUpgradeRequestAndReceipt(t *testing.T) {
 	if len(called) != 0 {
 		t.Fatalf("能力探测或拒绝的请求访问了 Worker：%v", called)
 	}
+	form := send(http.MethodGet, MaintenancePath, "", "")
+	if form.Code != http.StatusOK || form.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatalf("申请表单必须允许浏览器发送可校验的 Origin：HTTP %d %v", form.Code, form.Header())
+	}
 
 	submitted := send(http.MethodPost, MaintenancePath, "action=request-upgrade", origin)
 	receipt := MaintenancePath + "?request=" + intent.ID

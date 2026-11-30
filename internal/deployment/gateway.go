@@ -313,7 +313,6 @@ func (g *Gateway) maintenance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if publicUpgrade {
-		w.Header().Set("Referrer-Policy", "no-referrer")
 		g.publicUpgrade(w, r, origin)
 		return
 	}

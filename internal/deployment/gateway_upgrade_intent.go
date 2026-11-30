@@ -56,6 +56,8 @@ func (g *Gateway) publicUpgrade(w http.ResponseWriter, r *http.Request, origin s
 		g.render(w, http.StatusOK, page)
 		return
 	}
+	// 凭条编号保留在本页面。申请表单沿用同源策略，让浏览器发送可校验的 Origin。
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	if len(requests) == 1 && idPattern.MatchString(requests[0]) {
 		state, err := g.worker.Status(r.Context())
 		if err != nil {
