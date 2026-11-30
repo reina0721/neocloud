@@ -412,13 +412,12 @@ func (c *fixtureDAVClient) verifyDrainTimeout(t *testing.T, root string, public 
 	reader := bufio.NewReader(conn)
 	readResponse := func(status int) {
 		t.Helper()
-		response, err := http.ReadResponse(reader, &http.Request{Method: http.MethodPut})
+		actual, err := readStreamedDAVResponseStatus(reader, status == http.StatusContinue)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("read streamed WebDAV response, want HTTP %d: %v", status, err)
 		}
-		defer response.Body.Close()
-		if response.StatusCode != status {
-			t.Fatalf("streamed WebDAV response HTTP %d, want %d", response.StatusCode, status)
+		if actual != status {
+			t.Fatalf("streamed WebDAV response HTTP %d, want %d", actual, status)
 		}
 	}
 	// The 100 proves the public gateway already admitted the request and is reading its held body.
@@ -437,6 +436,49 @@ func (c *fixtureDAVClient) verifyDrainTimeout(t *testing.T, root string, public 
 	}
 	readResponse(http.StatusCreated)
 	c.verifyContent(t, filename, []byte(content))
+}
+
+func readStreamedDAVResponseStatus(reader *bufio.Reader, waitForContinue bool) (int, error) {
+	request := &http.Request{Method: http.MethodPut}
+	for {
+		response, err := http.ReadResponse(reader, request)
+		if err != nil {
+			return 0, err
+		}
+		status := response.StatusCode
+		if err := response.Body.Close(); err != nil {
+			return status, fmt.Errorf("close streamed WebDAV HTTP %d response: %w", status, err)
+		}
+		if waitForContinue && status == http.StatusContinue {
+			return status, nil
+		}
+		// The proxy can forward interim responses before the worker's final status.
+		if status < http.StatusContinue || status >= http.StatusOK || status == http.StatusSwitchingProtocols {
+			return status, nil
+		}
+	}
+}
+
+func TestReadStreamedDAVResponseStatus(t *testing.T) {
+	t.Run("admission then final creation", func(t *testing.T) {
+		reader := bufio.NewReader(strings.NewReader("HTTP/1.1 103 Early Hints\r\n\r\n" +
+			"HTTP/1.1 100 Continue\r\n\r\n" +
+			"HTTP/1.1 100 Continue\r\n\r\n" +
+			"HTTP/1.1 102 Processing\r\n\r\n" +
+			"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n"))
+		if status, err := readStreamedDAVResponseStatus(reader, true); err != nil || status != http.StatusContinue {
+			t.Fatalf("admission response: HTTP %d, error %v", status, err)
+		}
+		if status, err := readStreamedDAVResponseStatus(reader, false); err != nil || status != http.StatusCreated {
+			t.Fatalf("final response: HTTP %d, error %v", status, err)
+		}
+	})
+	t.Run("protocol switch is terminal", func(t *testing.T) {
+		reader := bufio.NewReader(strings.NewReader("HTTP/1.1 101 Switching Protocols\r\n\r\n"))
+		if status, err := readStreamedDAVResponseStatus(reader, false); err != nil || status != http.StatusSwitchingProtocols {
+			t.Fatalf("protocol switch response: HTTP %d, error %v", status, err)
+		}
+	})
 }
 
 type fixtureBusinessClient struct {
