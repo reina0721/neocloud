@@ -19,7 +19,7 @@
 
 ### Docker 一键安装
 
-在联网的 Debian 12/13 或 Ubuntu 22.04/24.04/26.04（amd64、arm64）服务器上，用 `curl` 和 `sudo` 执行这一条命令。脚本会在需要时安装 Docker 和 Compose，验证并启动 NeoCloud 正式版。[查看安装脚本](scripts/install-docker-online.sh)
+在联网的 Linux（amd64、arm64）服务器上，先自行安装并启动 Docker Engine，准备 Compose 2.20 或更新版本和 `curl`，再执行下面的命令验签并启动 NeoCloud 正式版。[安装 Docker](https://docs.docker.com/engine/install/) · [查看 NeoCloud 安装脚本](scripts/install-docker-online.sh)
 
 ```bash
 curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neocloud/main/scripts/install-docker-online.sh && sudo -H bash ./neocloud-install.sh

@@ -4,7 +4,7 @@
 
 ### 安装指定正式版
 
-在联网且使用 systemd 的 Debian 12/13 或 Ubuntu 22.04/24.04/26.04（amd64、arm64）服务器上执行这条命令。需要 `curl` 和 `sudo` 权限。脚本会补齐缺少的系统工具，复用可用的 Docker 和 Compose，并验签启动 NeoCloud v0.4.3。[查看安装脚本](../../scripts/install-docker-online.sh) · [v0.4.3 发布附件](https://github.com/reina0721/neocloud/releases/tag/v0.4.3)
+在联网的 Linux（amd64、arm64）服务器上，先自行安装并启动 Docker Engine，准备 Compose 2.20 或更新版本和 `curl`。缺少依赖时，脚本会提示所需工具并退出。准备好后运行下面的命令，验签并启动 NeoCloud v0.4.3。[安装 Docker](https://docs.docker.com/engine/install/) · [安装 Compose](https://docs.docker.com/compose/install/linux/) · [v0.4.3 发布附件](https://github.com/reina0721/neocloud/releases/tag/v0.4.3)
 
 ```bash
 curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neocloud/main/scripts/install-docker-online.sh && sudo -H bash ./neocloud-install.sh
@@ -17,9 +17,7 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 如果 4180 已占用，运行 `sudo -H bash ./neocloud-install.sh --port 4280`，然后通过 4280 打开设置页。要通过 SSH 隧道或本机 HTTPS 反向代理访问，可加 `--bind 127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
 
-安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。在线入口通过 GitHub 仓库取得引导脚本，再用固定摘要核对 Cosign，并按所选标签验签后执行 Release 安装器。其他 Linux 发行版可按发行版指引手动准备 Docker、Compose 和 Cosign，再按[签名附件安装流程](#自动化与离线安装)操作。[Docker 安装说明](https://docs.docker.com/engine/install/)
-
-缺少可安装的 Docker 软件包时，脚本会添加 Docker 官方 APT 源。若已有 `docker.sources` 却仍找不到候选版本，脚本会提示检查现有源配置。[Docker Debian 安装说明](https://docs.docker.com/engine/install/debian/) · [Docker Ubuntu 安装说明](https://docs.docker.com/engine/install/ubuntu/)
+安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用网页运维或用管理命令检查更新、升级前，请自行安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
 保留原 CloudDrive 实例的数据和配置。安装 NeoCloud 时选择独立的目录、数据位置与端口。Windows 和 Linux 还可以运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)或[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器也可[在本机构建 Docker 镜像](#从源码部署)。
 
@@ -65,11 +63,11 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 
 首次安装使用可创建或为空的专用数据目录。独立数据盘使用挂载点下的子目录。数据目录不能是挂载点本身、安装目录或安装目录的上级。项目名与解析后的数据位置在安装后固定，升级沿用此实例的真实路径。第二个实例需要独立的安装目录、数据路径、项目名和空闲端口。
 
-在线入口可在脚本名后加 `plan`，准备依赖并预检部署参数、Docker 资源与本机端口，无需创建实例。直接使用 Release 安装器时，`plan` 显示名称、路径与端口映射，无需连接 Docker 或写入安装目录。使用 `--version` 或带有 `version.txt` 的 `--release-dir` 时可离线预览。`plan --check` 额外通过本机 Docker 和 `ss` 检查项目名、数据目录和端口冲突。若曾显式传入不同的安装参数，请按状态输出中的实际实例与路径管理。
+在线入口可在脚本名后加 `plan`，检查依赖、部署参数、Docker 资源与本机端口，无需创建实例。直接使用 Release 安装器时，`plan` 显示名称、路径与端口映射，无需连接 Docker 或写入安装目录。使用 `--version` 或带有 `version.txt` 的 `--release-dir` 时可离线预览。`plan --check` 额外通过本机 Docker 和 `ss` 检查项目名、数据目录和端口冲突。若曾显式传入不同的安装参数，请按状态输出中的实际实例与路径管理。
 
 ### 安装向导
 
-下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示选择安装目录、监听地址、端口和网页运维。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4173`。安装中断后，可用向导中填写的目录和原版本重新运行安装命令。
+准备好 Cosign 并下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示选择安装目录、监听地址、端口和网页运维。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4173`。安装中断后，可用向导中填写的目录和原版本重新运行安装命令。[安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
 ### 自动化与离线安装
 

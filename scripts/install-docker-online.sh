@@ -7,8 +7,10 @@ progress() { printf '[NeoCloud] %s\n' "$*" >&2; }
 
 tag=v0.4.3
 mode=install
+requires_cosign=false
 case ${1:-} in
-  plan|wizard) mode=$1; shift ;;
+  plan) mode=$1; shift ;;
+  wizard) mode=$1; requires_cosign=true; shift ;;
 esac
 options=()
 while [[ $# -gt 0 ]]; do
@@ -19,112 +21,56 @@ while [[ $# -gt 0 ]]; do
     --version)
       [[ ${2:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '--version 需要正式标签，如 v0.4.3'
       tag=$2; shift 2 ;;
+    --enable-web-management) requires_cosign=true; options+=("$1"); shift ;;
     *) options+=("$1"); shift ;;
   esac
 done
 
 [[ $(uname -s) == Linux ]] || fail '在线安装支持 Linux，请在目标服务器执行。'
-[[ $EUID == 0 ]] || fail '请用 sudo -H bash 或在 root 的 Bash 终端执行。'
-# shellcheck disable=SC1091
-. /etc/os-release
-case "${ID:-}:${VERSION_ID:-}" in
-  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
-  *) fail '自动安装依赖适用于 Debian 12/13 和 Ubuntu 22.04/24.04/26.04，其他发行版请参考部署手册。' ;;
-esac
-arch=$(dpkg --print-architecture)
-case $arch in
-  amd64) cosign_sha=c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644 ;;
-  arm64) cosign_sha=426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7 ;;
+command -v docker >/dev/null ||
+  fail '请先安装 Docker Engine。安装说明：https://docs.docker.com/engine/install/'
+compose_version=$(docker compose version --short 2>/dev/null) ||
+  fail '请先安装 Docker Compose 插件。安装说明：https://docs.docker.com/compose/install/linux/'
+[[ $compose_version =~ ^v?([0-9]+)\.([0-9]+)(\.|$) ]] ||
+  fail "无法识别 Docker Compose 版本：$compose_version"
+(( 10#${BASH_REMATCH[1]} > 2 || (10#${BASH_REMATCH[1]} == 2 && 10#${BASH_REMATCH[2]} >= 20) )) ||
+  fail '请先升级至 Docker Compose 2.20 或更新版本。安装说明：https://docs.docker.com/compose/install/linux/'
+docker_os=$(docker info --format '{{.OSType}}') ||
+  fail '无法连接 Docker。请确认 Docker 服务已启动，且当前账户可访问。'
+endpoint=${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')} ||
+  fail '无法读取 Docker 连接地址。请运行 docker context inspect 检查当前配置。'
+[[ $endpoint == unix://* && $docker_os == linux ]] || fail '请使用本机 Unix socket 上的 Linux Docker Engine。'
+
+for tool in curl sha256sum cmp grep gzip ss awk sed tar flock mountpoint realpath od tr; do
+  command -v "$tool" >/dev/null || fail "请先安装系统命令 $tool，再重试。"
+done
+
+case $(uname -m) in
+  x86_64|amd64)
+    arch=amd64
+    cosign_sha=c3b4f5410e608af03a5eb0aaac84a4313d8da131248e08ff1759ac70c79d1644 ;;
+  aarch64|arm64)
+    arch=arm64
+    cosign_sha=426193b4c5da4d4d643e822f48fe0cc8a476ca1782a272704831f5a0cef716d7 ;;
   *) fail 'NeoCloud Docker 正式包支持 amd64 和 arm64。' ;;
 esac
 
+cosign_version=v2.6.5
+cosign=$(command -v "${NEOCLOUD_COSIGN:-cosign}") || cosign=
+[[ -z ${NEOCLOUD_COSIGN:-} || -n $cosign ]] || fail '请检查 NEOCLOUD_COSIGN 指定的可执行文件。'
+# 网页维护服务需要在安装结束后继续访问 Cosign。
+[[ -n $cosign || $requires_cosign == false ]] ||
+  fail '请先安装 Cosign，再使用向导或启用网页运维。安装说明：https://docs.sigstore.dev/cosign/system_config/installation/'
+
 work=$(mktemp -d)
 trap 'rm -rf -- "$work" || progress "无法清理临时目录：$work"' EXIT
-export DEBIAN_FRONTEND=noninteractive
 curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
-apt_ready=false
-prepare_apt() {
-  if [[ $apt_ready == false ]]; then
-    apt-get update
-    apt_ready=true
-  fi
-}
-install_apt() {
-  prepare_apt
-  apt-get install -y --no-remove "$@"
-}
-
-missing_tools=false
-for tool in curl sha256sum cmp grep gzip ss awk sed tar flock mountpoint; do
-  command -v "$tool" >/dev/null || missing_tools=true
-done
-if [[ $missing_tools == true || ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
-  progress '安装系统依赖'
-  install_apt ca-certificates curl coreutils diffutils grep gzip iproute2 mawk sed tar util-linux
-fi
-
-compose_ready() {
-  local version
-  version=$(docker compose version --short 2>/dev/null) &&
-    dpkg --compare-versions "${version#v}" ge 2.20
-}
-docker_packages_available() {
-  local package
-  for package in "$@"; do
-    # APT 可能识别其他软件包引用的名称，但没有可安装的候选版本。
-    LC_ALL=C apt-cache policy "$package" |
-      awk '$1 == "Candidate:" && NF == 2 && $2 != "(none)" { found = 1 } END { exit !found }' || return 1
-  done
-}
-docker_packages=()
-if ! command -v docker >/dev/null; then
-  docker_packages=(docker-ce docker-ce-cli containerd.io docker-compose-plugin)
-elif ! compose_ready; then
-  docker_packages=(docker-compose-plugin)
-fi
-if [[ ${#docker_packages[@]} -gt 0 ]]; then
-  progress '安装 Docker 或 Compose'
-  prepare_apt
-  if ! docker_packages_available "${docker_packages[@]}"; then
-    docker_repo="https://download.docker.com/linux/$ID"
-    docker_sources=/etc/apt/sources.list.d/docker.sources
-    [[ ! -e $docker_sources && ! -L $docker_sources ]] || fail "现有 $docker_sources 未提供所需软件包，请检查 Docker 软件源。"
-    progress '添加 Docker 官方软件源'
-    curl "${curl_opts[@]}" "$docker_repo/gpg" -o "$work/docker.asc"
-    install -d -m 0755 /etc/apt/keyrings
-    install -m 0644 "$work/docker.asc" /etc/apt/keyrings/docker.asc
-    cat > "$docker_sources" <<EOF
-Types: deb
-URIs: $docker_repo
-Suites: $VERSION_CODENAME
-Components: stable
-Architectures: $arch
-Signed-By: /etc/apt/keyrings/docker.asc
-EOF
-    apt-get update
-    docker_packages_available "${docker_packages[@]}" || fail "Docker 官方源未提供所需软件包，请检查 $docker_sources 和上面的 APT 输出。"
-  fi
-  install_apt "${docker_packages[@]}"
-fi
-if [[ ${docker_packages[0]:-} == docker-ce ]]; then
-  systemctl enable --now docker
-elif ! docker info >/dev/null 2>&1; then
-  systemctl start docker
-fi
-docker info >/dev/null || fail '无法访问本机 Docker，请检查 Docker 服务。'
-compose_ready || fail '需要 Docker Compose 2.20 或更新版本。'
-
-cosign_version=v2.6.5
-cosign=/usr/local/bin/cosign-$cosign_version
-if [[ ! -x $cosign ]] || ! printf '%s  %s\n' "$cosign_sha" "$cosign" | sha256sum --check --status; then
-  progress "安装签名验证工具 Cosign $cosign_version"
-  curl "${curl_opts[@]}" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-$arch" -o "$work/cosign"
+if [[ -z $cosign ]]; then
+  progress "临时下载签名验证工具 Cosign $cosign_version"
+  cosign="$work/cosign"
+  curl "${curl_opts[@]}" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-$arch" -o "$cosign"
   (cd "$work" && printf '%s  %s\n' "$cosign_sha" cosign | sha256sum --check --strict)
-  install -d -m 0755 /usr/local/bin
-  install -m 0755 "$work/cosign" "$cosign"
-fi
-if [[ ! -e /usr/local/bin/cosign && ! -L /usr/local/bin/cosign ]]; then
-  ln -s "$cosign" /usr/local/bin/cosign
+  chmod 700 "$cosign"
 fi
 
 progress "下载并验证 NeoCloud $tag 安装器"
