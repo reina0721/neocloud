@@ -64,6 +64,7 @@ export async function installProductBackend(
   const notifications: ProductNotification[] = [];
   const audit: AuditRecord[] = [];
   const writes: { path: string; method: string; csrf: string | undefined }[] = [];
+  let nativePermissions: readonly string[] | undefined;
   let nextId = 0;
   let authenticated = true;
   let password = 'BackendPassword2026!';
@@ -129,7 +130,7 @@ export async function installProductBackend(
         user: { id: admin.id, name: admin.name, email: admin.email },
         expiresAt: Date.now() + 3_600_000,
       });
-    if (path === '/auth/access') return reply({ user: admin, permissions });
+    if (path === '/auth/access') return reply({ user: admin, permissions, nativePermissions });
     const body: unknown = method === 'GET' ? undefined : request.postDataJSON();
     if (path === '/auth/sessions' && method === 'GET') return reply({ items: sessions });
     if (path === '/auth/password' && method === 'POST') {
@@ -465,6 +466,9 @@ export async function installProductBackend(
   });
   return {
     writes,
+    setNativePermissions: (scopes: readonly string[]) => {
+      nativePermissions = scopes;
+    },
     rejectNextProfileWrite: () => {
       conflict = true;
     },

@@ -65,6 +65,9 @@ test('Backend M2–M6 uses proposed REST/CSRF contracts, preserves conflict draf
   await page.getByRole('textbox', { name: '姓名', exact: true }).fill('Backend Member');
   await page.getByRole('textbox', { name: '邮箱', exact: true }).fill('member@example.test');
   await page.getByLabel('初始密码', { exact: true }).fill('BackendPassword2026!');
+  const memberRole = page.getByRole('checkbox', { name: '受限成员', exact: true });
+  await memberRole.press('Space');
+  await expect(memberRole).toBeChecked();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/\/users\/detail\?id=/, { timeout: 15000 });
   await page.goto('/account');

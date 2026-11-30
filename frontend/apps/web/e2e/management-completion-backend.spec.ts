@@ -11,6 +11,9 @@ test('Backend completion sends bounded bulk and paginated notification contracts
   await page.getByRole('textbox', { name: '姓名', exact: true }).fill('Backend batch member');
   await page.getByRole('textbox', { name: '邮箱', exact: true }).fill('batch@example.test');
   await page.getByLabel('初始密码', { exact: true }).fill('InitialPassword2026!');
+  const memberRole = page.getByRole('checkbox', { name: '受限成员', exact: true });
+  await memberRole.press('Space');
+  await expect(memberRole).toBeChecked();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page).toHaveURL(/\/users\/detail\?id=/);
   await page.goto('/users');
@@ -41,6 +44,7 @@ test('Backend account security revokes other sessions and changes password witho
 }) => {
   test.setTimeout(90000);
   const fixture = await installProductBackend(context);
+  fixture.setNativePermissions(['iam:account:self:password:write']);
   await page.goto('/account');
   await expect(page.getByText('Other browser', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '退出其他会话', exact: true }).click();
