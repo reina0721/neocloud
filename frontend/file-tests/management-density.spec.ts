@@ -105,9 +105,16 @@ test('管理概览与用户首行优先呈现，批量操作复用工具区', as
 
   const commandTrigger = page.getByRole('button', { name: '按 Ctrl K 搜索', exact: true });
   await commandTrigger.focus();
+  await expect(commandTrigger).toBeFocused();
   await page.keyboard.press('Control+k');
   const command = page.getByRole('dialog', { name: '快速跳转', exact: true });
+  await expect(command).toBeVisible();
   const commandInput = command.getByRole('combobox', { name: '搜索命令', exact: true });
+  await expect(commandInput).toBeFocused();
+  await commandInput.press('Escape');
+  await expect(command).toHaveCount(0);
+  await expect(commandTrigger).toBeFocused();
+  await commandTrigger.click();
   await expect(commandInput).toBeFocused();
   await commandInput.press('Escape');
   await expect(command).toHaveCount(0);

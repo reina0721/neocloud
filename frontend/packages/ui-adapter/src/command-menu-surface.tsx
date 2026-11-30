@@ -5,7 +5,7 @@ import DialogContent from '@mui/material/DialogContent';
 import Autocomplete from '@mui/material/Autocomplete';
 import MuiTextField from '@mui/material/TextField';
 import type { PopperProps } from '@mui/material/Popper';
-import { forwardRef, useId } from 'react';
+import { forwardRef, useId, useRef } from 'react';
 import { useAutocompleteMessages } from './autocomplete-messages';
 import type { CommandMenuProps } from './command-menu';
 
@@ -33,6 +33,7 @@ export default function CommandMenuSurface({
 }: CommandMenuProps & Readonly<{ isOpen: boolean; onOpenChange: (open: boolean) => void }>) {
   const id = useId();
   const messages = useAutocompleteMessages();
+  const searchInput = useRef<HTMLInputElement>(null);
   return (
     <Dialog
       open={open}
@@ -41,6 +42,10 @@ export default function CommandMenuSurface({
       fullWidth
       maxWidth="md"
       slotProps={{
+        transition: {
+          // Dialog 完成初始焦点处理后，键盘用户可以直接输入命令。
+          onEntered: () => searchInput.current?.focus({ preventScroll: true }),
+        },
         paper: {
           className: 'ui-overlay-surface ui-dialog-layout',
           sx: { alignSelf: 'flex-start', marginTop: 'min(12dvh, 6rem)', overflow: 'visible' },
@@ -101,13 +106,13 @@ export default function CommandMenuSurface({
           renderInput={(params) => (
             <MuiTextField
               {...params}
+              inputRef={searchInput}
               placeholder={searchPlaceholder}
               slotProps={{
                 ...params.slotProps,
                 htmlInput: {
                   ...params.slotProps.htmlInput,
                   'aria-label': searchLabel,
-                  autoFocus: true,
                 },
               }}
             />

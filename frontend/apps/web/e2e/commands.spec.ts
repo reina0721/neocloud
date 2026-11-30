@@ -9,7 +9,7 @@ test('命令菜单聚合插件注册命令：Ctrl+K → 新建资源命令执行
   // Ctrl+K 打开命令菜单。
   await page.keyboard.press('Control+K');
   const search = page.getByRole('combobox', { name: '搜索命令' });
-  await expect(search).toBeVisible();
+  await expect(search).toBeFocused();
   // 插件注册的页面命令 "新建资源" 出现在结果中。
   await search.fill('新建资源');
   const option = page.getByRole('option', { name: /新建资源/ }).first();
