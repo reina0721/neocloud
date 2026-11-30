@@ -11,14 +11,18 @@ export const systemUpdateMessages = {
         disabled: '实例维护操作已禁用',
         statusUnavailable: '维护状态读取失败，请重试。',
         status: {
-          'windows-development':
-            '当前为 Windows 本地开发环境。Go 和 Web Host 由开发进程启动，尚未接入负责停服、替换、迁移和恢复的维护执行器。',
-          development:
-            '当前为本地开发环境。Go 和 Web Host 由开发进程启动，尚未接入负责停服、替换、迁移和恢复的维护执行器。',
-          'gateway-unavailable':
-            '此实例未接入网页更新执行器。原生整包由 Go 宿主启动后，可在此页升级和回退。',
+          'gateway-unavailable': '当前网页入口未检测到更新执行器。',
           'owner-required': '升级和回退需要系统所有者权限。',
           'owner-verified': '系统所有者可在维护页升级、回退和恢复。',
+        },
+        setup: {
+          docker:
+            '如果使用 Linux Docker 正式版安装器部署，请在宿主机的实例安装目录运行以下命令。启用网页运维会短暂停服。',
+          dockerAccess: '远程维护请使用 HTTPS，或通过 SSH 隧道访问本机回环地址。',
+          dockerGuide: 'Docker 网页运维说明',
+          native:
+            '如果使用原生 Go 与 Web 整包，请通过 neocloud-host 启动实例，然后在此页升级或回退。',
+          nativeGuide: '原生整包启动说明',
         },
         open: '打开维护页',
         upgrade: '升级',
@@ -84,15 +88,20 @@ export const systemUpdateMessages = {
         disabled: 'Instance maintenance actions are disabled',
         statusUnavailable: 'Could not read maintenance status. Try again.',
         status: {
-          'windows-development':
-            'This instance is running in a local Windows development environment. The Go and Web Host development processes have no maintenance runner to stop services, replace builds, migrate data, or restore backups.',
-          development:
-            'This instance is running in a local development environment. The Go and Web Host development processes have no maintenance runner to stop services, replace builds, migrate data, or restore backups.',
-          'gateway-unavailable':
-            'This instance has no web update runner. Start the native release with its Go host to upgrade or roll back here.',
+          'gateway-unavailable': 'No update runner was detected at this web address.',
           'owner-required': 'Upgrading and rolling back require system owner permissions.',
           'owner-verified':
             'The system owner can upgrade, roll back, and restore from the maintenance page.',
+        },
+        setup: {
+          docker:
+            'If you installed a Linux Docker release with the installer, run this command from the instance directory on the host. Enabling web maintenance briefly stops the service.',
+          dockerAccess:
+            'For remote maintenance, use HTTPS or an SSH tunnel to the loopback address.',
+          dockerGuide: 'Docker web maintenance guide',
+          native:
+            'If you installed the native Go and Web release, start the instance with neocloud-host to upgrade or roll back here.',
+          nativeGuide: 'Native release startup guide',
         },
         open: 'Open maintenance page',
         upgrade: 'Upgrade',

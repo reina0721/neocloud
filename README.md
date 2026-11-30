@@ -27,6 +27,8 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 安装完成后，打开 `http://服务器IP:4180/setup`，用 `sudo cat /root/neocloud/.control/setup-token` 读取一次性设置令牌，创建管理员。[首次设置、改端口与安装排障](docs/operations/neocloud-deployment.md#安装指定正式版)
 
+默认安装通过服务器上的 `sudo /root/neocloud/install.sh check-update` 检查更新。需要在网页上升级时，可在维护窗口为同一实例启用宿主网关。[启用网页运维](docs/operations/neocloud-deployment.md#网页运维)
+
 ### 其他部署方式
 
 选择其他下载版时，在 GitHub Release 的 Assets 中核对目标平台安装包和配套校验附件。若只有源码压缩包，可直接从 `main` 构建。[GitHub Releases](https://github.com/reina0721/neocloud/releases)

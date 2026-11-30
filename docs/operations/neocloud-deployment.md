@@ -17,7 +17,7 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 如果 4180 已占用，运行 `sudo -H bash ./neocloud-install.sh --port 4280`，然后通过 4280 打开设置页。要通过 SSH 隧道或本机 HTTPS 反向代理访问，可加 `--bind 127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
 
-安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用网页运维或用管理命令检查更新、升级前，请自行安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用网页运维或执行需要验签的维护命令前，请安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
 保留原 CloudDrive 实例的数据和配置。安装 NeoCloud 时选择独立的目录、数据位置与端口。Windows 和 Linux 还可以运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)或[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器也可[在本机构建 Docker 镜像](#从源码部署)。
 
@@ -354,19 +354,26 @@ bash scripts/deploy-docker.sh up --config ./deploy.env
 
 ## 网页运维
 
-发布附件包含同版本、同架构的 `neocloud-maintenance_…` 后，Linux systemd 上的安装器托管实例可以启用。网页运维需要 Docker Compose 2.24.4 或更新版本，以便单独替换 Web 发布端口。宿主机需能访问本机 Docker，安装账户需有对应权限，启用时需要 sudo 或 root。安装 [发布验证所用的 cosign](release.md#docker-下载产物)，并让安装账户可以在 PATH 找到它。
+「系统更新」列出的 GitHub 附件是发布清单。网页升级取决于当前访问入口能否连接本实例的更新执行器。原生整包通过 [Go 宿主](backend-archive.md#运行原生-go-与-web-整包)执行更新。Docker 正式版由宿主网关接管原 Web 端口，升级期间容器停服后仍可在同一地址查看进度。从源码构建的 Docker 实例使用[原部署脚本更新](#从源码部署)。
+
+**一键安装的 Docker 实例默认通过命令行维护。** v0.4.3 已提供 Linux amd64 和 arm64 的网页维护工具。在默认安装的服务器上先核对当前版本和目标版本，这两步可以在演示站运行时执行。
 
 ```bash
-# 已有 NeoCloud 实例先升级到提供配套维护工具的正式版。
-~/neocloud/install.sh enable-web-management
-# 新实例可在向导选择启用，或给 install 子命令加 --enable-web-management。
+sudo /root/neocloud/install.sh status
+sudo /root/neocloud/install.sh check-update
 ```
 
-具有 `management:read` 权限的账号可从「系统管理 → 系统更新」或管理概览的「任务与运行」查看当前服务版本。点击「检查 GitHub 正式版」可读取发布说明和下载附件，Windows 本地开发环境也可查询。Windows 源码开发实例的页面可查询更新。运行 Windows 正式整包时，由[原生宿主](backend-archive.md#运行原生-go-与-web-整包)执行对应的版本操作。
+要启用网页运维，确认宿主机正在运行 systemd，Docker Compose 至少为 2.24.4，并为安装账户在 PATH 内安装可持续使用的 [Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)。一键脚本临时下载的 Cosign 会在安装结束后清理。当前版本的发布附件须包含匹配架构的维护工具。自定义目录或安装账户使用原实例的路径和账户。
 
-启用网页运维会短暂停服。宿主网关接管原 Web 地址和端口，Web Host 改在独立的宿主机回环端口监听。IAM 系统所有者可从「系统更新」打开 `/maintenance`。停服期间可直接打开同地址的 `/maintenance`。API、DAV 和 WOPI 在业务暂不可用时返回 503 和重试提示。
+**启用会短暂停服。** 在维护窗口执行下面的命令。已有 HTTPS 反向代理的站点先按下段设置公开地址和可信代理。新实例也可以在安装时传入 `--enable-web-management`。
 
-远程维护写操作走 HTTPS。已有 TLS 反向代理时，先让 `runtime.env` 的 `PUBLIC_ORIGIN` 等于外部 HTTPS Origin，再给启用命令加 `--trusted-proxy <代理直接连接网关的IP>`。代理应保留 Host 并覆盖 `X-Forwarded-Proto` 为 `https`。直连回环 HTTP 可用于本机运维。工作区不可用时，从宿主机读取 `.control/maintenance/recovery-token`，在同址维护页建立短期恢复会话。妥善保护这个恢复凭据。
+```bash
+sudo /root/neocloud/install.sh enable-web-management
+```
+
+启用后，系统所有者从「系统更新」打开 `/maintenance`。若系统更新页仍提示未接入，在浏览器所用的站点地址对 `/maintenance` 执行 `curl -I`，确认返回 HTTP 200 和 `X-NeoCloud-Maintenance: 1`。使用反向代理时，将这个路径也转发到宿主网关。业务停服期间，API、DAV 和 WOPI 返回 503 和重试提示。
+
+远程维护写操作走 HTTPS。已有 TLS 反向代理时，先让 `runtime.env` 的 `PUBLIC_ORIGIN` 等于外部 HTTPS Origin，再给启用命令加 `--trusted-proxy <代理直接连接网关的IP>`。代理应保留 Host 并覆盖 `X-Forwarded-Proto` 为 `https`。目前只通过公网 IP 和 HTTP 访问的站点，可在自己电脑上建立 [SSH 隧道](#ssh-隧道与局域网访问)，用浏览器通过回环地址登录，再打开同址的维护页。工作区不可用时，从宿主机读取 `.control/maintenance/recovery-token`，在同址维护页建立短期恢复会话。妥善保护这个恢复凭据。
 
 - 「检查正式版（GitHub）」显示在线候选和发布说明。「检查本地包」重新验证宿主机已导入的包，并显示可升级的确切版本。导入在宿主机使用 `install.sh import-release --release-dir <目录>`。每个实例一次只运行一个维护任务，刷新维护页可以重新查看进度。
 - 选中本地候选后用「从本地包升级到」提交。安装器在停服前检查目标及当前版本的镜像，必要时从已导入的签名包补齐。兼容回退与恢复也使用本地来源。

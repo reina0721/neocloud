@@ -87,7 +87,7 @@ async function openSystemUpdate(page: Page, access: ReturnType<typeof readPrevie
   return main;
 }
 
-test('开发环境按需读取 GitHub 正式版，维护动作保持禁用', async ({ page }, info) => {
+test('未接入更新执行器时显示启用方式，查询正式版仍保持只读', async ({ page }, info) => {
   const access = readPreviewAccess();
   const { checks, blocked } = await observeReleaseChecks(page, access.origin, [200]);
   const main = await openSystemUpdate(page, access);
@@ -98,11 +98,12 @@ test('开发环境按需读取 GitHub 正式版，维护动作保持禁用', asy
   const { version } = (await build.json()) as { version: string };
   expect(version).toBeTruthy();
   await expect(main.getByText(version, { exact: true }).first()).toBeVisible();
-  const developmentNotice =
-    process.platform === 'win32'
-      ? /Windows 本地开发环境|local Windows development environment/i
-      : /本地开发环境|local development environment/i;
-  await expect(main.getByRole('status').filter({ hasText: developmentNotice })).toBeVisible();
+  await expect(
+    main
+      .getByRole('status')
+      .filter({ hasText: /未检测到更新执行器|No update runner was detected/i }),
+  ).toBeVisible();
+  await expect(main.getByText('./install.sh enable-web-management', { exact: true })).toBeVisible();
   const maintenanceActions = [/^(升级|Upgrade)$/i, /^(回退|Roll back)$/i, /^(恢复|Restore)$/i].map(
     (name) => main.getByRole('button', { name }),
   );
@@ -136,6 +137,29 @@ test('开发环境按需读取 GitHub 正式版，维护动作保持禁用', asy
   await expect(main.locator('a[href="/maintenance"]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('system-update-development.png'), fullPage: true });
   expect(checks).toEqual(['GET']);
+  expect(blocked).toEqual([]);
+});
+
+test('开发模式探测到维护网关后向系统所有者显示维护入口', async ({ page }) => {
+  const access = readPreviewAccess();
+  const { checks, blocked } = await observeReleaseChecks(page, access.origin, []);
+  await page.route(access.origin + '/maintenance', async (route) => {
+    if (route.request().method() !== 'HEAD') return route.fallback();
+    await route.fulfill({ status: 200, headers: { 'X-NeoCloud-Maintenance': '1' } });
+  });
+  const [main, owner] = await Promise.all([
+    openSystemUpdate(page, access),
+    page.waitForResponse(
+      (response) =>
+        response.url() === access.origin + '/api/console/v1/deployment/owner' &&
+        response.request().method() === 'GET',
+    ),
+  ]);
+  expect(owner.status()).toBe(200);
+  const link = main.getByRole('link', { name: /^(打开维护页|Open maintenance page)$/i });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', '/maintenance');
+  expect(checks).toEqual([]);
   expect(blocked).toEqual([]);
 });
 

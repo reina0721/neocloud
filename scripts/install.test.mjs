@@ -254,6 +254,7 @@ fi
       source,
     ]);
     assert.equal(result.status, 0, result.stderr);
+    return result;
   };
   return { base, root, log, env, run, bundle, install };
 }
@@ -563,10 +564,15 @@ test("同名 Compose 容器或网络在首次安装前拒绝接管", async (t) =
 });
 test("重复安装幂等，升级先备份再迁移且保留私有配置", async (t) => {
   const f = await fixture(t);
-  await f.install();
+  const installed = await f.install();
   const original = await readFile(join(f.root, "runtime.env"));
   const initial = await readFile(f.log, "utf8");
-  assert.equal(f.run(["install", "--dir", f.root]).status, 0);
+  const repeated = f.run(["install", "--dir", f.root]);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  for (const result of [installed, repeated]) {
+    assert.match(result.stdout, /网页运维未启用/);
+    assert.ok(result.stdout.split("\n").includes(`${f.root}/install.sh enable-web-management`));
+  }
   assert.equal(
     await readFile(f.log, "utf8"),
     initial +
@@ -1069,6 +1075,24 @@ set -euo pipefail
   ]);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /maintenance fixture/);
+
+  const repeat = ["install", "--dir", f.root, "--enable-web-management"];
+  const wrongVersion = f.run([...repeat, "--version", "v1.0.1"]);
+  assert.notEqual(wrongVersion.status, 0);
+  assert.match(wrongVersion.stderr, /当前实例为 v1\.0\.0，不能使用 v1\.0\.1/);
+  assert.ok(wrongVersion.stderr.split("\n").includes(`${f.root}/install.sh enable-web-management`));
+
+  const next = await f.bundle("v1.0.1");
+  const wrongSource = f.run([...repeat, "--release-dir", next]);
+  assert.notEqual(wrongSource.status, 0);
+  assert.match(wrongSource.stderr, /与离线目录 version\.txt 不一致/);
+
+  await writeFile(f.log, "");
+  const enabled = f.run([...repeat, "--release-dir", source]);
+  assert.equal(enabled.status, 0, enabled.stderr);
+  assert.match(enabled.stdout, /maintenance fixture/);
+  assert.doesNotMatch(await readFile(f.log, "utf8"), /image load| stop|run --rm --no-deps migrate/);
+
   await writeFile(join(source, binary), script + "# altered\n");
   const altered = f.run([
     "enable-web-management",
@@ -1080,6 +1104,14 @@ set -euo pipefail
   assert.notEqual(altered.status, 0);
   assert.match(altered.stderr, /维护.*摘要不匹配|maintenance_.*摘要不匹配/);
   assert.doesNotMatch(altered.stdout, /maintenance fixture/);
+
+  const control = join(f.root, ".control/maintenance");
+  await mkdir(control, { recursive: true });
+  await writeFile(join(control, "gateway.json"), "{}\n");
+  const configured = f.run([...repeat, "--release-dir", source]);
+  assert.equal(configured.status, 0, configured.stderr);
+  assert.match(configured.stdout, /网页运维已配置。系统所有者可从本站 \/maintenance 管理实例/);
+  assert.doesNotMatch(configured.stdout, /maintenance fixture/);
 });
 
 test("离线检查验证完整包，坏签名和旧目标在停服前拒绝", async (t) => {

@@ -815,9 +815,15 @@ update_maintenance() {
   printf '维护程序当前版本：%s\n' "$version"
 }
 enable_maintenance() {
-  local name supports_offline
-  version=$(current)
+  local name supports_offline installed
+  installed=$(current)
+  if [[ $version != latest && $version != "$installed" ]]; then
+    printf '错误：当前实例为 %s，不能使用 %s 启用网页运维。请在维护窗口运行：\n%q enable-web-management\n' "$installed" "$version" "$root/install.sh" >&2
+    exit 1
+  fi
+  version=$installed
   [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '网页运维要求正式版本'
+  if [[ -n $release_source ]]; then resolve_version; fi
   local cosign=${NEOCLOUD_COSIGN:-cosign}
   command -v "$cosign" >/dev/null || fail '启用网页运维前请按部署手册安装 cosign'
   command -v systemctl >/dev/null || fail '网页运维要求 systemd'
@@ -839,6 +845,15 @@ enable_maintenance() {
   "$work/$name" enable --root "$root" --trusted-proxy "$trusted_proxy" --cosign "$(command -v "$cosign")" --docker-host "$endpoint"
   if [[ $supports_offline == 1 ]]; then mark_offline_tool; fi
 }
+finish_install_maintenance() {
+  if [[ -f $root/.control/maintenance/gateway.json ]]; then
+    printf '网页运维已配置。系统所有者可从本站 /maintenance 管理实例。\n'
+  elif [[ $enable_web == true ]]; then
+    enable_maintenance
+  else
+    printf '网页运维未启用。需要网页升级时，请在维护窗口运行以下命令，期间会短暂停服。\n%q enable-web-management\n' "$root/install.sh"
+  fi
+}
 is_newer_version() {
   local candidate=${1%%-*} installed=${2%%-*}
   if [[ $candidate == "$installed" && ( $candidate == "$1" || $installed == "$2" ) ]]; then
@@ -847,19 +862,22 @@ is_newer_version() {
   fi
   [[ $1 != "$2" && $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
 }
+existing_install() {
+  local configured_bind configured_port configured_origin configured_http
+  read_install_layout
+  require_layout_owner
+  configured_bind=$(sed -n 's/^WEB_BIND=//p' "$root/runtime.env"); configured_bind=${configured_bind:-127.0.0.1}
+  configured_port=$(sed -n 's/^WEB_PORT=//p' "$root/runtime.env")
+  configured_origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' "$root/runtime.env")
+  configured_http=$(sed -n 's/^ALLOW_INSECURE_HTTP=//p' "$root/runtime.env")
+  [[ ( $explicit_bind == false || $bind == "$configured_bind" ) && ( $explicit_port == false || $port == "$configured_port" ) &&
+    ( -z $public_origin || $public_origin == "$configured_origin" ) && ( $explicit_http == false || $configured_http == true ) && ${#additional_origins[@]} -eq 0 ]] ||
+    fail "安装目录 $root 已有实例 $project，使用 $configured_bind:$configured_port；新实例请指定独立的 --dir、--name 和 --port"
+  printf '此实例已安装 %s。通过命令行升级请运行：\n%q upgrade\n' "$(current)" "$root/install.sh"
+  finish_install_maintenance
+}
 if [[ $command_name == install ]]; then
-  if [[ -f $root/.control/current ]]; then
-    read_install_layout
-    require_layout_owner
-    configured_bind=$(sed -n 's/^WEB_BIND=//p' "$root/runtime.env"); configured_bind=${configured_bind:-127.0.0.1}
-    configured_port=$(sed -n 's/^WEB_PORT=//p' "$root/runtime.env")
-    configured_origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' "$root/runtime.env")
-    configured_http=$(sed -n 's/^ALLOW_INSECURE_HTTP=//p' "$root/runtime.env")
-    [[ ( $explicit_bind == false || $bind == "$configured_bind" ) && ( $explicit_port == false || $port == "$configured_port" ) &&
-      ( -z $public_origin || $public_origin == "$configured_origin" ) && ( $explicit_http == false || $configured_http == true ) && ${#additional_origins[@]} -eq 0 ]] ||
-      fail "安装目录 $root 已有实例 $project，使用 $configured_bind:$configured_port；新实例请指定独立的 --dir、--name 和 --port"
-    printf '此实例已安装 %s；更新请使用 upgrade。\n' "$(current)"; exit 0
-  fi
+  if [[ -f $root/.control/current ]]; then existing_install; exit 0; fi
   resume=false
   if [[ -f $root/.control/project && -f $root/.control/candidate ]]; then
     resume=true
@@ -884,7 +902,11 @@ if [[ $command_name == install ]]; then
   docker run --rm --pull never --network host "$web_image" node -e 'const s=require("node:net").createServer();s.once("error",e=>{console.error(e.code);process.exit(1)});s.listen(Number(process.argv[1]),process.argv[2].replace(/^\[|\]$/g,""),()=>s.close())' "$port" "$bind" || fail "监听地址 $bind:$port 不可用或端口已占用；请修改 --bind 或 --port"
   mkdir -p -- "$root/.control"
   exec 9>"$root/.control/lock"; flock -n 9 || fail '另一个安装/升级操作正在执行'
-  if [[ -f $root/.control/current ]]; then printf '另一个安装操作已完成，此实例无需重复初始化。\n'; exit 0; fi
+  if [[ -f $root/.control/current ]]; then
+    exec 9>&-
+    existing_install
+    exit 0
+  fi
   if [[ $resume == false ]]; then
     [[ ! -f $root/.control/project ]] || fail '另一个安装已预留此目录，请使用原命令重试'
     preflight
@@ -933,7 +955,7 @@ if [[ $command_name == install ]]; then
   setup_origin=$(access_origin)
   printf '安装完成：%s\nWeb 端口：%s:%s；访问 %s/setup 创建管理员。\n设置令牌保存在 %s/.control/setup-token（不输出令牌）。\n管理入口：%s/install.sh\n' "$root" "$bind" "$port" "$setup_origin" "$root" "$root"
   exec 9>&-
-  if [[ $enable_web == true ]]; then enable_maintenance; fi
+  finish_install_maintenance
   exit 0
 fi
 managed

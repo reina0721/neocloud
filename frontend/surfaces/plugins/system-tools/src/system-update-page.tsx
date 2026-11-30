@@ -6,10 +6,7 @@ import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
-import {
-  useRequiredAdministration,
-  useSystemUpdateEnvironment,
-} from '../../../src/administration/context';
+import { useRequiredAdministration } from '../../../src/administration/context';
 import { useProductAccess } from '../../../src/identity/use-access';
 import { NavigationIcon } from '../../../src/navigation-icon-presentation';
 import { GitHubReleaseSection } from './github-release-section';
@@ -17,29 +14,54 @@ import { NativeUpdateControls } from './native-update-controls';
 import { systemUpdateMessages } from './system-update-messages';
 import { useCatalogRequest } from './use-catalog-request';
 
+function UpdateSetupGuide() {
+  const { t } = useFrontendTranslation();
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <p>{t('systemUpdate.setup.docker')}</p>
+        <code className="break-all">./install.sh enable-web-management</code>
+        <p>{t('systemUpdate.setup.dockerAccess')}</p>
+        <a
+          className="font-medium text-brand underline"
+          href="https://github.com/reina0721/neocloud/blob/main/docs/operations/neocloud-deployment.md#网页运维"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('systemUpdate.setup.dockerGuide')}
+        </a>
+      </div>
+      <div className="space-y-1">
+        <p>{t('systemUpdate.setup.native')}</p>
+        <a
+          className="font-medium text-brand underline"
+          href="https://github.com/reina0721/neocloud/blob/main/docs/operations/backend-archive.md#运行原生-go-与-web-整包"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {t('systemUpdate.setup.nativeGuide')}
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function UpdateDetails() {
   const { t } = useFrontendTranslation();
   const { runtime } = useRequiredAdministration();
-  const environment = useSystemUpdateEnvironment();
-  const native = useCatalogRequest(runtime.nativeUpdate, !environment);
-  const nativeAccess = native.result && 'value' in native.result ? native.result.value : null;
-  const readStatus = useCallback(
-    async (signal: AbortSignal) => environment ?? runtime.maintenanceAccess(signal),
-    [environment, runtime],
+  const readAccess = useCallback(
+    async (signal: AbortSignal) => {
+      const native = await runtime.nativeUpdate(signal);
+      if (native.kind === 'unavailable') return { kind: await runtime.maintenanceAccess(signal) };
+      return native;
+    },
+    [runtime],
   );
-  const status = useCatalogRequest(
-    readStatus,
-    Boolean(environment) || nativeAccess?.kind === 'unavailable',
-  );
+  const status = useCatalogRequest(readAccess);
+  const access = status.result && 'value' in status.result ? status.result.value : null;
   const build = useCatalogRequest(runtime.build);
-  const access =
-    nativeAccess?.kind === 'owner-required'
-      ? 'owner-required'
-      : status.result && 'value' in status.result
-        ? status.result.value
-        : null;
-  if (nativeAccess?.kind === 'available') {
-    return <NativeUpdateControls initial={nativeAccess.status} runtime={runtime} />;
+  if (access?.kind === 'available') {
+    return <NativeUpdateControls initial={access.status} runtime={runtime} />;
   }
   return (
     <>
@@ -57,10 +79,20 @@ function UpdateDetails() {
           </div>
         )}
       </Section>
-      <GitHubReleaseSection load={runtime.latestRelease} />
       <Section title={t('systemUpdate.operations')} density="compact" contentInset>
         <div className="space-y-2 text-sm">
-          {access === 'owner-verified' ? (
+          {!access ? (
+            <>
+              <p role="status">
+                {t(status.result ? 'systemUpdate.statusUnavailable' : 'administration.loading')}
+              </p>
+              {status.result ? (
+                <Action variant="quiet" size="sm" onPress={status.refresh}>
+                  {t('administration.retry')}
+                </Action>
+              ) : null}
+            </>
+          ) : access.kind === 'owner-verified' ? (
             <>
               <p>{t('systemUpdate.status.owner-verified')}</p>
               <a className="inline-block font-medium text-brand underline" href="/maintenance">
@@ -71,36 +103,21 @@ function UpdateDetails() {
             <>
               <StatusPill tone="neutral">{t('systemUpdate.disabled')}</StatusPill>
               <p role="status" className="text-ink-muted">
-                {access
-                  ? t(`systemUpdate.status.${access}`)
-                  : status.result || (native.result && 'error' in native.result)
-                    ? t('systemUpdate.statusUnavailable')
-                    : t('administration.loading')}
+                {t(`systemUpdate.status.${access.kind}`)}
               </p>
+              {access.kind === 'gateway-unavailable' ? <UpdateSetupGuide /> : null}
               <div className="flex flex-wrap gap-2">
                 {['upgrade', 'rollback', 'restore'].map((action) => (
                   <Action key={action} variant="secondary" size="sm" disabled>
                     {t(`systemUpdate.${action}`)}
                   </Action>
                 ))}
-                {(status.result && 'error' in status.result) ||
-                (native.result && 'error' in native.result) ? (
-                  <Action
-                    variant="quiet"
-                    size="sm"
-                    onPress={() => {
-                      if (native.result && 'error' in native.result) native.refresh();
-                      else status.refresh();
-                    }}
-                  >
-                    {t('administration.retry')}
-                  </Action>
-                ) : null}
               </div>
             </>
           )}
         </div>
       </Section>
+      <GitHubReleaseSection load={runtime.latestRelease} />
     </>
   );
 }
