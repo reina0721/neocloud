@@ -246,10 +246,16 @@ test('Overlay authority uses the same grouped menu with selection and disabled s
   await expect(page.getByText('uiElements.previewStateLabels.', { exact: false })).toHaveCount(0);
   const trigger = page.getByRole('button', { name: '分组与二级菜单', exact: true });
   await trigger.click();
-  await expect(page.getByRole('menuitem', { name: '归档（不可用）', exact: true })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
+  const moreActions = page.getByRole('menuitem', { name: '更多操作', exact: true });
+  await moreActions.press('ArrowRight');
+  const actions = page.getByRole('menu', { name: '更多操作', exact: true });
+  await expect(
+    actions.getByRole('menuitem', { name: '归档（不可用）', exact: true }),
+  ).toHaveAttribute('aria-disabled', 'true');
+  await expect(actions.getByRole('menuitemradio')).toHaveCount(0);
+  await actions.getByRole('menuitem', { name: '删除', exact: true }).press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(moreActions).toBeFocused();
   await page.getByRole('menuitem', { name: '选择 编辑', exact: true }).click();
   await expect(page.getByRole('menuitemradio', { name: '编辑', exact: true })).toHaveAttribute(
     'aria-checked',

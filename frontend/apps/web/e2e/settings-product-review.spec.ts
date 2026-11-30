@@ -271,23 +271,25 @@ for (const narrow of [false, true]) {
     await page.setViewportSize({ width: narrow ? 390 : 1440, height: 900 });
     await page.goto('/settings');
     await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-    if (narrow) await page.getByRole('button', { name: /切换分类与搜索/ }).click();
-    await page
-      .getByRole('searchbox', { name: '搜索设置项', exact: true })
-      .fill(narrow ? 'timezone' : '提示时长');
-    const link = page.getByRole('link', {
+    const main = page.getByRole('main');
+    const search = main.getByRole('searchbox', { name: '搜索设置项', exact: true });
+    await expect(search).toBeVisible();
+    await search.fill(narrow ? 'timezone' : '提示时长');
+    const link = main.getByRole('link', {
       name: narrow ? '时区' : '非关键成功提示时长',
       exact: true,
     });
+    await expect(link).toBeVisible();
     await link.press('Enter');
     const fieldId = narrow
       ? 'settings-localeRegion-timeZone'
       : 'settings-notifications-toastDuration';
-    await expect(page.locator(`#${fieldId}`)).toBeVisible();
+    const category = narrow ? 'locale' : 'notifications';
+    await expect(page).toHaveURL(`/settings/${category}#${fieldId}`);
+    const field = main.locator(`#${fieldId}`);
+    await expect(field).toBeVisible();
     await expect
-      .poll(() =>
-        page.evaluate((id) => document.activeElement?.closest(`#${id}`) !== null, fieldId),
-      )
+      .poll(() => field.evaluate((element) => element.contains(document.activeElement)))
       .toBe(true);
   });
 }

@@ -35,15 +35,28 @@ test('Mobile navigation traps focus, closes with Escape and releases on desktop 
   await expect(page.getByRole('dialog', { name: '主导航' })).not.toBeVisible();
 });
 
-test('Settings search hands focus to the requested field after closing its drawer', async ({
+test('Settings search hands focus to the requested field after closing personal navigation', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/settings');
-  await page.getByRole('button', { name: /切换分类/ }).click();
-  await page.getByRole('searchbox').fill('字号');
-  await page.getByRole('link', { name: /界面字号/ }).click();
-  await expect(page).toHaveURL(/#settings-appearance-fontScale$/);
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  const trigger = page.getByRole('button', { name: '打开个人菜单', exact: true });
+  const drawer = page.getByRole('dialog', { name: '个人中心', exact: true });
+  await trigger.press('Enter');
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  const main = page.getByRole('main');
+  const search = main.getByRole('searchbox', { name: '搜索设置项', exact: true });
+  await expect(search).toBeVisible();
+  await search.fill('字号');
+  const result = main.getByRole('link', { name: '界面字号', exact: true });
+  await expect(result).toBeVisible();
+  await result.press('Enter');
+  await expect(page).toHaveURL('/settings#settings-appearance-fontScale');
   await expect(page.getByRole('dialog')).not.toBeVisible();
   const field = page.locator('#settings-appearance-fontScale');
   await expect
