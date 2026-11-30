@@ -164,7 +164,7 @@ test('F501–F520：汇总列表筛选、刷新、下载详情及结果', async 
   };
   await choose('任务类型', 'HTTP 下载');
   await choose('任务状态', '已完成');
-  const search = page.getByRole('textbox', { name: '搜索任务名称' });
+  const search = page.getByRole('searchbox', { name: '搜索任务名称' });
   await search.fill(name.toUpperCase());
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(row).toBeVisible();

@@ -4,13 +4,9 @@ import { useFileTime } from './use-file-time';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
-import {
-  CheckboxField,
-  SelectField,
-  SwitchField,
-  TextField,
-} from '@neocloud/ui-adapter/form-field';
+import { CheckboxField, SelectField, SwitchField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface, DrawerSurface } from '@neocloud/ui-adapter/overlays';
+import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
@@ -418,10 +414,12 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
               }}
             >
               <div className="min-w-48 flex-1">
-                <TextField
+                <SearchBox
                   label={t('files.downloads.search')}
+                  placeholder={t('files.downloads.search')}
+                  submitLabel={t('files.downloads.searchAction')}
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onValueChange={setSearch}
                 />
               </div>
               <div className="w-full sm:w-52">
@@ -438,9 +436,6 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
                   onValueChange={(value) => filter({ state: value as DownloadFilter['state'] })}
                 />
               </div>
-              <Action type="submit" variant="secondary">
-                {t('files.downloads.searchAction')}
-              </Action>
             </form>
             <div className="mb-4 flex flex-wrap gap-2">
               {(['all', 'active', 'finished'] as const).map((section) => (

@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
-import { SelectField, SwitchField, TextField } from '@neocloud/ui-adapter/form-field';
+import { SelectField, SwitchField } from '@neocloud/ui-adapter/form-field';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import type { ArchiveTask } from '../../../src/files/archives';
 import {
@@ -221,16 +222,15 @@ export function ArchiveTasksPage() {
               />
             </div>
             <div className="min-w-48 flex-1">
-              <TextField
+              <SearchBox
                 label={t('files.archives.tasks.search')}
+                placeholder={t('files.archives.tasks.search')}
+                submitLabel={t('files.downloads.searchAction')}
                 value={search}
                 maxLength={120}
-                onChange={(event) => setSearch(event.target.value)}
+                onValueChange={setSearch}
               />
             </div>
-            <Action type="submit" variant="secondary">
-              {t('files.downloads.searchAction')}
-            </Action>
             {filtered || search ? (
               <Action
                 variant="quiet"

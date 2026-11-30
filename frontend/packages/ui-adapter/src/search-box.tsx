@@ -12,6 +12,7 @@ export type SearchBoxProps = Readonly<{
   /** 在消费方的搜索表单内显示原生提交动作。 */
   submitLabel?: string;
   value?: string;
+  maxLength?: number;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   onValueChange?: (value: string) => void;
@@ -38,6 +39,7 @@ export function SearchBox({
   placeholder,
   submitLabel,
   value,
+  maxLength,
   disabled = false,
   inputRef,
   onValueChange,
@@ -63,7 +65,11 @@ export function SearchBox({
       inputRef={mergedInputRef}
       onChange={(event) => onValueChange?.(event.target.value)}
       slotProps={{
-        htmlInput: { 'aria-label': label, enterKeyHint: submitLabel ? 'search' : undefined },
+        htmlInput: {
+          'aria-label': label,
+          enterKeyHint: submitLabel ? 'search' : undefined,
+          maxLength,
+        },
         input: {
           disableUnderline: true,
           startAdornment: submitLabel ? undefined : (
