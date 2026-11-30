@@ -190,58 +190,60 @@ export function SharedPage() {
               </p>
               <ul className="divide-y divide-border">
                 {page.items.map(({ entry, target: status }) => (
-                  <li key={entry.id} className="flex flex-wrap items-center gap-4 py-4">
+                  <li key={entry.id} className="flex items-center gap-3 py-2">
                     <FileGlyph kind="shortcut" mediaType={entry.mediaType} size="small" />
-                    <div className="min-w-0 flex-1 basis-40">
-                      <h2 className="break-words font-semibold">{entry.name}</h2>
-                      <div className="mt-2">
-                        <StatusPill
-                          tone={
-                            status.status !== 'active'
-                              ? 'neutral'
-                              : status.locked
-                                ? 'warning'
-                                : 'success'
-                          }
-                        >
-                          {t(
-                            `files.navigation.${status.status === 'active' ? (status.locked ? 'protected' : 'active') : status.status}`,
-                          )}
-                        </StatusPill>
-                      </div>
-                    </div>
-                    {status.status === 'active' ? (
-                      <a
-                        className="inline-flex min-h-control items-center rounded-action px-3 text-sm font-medium text-brand outline-none hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-focus-ring"
-                        href={nav.shortcutHref(entry.id)}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                      <h2 className="min-w-0 break-words font-semibold">{entry.name}</h2>
+                      <StatusPill
+                        tone={
+                          status.status !== 'active'
+                            ? 'neutral'
+                            : status.locked
+                              ? 'warning'
+                              : 'success'
+                        }
                       >
-                        {t('files.navigation.open')}
-                      </a>
-                    ) : null}
-                    <MenuButton
-                      label={<MoreHorizontal className="size-5" />}
-                      ariaLabel={t('files.actionsFor', { name: entry.name })}
-                      items={[
-                        ...(['rename', 'move', 'copy', 'remove'] as const).map((id) => ({
-                          id,
-                          label: t(`files.${id}`),
-                        })),
-                        { id: 'pin', label: t('files.navigation.pin') },
-                      ]}
-                      onAction={(action) => {
-                        if (action === 'pin')
-                          setPin({ targetKind: 'shortcut', targetId: entry.id });
-                        else if (
-                          action === 'rename' ||
-                          action === 'move' ||
-                          action === 'copy' ||
-                          action === 'remove'
-                        )
-                          setTarget({ entry, action });
-                      }}
-                    />
+                        {t(
+                          `files.navigation.${status.status === 'active' ? (status.locked ? 'protected' : 'active') : status.status}`,
+                        )}
+                      </StatusPill>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {status.status === 'active' ? (
+                        <a
+                          className="inline-flex min-h-control-sm items-center rounded-action px-3 text-sm font-medium text-brand outline-none hover:bg-brand/8 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                          href={nav.shortcutHref(entry.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {t('files.navigation.open')}
+                        </a>
+                      ) : null}
+                      <MenuButton
+                        label={<MoreHorizontal className="size-5" aria-hidden="true" />}
+                        ariaLabel={t('files.actionsFor', { name: entry.name })}
+                        triggerVariant="icon"
+                        triggerSize="sm"
+                        items={[
+                          ...(['rename', 'move', 'copy', 'remove'] as const).map((id) => ({
+                            id,
+                            label: t(`files.${id}`),
+                          })),
+                          { id: 'pin', label: t('files.navigation.pin') },
+                        ]}
+                        onAction={(action) => {
+                          if (action === 'pin')
+                            setPin({ targetKind: 'shortcut', targetId: entry.id });
+                          else if (
+                            action === 'rename' ||
+                            action === 'move' ||
+                            action === 'copy' ||
+                            action === 'remove'
+                          )
+                            setTarget({ entry, action });
+                        }}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>
