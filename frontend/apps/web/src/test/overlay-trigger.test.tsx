@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { TextField } from '@neocloud/ui-adapter/form-field';
 import { MenuButton } from '@neocloud/ui-adapter/menu-button';
 import { OverlayTriggerAction } from '@neocloud/ui-adapter/overlay-trigger';
 import { DialogSurface, type DialogSurfaceProps } from '@neocloud/ui-adapter/overlays';
@@ -65,7 +66,7 @@ describe('DialogSurface 键盘关闭', () => {
         cancelLabel="取消"
         {...props}
       >
-        <input aria-label="名称" />
+        <TextField label="名称" />
       </DialogSurface>
     );
   }
