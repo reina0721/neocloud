@@ -1,4 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function switchToEnglish(page: Page) {
+  await page.getByRole('button', { name: '当前用户', exact: true }).click();
+  await page.getByRole('menuitem', { name: '语言 简体中文', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+}
 
 test('Date entry and calendar messages follow the selected application language', async ({
   page,
@@ -12,8 +19,7 @@ test('Date entry and calendar messages follow the selected application language'
     element.scrollIntoView({ block: 'center', behavior: 'instant' }),
   );
   await expect(field.getByRole('spinbutton', { name: '年份', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '切换语言', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await switchToEnglish(page);
   await expect(field.getByRole('spinbutton', { name: 'Year', exact: true })).toBeVisible();
   await expect(field.getByRole('spinbutton', { name: '年份', exact: true })).toHaveCount(0);
   await field.getByRole('button').click();
@@ -54,8 +60,7 @@ test('Calendar week preference applies to audit dates without changing their URL
     /星期日/,
   );
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '切换语言', exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await switchToEnglish(page);
   expect(await facts()).toEqual(before);
   await expect(page).toHaveURL(url);
   await dates.first().getByRole('button').click();

@@ -175,7 +175,10 @@ test('Shell NavigationViewport 隐藏原生 scrollbar 且保留滚动能力', as
   await page.setViewportSize({ width: 1440, height: 600 });
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  const navigation = page.getByRole('navigation', { name: '主导航' });
+  const navigation = page.getByRole('navigation', { name: '主导航', exact: true });
+  const sidebar = page.getByRole('complementary').filter({ has: navigation });
+  const header = page.getByRole('banner');
+  const brand = header.getByText('NeoCloud', { exact: true });
 
   // 1. 滚动能力保留：overflow-y 是 auto，而不是 hidden
   await expect(navigation).toHaveCSS('overflow-y', 'auto');
@@ -196,31 +199,18 @@ test('Shell NavigationViewport 隐藏原生 scrollbar 且保留滚动能力', as
     clientHeight: element.clientHeight,
   }));
   expect(scrollMetrics.scrollHeight).toBeGreaterThan(scrollMetrics.clientHeight);
+  await expect(brand).toBeVisible();
+  await navigation.evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
+  const brandBefore = await brand.evaluate((element) => element.getBoundingClientRect().top);
+  const headerBefore = await header.evaluate((element) => element.getBoundingClientRect().top);
   await navigation.evaluate((element) => element.scrollTo({ top: 200, behavior: 'instant' }));
   const scrolledTop = await navigation.evaluate((element) => element.scrollTop);
   expect(scrolledTop).toBeGreaterThan(0);
 
-  // 5. 顶部 Brand 稳定区不参与导航滚动：滚到顶部时 Brand 区仍在原位
-  await navigation.evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
-  const brandBefore = await page
-    .locator('aside > div:first-child')
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().top);
-  await navigation.evaluate((element) => element.scrollTo({ top: 200, behavior: 'instant' }));
-  const brandAfter = await page
-    .locator('aside > div:first-child')
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().top);
+  // 当前品牌位于产品页头，二者均独立于主导航滚动。
+  const brandAfter = await brand.evaluate((element) => element.getBoundingClientRect().top);
+  const headerAfter = await header.evaluate((element) => element.getBoundingClientRect().top);
   expect(Math.abs(brandAfter - brandBefore)).toBeLessThanOrEqual(1);
-
-  // 6. 产品 Header 独立于导航滚动；工程 Preview 已从正式 Shell 移除。
-  const headerBefore = await page
-    .getByRole('banner')
-    .evaluate((element) => element.getBoundingClientRect().top);
-  await navigation.evaluate((element) => element.scrollTo({ top: 300, behavior: 'instant' }));
-  const headerAfter = await page
-    .getByRole('banner')
-    .evaluate((element) => element.getBoundingClientRect().top);
   expect(Math.abs(headerAfter - headerBefore)).toBeLessThanOrEqual(1);
 
   // 7. 展开一个顶层菜单后可滚动访问最后一个菜单项
@@ -237,10 +227,7 @@ test('Shell NavigationViewport 隐藏原生 scrollbar 且保留滚动能力', as
   expect(mainScrollbarWidth).not.toBe('none');
 
   // 9. Sidebar 宽度不因 scrollbar 隐藏变化，使用统一展开宽度 Token。
-  const sidebarWidth = await page
-    .locator('aside')
-    .first()
-    .evaluate((element) => element.getBoundingClientRect().width);
+  const sidebarWidth = await sidebar.evaluate((element) => element.getBoundingClientRect().width);
   const expectedWidth = await page.locator('.surface-shell-grid').evaluate((element) => {
     const value = getComputedStyle(element).getPropertyValue('--surface-shell-expanded-width');
     return parseFloat(value) * parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -252,7 +239,9 @@ test('Shell NavigationViewport 隐藏原生 scrollbar 且保留滚动能力', as
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.getByRole('button', { name: '打开导航' }).click();
-  const mobileNavigation = page.getByRole('navigation', { name: '主导航' });
+  const mobileNavigation = page
+    .getByRole('dialog', { name: '主导航', exact: true })
+    .getByRole('navigation', { name: '主导航', exact: true });
   await expect(mobileNavigation).toHaveCSS('overflow-y', 'auto');
   await expect(mobileNavigation).toHaveCSS('scrollbar-width', 'none');
 });
