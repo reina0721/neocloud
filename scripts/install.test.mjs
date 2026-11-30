@@ -78,6 +78,11 @@ case "$1" in
  info) case "\${*:2}" in *Architecture*) echo amd64 ;; *OSType*) echo linux ;; *) true ;; esac ;;
  context) echo unix:///fake/docker.sock ;;
  ps)
+   if [[ -v FAKE_RUNNING_SERVICES ]]; then
+     [[ $# == 5 && $2 == --filter && $3 == label=com.docker.compose.project=* &&
+        $4 == --format && $5 == '{{.Label "com.docker.compose.service"}}' ]]
+     printf '%s\\n' "$FAKE_RUNNING_SERVICES"
+   fi
    if [[ $* == *--quiet* && -n \${FAKE_MOUNT_SOURCE:-} ]]; then echo foreign-mount; fi
    if [[ $* == *--quiet* && -n \${FAKE_CONTAINER_PORT:-} ]]; then echo foreign-port; fi
    for option; do
@@ -260,6 +265,22 @@ fi
   };
   return { base, root, log, env, run, bundle, install };
 }
+test("旧维护执行器使用 Docker 格式读取运行中的服务标签", async (t) => {
+  const f = await fixture(t);
+  await f.install();
+  for (const [services, serving] of [
+    ["backend\nweb", "true"],
+    ["backend", "false"],
+    ["", "false"],
+  ]) {
+    const result = f.run(
+      ["_serving", "--dir", f.root, "--version", "v1.0.0"],
+      { NEOCLOUD_MAINTENANCE_ENGINE: "1", FAKE_RUNNING_SERVICES: services },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), serving);
+  }
+});
 test("部署计划显示自定义入口和精确资源路径，且不调用 Docker 或创建目录", async (t) => {
   const f = await fixture(t);
   const root = join(await realpath(f.base), "NeoCloud instance");

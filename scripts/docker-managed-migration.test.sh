@@ -108,7 +108,10 @@ managed_compose() {
 
 docker() {
   case $1 in
-    ps) cat -- "$fixture_services" ;;
+    ps)
+      [[ $# == 5 && $2 == --filter && $3 == "label=com.docker.compose.project=$project" &&
+         $4 == --format && $5 == '{{.Label "com.docker.compose.service"}}' ]] || return 1
+      cat -- "$fixture_services" ;;
     run)
       log full-archive
       [[ $case_failure != backup ]] || return 1
