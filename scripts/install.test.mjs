@@ -749,6 +749,141 @@ else fs.copyFileSync(path.join(process.env.FAKE_ASSETS,path.basename(url)),args[
   assert.doesNotMatch(await readFile(requests, "utf8"), /docker\.tar\.gz/);
   await assert.rejects(access(blocked), { code: "ENOENT" });
 });
+test("在线安装固定正式标签，向导和部署计划沿用 4180", async (t) => {
+  const f = await fixture(t);
+  const requests = join(f.base, "bootstrap-requests");
+  const signatures = join(f.base, "bootstrap-signatures");
+  const installerBody = '#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n';
+  await writeFile(
+    join(f.base, "bin", "curl"),
+    `#!${process.execPath}
+const fs=require('node:fs'),path=require('node:path'),args=process.argv.slice(2);
+const url=args.find(x=>x.startsWith('https://'));
+fs.appendFileSync(process.env.FAKE_BOOTSTRAP_REQUESTS,JSON.stringify(args)+'\\n');
+if(url.endsWith('/releases/latest')) process.stdout.write(process.env.FAKE_LATEST);
+else fs.copyFileSync(path.join(process.env.FAKE_BASE,path.basename(url)),args[args.indexOf('-o')+1]);
+`,
+    { mode: 0o700 },
+  );
+  await writeFile(
+    join(f.base, "bin", "cosign"),
+    '#!/usr/bin/env bash\nset -eu\nprintf "%s\\n" "$@" > "$FAKE_BOOTSTRAP_SIGNATURES"\n',
+    { mode: 0o700 },
+  );
+  await writeFile(join(f.base, "install.sh"), installerBody);
+  await writeFile(join(f.base, "checksums.txt"), checksum("install.sh", installerBody));
+  await writeFile(join(f.base, "checksums.txt.sigstore.json"), offlineBundle);
+  const repo = "https://github.com/reina0721/neocloud";
+  async function bootstrap(args, latest = `${repo}/releases/tag/v1.2.3`) {
+    await writeFile(requests, "");
+    return spawnSync("bash", [resolve("scripts/install-docker-online.sh"), ...args], {
+      env: {
+        ...f.env,
+        TMPDIR: f.base,
+        NEOCLOUD_COSIGN: "cosign",
+        FAKE_BOOTSTRAP_REQUESTS: requests,
+        FAKE_BOOTSTRAP_SIGNATURES: signatures,
+        FAKE_LATEST: latest,
+      },
+      encoding: "utf8",
+      timeout: 10000,
+    });
+  }
+  const bare = await bootstrap([]);
+  assert.equal(bare.status, 0, bare.stderr);
+  assert.deepEqual(bare.stdout.trim().split("\n").slice(-5), [
+    "install",
+    "--port",
+    "4180",
+    "--version",
+    "v1.2.3",
+  ]);
+  const [latest, ...assets] = (await readFile(requests, "utf8"))
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.deepEqual(latest, [
+    "-fsSL",
+    "--proto",
+    "=https",
+    "--proto-redir",
+    "=https",
+    "--connect-timeout",
+    "15",
+    "--max-time",
+    "120",
+    "--output",
+    "/dev/null",
+    "--write-out",
+    "%{url_effective}",
+    `${repo}/releases/latest`,
+  ]);
+  assert.deepEqual(
+    assets.map((args) => args.find((arg) => arg.startsWith("https://"))),
+    [
+      `${repo}/releases/download/v1.2.3/install.sh`,
+      `${repo}/releases/download/v1.2.3/checksums.txt`,
+      `${repo}/releases/download/v1.2.3/checksums.txt.sigstore.json`,
+    ],
+  );
+  const verification = (await readFile(signatures, "utf8")).trim().split("\n");
+  assert.deepEqual(verification.slice(0, 3), ["verify-blob", "--new-bundle-format", "--bundle"]);
+  assert.ok(verification[3].endsWith("/checksums.txt.sigstore.json"));
+  assert.deepEqual(verification.slice(4, 8), [
+    "--certificate-identity",
+    `${repo}/.github/workflows/release.yml@refs/tags/v1.2.3`,
+    "--certificate-oidc-issuer",
+    "https://token.actions.githubusercontent.com",
+  ]);
+  assert.ok(verification[8].endsWith("/checksums.txt"));
+
+  const wizard = await bootstrap([
+    "wizard",
+    "--version",
+    "v0.4.4",
+    "--port",
+    "4280",
+    "--enable-web-management",
+  ]);
+  assert.equal(wizard.status, 0, wizard.stderr);
+  assert.deepEqual(wizard.stdout.trim().split("\n").slice(-7), [
+    "--port",
+    "4180",
+    "--version",
+    "v0.4.4",
+    "--port",
+    "4280",
+    "--enable-web-management",
+  ]);
+  const explicitRequests = await readFile(requests, "utf8");
+  assert.doesNotMatch(explicitRequests, /releases\/latest/);
+  assert.match(explicitRequests, /releases\/download\/v0\.4\.4\/install\.sh/);
+  assert.equal(
+    (await readFile(signatures, "utf8")).trim().split("\n")[5],
+    `${repo}/.github/workflows/release.yml@refs/tags/v0.4.4`,
+  );
+
+  const plan = await bootstrap(["plan"]);
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.deepEqual(plan.stdout.trim().split("\n").slice(-6), [
+    "plan",
+    "--check",
+    "--port",
+    "4180",
+    "--version",
+    "v1.2.3",
+  ]);
+  for (const url of [
+    `${repo}/releases/tag/nested/v1.2.3`,
+    `${repo}/releases/tag/v1.2.3-rc.1`,
+  ]) {
+    const redirected = await bootstrap([], url);
+    assert.notEqual(redirected.status, 0);
+    assert.match(redirected.stderr, /重定向地址不符合预期/);
+    assert.doesNotMatch(await readFile(requests, "utf8"), /releases\/download/);
+  }
+});
+
 test("目标版本启动超时仅在旧数据库兼容时恢复旧服务", async (t) => {
   const f = await fixture(t);
   await f.install();

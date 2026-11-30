@@ -5,7 +5,9 @@ set -euo pipefail
 fail() { printf '[NeoCloud] 错误：%s\n' "$*" >&2; exit 1; }
 progress() { printf '[NeoCloud] %s\n' "$*" >&2; }
 
-tag=v0.4.3
+repository=https://github.com/reina0721/neocloud
+stable_tag='^v[0-9]+\.[0-9]+\.[0-9]+$'
+tag=
 mode=install
 requires_cosign=false
 case ${1:-} in
@@ -16,10 +18,15 @@ options=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     -h|--help)
-      printf '用法：bash install-docker-online.sh [plan|wizard] [--version vX.Y.Z] [安装选项...]\n默认安装 %s，Web 端口 4180。可通过 --port、--bind、--dir 等选项调整。\n' "$tag"
+      cat <<'HELP'
+bash install-docker-online.sh [plan|wizard] [--version vX.Y.Z] [安装选项...]
+默认非交互安装最新正式版，Web 端口 4180。可通过 --port、--bind、--dir 等选项调整。
+plan 检查部署条件并显示计划。wizard 交互选择安装目录、监听地址和是否启用网页运维。
+可传入 --enable-web-management 直接选择网页运维。向导及网页运维需要已安装的 Cosign。
+HELP
       exit 0 ;;
     --version)
-      [[ ${2:-} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '--version 需要正式标签，如 v0.4.3'
+      [[ ${2:-} =~ $stable_tag ]] || fail '--version 需要 vX.Y.Z 格式的正式标签'
       tag=$2; shift 2 ;;
     --enable-web-management) requires_cosign=true; options+=("$1"); shift ;;
     *) options+=("$1"); shift ;;
@@ -62,11 +69,21 @@ cosign=$(command -v "${NEOCLOUD_COSIGN:-cosign}") || cosign=
 [[ -n $cosign || $requires_cosign == false ]] ||
   fail '请先安装 Cosign，再使用向导或启用网页运维。安装说明：https://docs.sigstore.dev/cosign/system_config/installation/'
 
+curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
+if [[ -z $tag ]]; then
+  progress '解析最新正式版'
+  location=$(curl "${curl_opts[@]}" --connect-timeout 15 --max-time 120 --output /dev/null \
+    --write-out '%{url_effective}' "$repository/releases/latest") ||
+    fail '无法取得最新正式 Release；请确认项目已发布稳定版，或指定 --version'
+  tag=${location##*/}
+  [[ $tag =~ $stable_tag && $location == "$repository/releases/tag/$tag" ]] ||
+    fail 'Release 重定向地址不符合预期；请指定正式版 --version'
+fi
+
 export TMPDIR=${TMPDIR:-/var/tmp}
 work=$(mktemp -d -- "$TMPDIR/neocloud-bootstrap.XXXXXXXX") ||
   fail "无法在 $TMPDIR 创建安装暂存目录；请将 TMPDIR 指向可写且空间充足的磁盘目录。"
 trap 'rm -rf -- "$work" || progress "无法清理临时目录：$work"' EXIT
-curl_opts=(-fsSL --proto '=https' --proto-redir '=https')
 if [[ -z $cosign ]]; then
   progress "临时下载签名验证工具 Cosign $cosign_version"
   cosign="$work/cosign"
@@ -76,12 +93,12 @@ if [[ -z $cosign ]]; then
 fi
 
 progress "下载并验证 NeoCloud $tag 安装器"
-release="https://github.com/reina0721/neocloud/releases/download/$tag"
+release="$repository/releases/download/$tag"
 for asset in install.sh checksums.txt checksums.txt.sigstore.json; do
   curl "${curl_opts[@]}" "$release/$asset" -o "$work/$asset" || fail "下载 $tag 的 $asset 失败，请检查网络及正式版附件。"
 done
 "$cosign" verify-blob --new-bundle-format --bundle "$work/checksums.txt.sigstore.json" \
-  --certificate-identity "https://github.com/reina0721/neocloud/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-identity "$repository/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com "$work/checksums.txt" || fail '正式版签名验证失败。'
 digest=$(awk '$2 == "install.sh" {print $1}' "$work/checksums.txt")
 [[ $digest =~ ^[0-9a-f]{64}$ ]] || fail '正式版摘要清单缺少有效的 install.sh 记录。'
@@ -91,5 +108,6 @@ args=()
 case $mode in
   install) args=(install --port 4180) ;;
   plan) args=(plan --check --port 4180) ;;
+  wizard) args=(--port 4180) ;;
 esac
 NEOCLOUD_COSIGN="$cosign" bash "$work/install.sh" "${args[@]}" --version "$tag" "${options[@]}"
