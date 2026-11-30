@@ -1041,7 +1041,7 @@ if [[ $command_name == _* ]]; then
       verify_release_images "$root/releases/$version"
       compose_at "$version" config --quiet ;;
     _serving)
-      services=$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{index .Labels "com.docker.compose.service"}}')
+      services=$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Label "com.docker.compose.service"}}')
       if grep -Fxq backend <<< "$services" && grep -Fxq web <<< "$services"; then printf 'true\n'; else printf 'false\n'; fi ;;
     _config) compose_at "$version" config --quiet ;;
     _probe) probe "$version" ;;

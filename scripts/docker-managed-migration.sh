@@ -24,7 +24,7 @@ managed_migration_unit_state() {
 
 managed_migration_ps() {
   docker ps --filter "label=com.docker.compose.project=$project" \
-    --format '{{index .Labels "com.docker.compose.service"}}'
+    --format '{{.Label "com.docker.compose.service"}}'
 }
 
 managed_migration_gate() {
