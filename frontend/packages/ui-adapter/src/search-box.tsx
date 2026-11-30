@@ -2,30 +2,53 @@
 import MuiTextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
 import IconButton from '@mui/material/IconButton';
-import type { Ref } from 'react';
+import { useForkRef } from '@mui/material/utils';
+import { useRef, type Ref } from 'react';
 import { zhCN, enUS } from '@mui/material/locale';
 import { useControlLocale } from './control-locale-context';
 export type SearchBoxProps = Readonly<{
   label: string;
   placeholder: string;
+  /** 在消费方的搜索表单内显示原生提交动作。 */
+  submitLabel?: string;
   value?: string;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   onValueChange?: (value: string) => void;
 }>;
 
+function SearchGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-icon-sm"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <circle cx="10" cy="10" r="6" />
+      <path d="m15 15 5 5" />
+    </svg>
+  );
+}
+
 export function SearchBox({
   label,
   placeholder,
+  submitLabel,
   value,
   disabled = false,
   inputRef,
   onValueChange,
 }: SearchBoxProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const mergedInputRef = useForkRef(input, inputRef);
   const { locale } = useControlLocale();
   const clearLabel =
     (locale.startsWith('zh') ? zhCN : enUS).components?.MuiAutocomplete?.defaultProps?.clearText ??
     'Clear';
+  const hasTrailingActions = Boolean(value || submitLabel);
   return (
     <MuiTextField
       type="search"
@@ -37,32 +60,46 @@ export function SearchBox({
       placeholder={placeholder}
       value={value}
       disabled={disabled}
-      inputRef={inputRef}
+      inputRef={mergedInputRef}
       onChange={(event) => onValueChange?.(event.target.value)}
       slotProps={{
-        htmlInput: { 'aria-label': label },
+        htmlInput: { 'aria-label': label, enterKeyHint: submitLabel ? 'search' : undefined },
         input: {
           disableUnderline: true,
-          startAdornment: (
-            <InputAdornment position="start" sx={{ mt: 0 }}>
-              <svg
-                aria-hidden="true"
-                className="size-4 text-ink-muted"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <circle cx="10" cy="10" r="6" />
-                <path d="m15 15 5 5" />
-              </svg>
+          startAdornment: submitLabel ? undefined : (
+            <InputAdornment position="start" className="text-ink-muted" sx={{ mt: 0 }}>
+              <SearchGlyph />
             </InputAdornment>
           ),
-          endAdornment: value ? (
+          endAdornment: hasTrailingActions ? (
             <InputAdornment position="end">
-              <IconButton aria-label={clearLabel} size="small" onClick={() => onValueChange?.('')}>
-                <span aria-hidden="true">×</span>
-              </IconButton>
+              {value ? (
+                <IconButton
+                  type="button"
+                  aria-label={clearLabel}
+                  size="small"
+                  className={
+                    submitLabel ? 'ui-action size-control-sm shrink-0 rounded-action' : undefined
+                  }
+                  disabled={disabled}
+                  onClick={() => {
+                    onValueChange?.('');
+                    input.current?.focus();
+                  }}
+                >
+                  <span aria-hidden="true">×</span>
+                </IconButton>
+              ) : null}
+              {submitLabel ? (
+                <IconButton
+                  type="submit"
+                  aria-label={submitLabel}
+                  className="ui-action size-control shrink-0 rounded-action"
+                  disabled={disabled}
+                >
+                  <SearchGlyph />
+                </IconButton>
+              ) : null}
             </InputAdornment>
           ) : null,
         },

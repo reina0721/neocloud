@@ -287,6 +287,7 @@ test('保存引用检索地址恢复、游标翻页和失败重试', async ({ pa
     await page.getByRole('button', { name: '下一页', exact: true }).click();
     await expect(page.getByRole('heading', { name: new RegExp('^' + prefix) })).toHaveCount(1);
     const secondPage = page.url();
+    expect(new URL(secondPage).searchParams.get('search')).toBe(prefix);
     expect(new URL(secondPage).searchParams.get('cursor')).toBeTruthy();
     await page.reload();
     await expect(page.getByRole('heading', { name: new RegExp('^' + prefix) })).toHaveCount(1);

@@ -1,4 +1,4 @@
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileSubmenuAction } from './reading-fixture';
 import { expect, test, type Locator, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -1583,7 +1583,7 @@ test('本人图片可裁剪、变换、调整尺寸、下载与上传独立副�
   expect(contents[1]?.id).not.toBe(contents[0]?.id);
 
   await page.getByRole('button', { name: 'source.png 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '版本历史', exact: true }).click();
+  await fileSubmenuAction(page, '详情与版本', '版本历史');
   await page.locator('[data-file-version="1"]').getByRole('button', { name: '预览此版本' }).click();
   await expect(page.getByRole('img', { name: 'source.png' })).toBeVisible();
   await expect(page.getByRole('button', { name: '编辑图片', exact: true })).toHaveCount(0);

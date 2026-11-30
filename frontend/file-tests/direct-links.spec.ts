@@ -1,4 +1,4 @@
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileEntryAction } from './reading-fixture';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -37,8 +37,7 @@ test('单项和批量获取直链、复制、管理与撤销', async ({ page, co
   }
   await page.reload();
   const [first, second] = names as [string, string];
-  await page.getByRole('button', { name: first + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '获取直链', exact: true }).click();
+  await fileEntryAction(page, first, '获取直链', '链接与权限');
   const issue = page.getByRole('dialog', { name: '获取直链', exact: true });
   await expect(issue).toContainText('无需登录');
   await expect(issue.getByRole('link')).toHaveCount(0);

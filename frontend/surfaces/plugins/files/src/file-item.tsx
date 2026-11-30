@@ -1,8 +1,9 @@
 'use client';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField } from '@neocloud/ui-adapter/form-field';
+import type { MenuContextAnchor } from '@neocloud/ui-adapter/menu-button';
 import type { FileEntry } from '../../../src/files/model';
 import type { FileIconRule } from '../../../src/files/icon-rules';
 import type { FileViewPreferences, FileColumn } from '../../../src/files/view-options';
@@ -19,8 +20,10 @@ const selectionCell = 'flex w-8 shrink-0 items-center justify-center';
 const nameCell = 'flex min-w-0 flex-1 items-center gap-3';
 const metadataCell = 'hidden w-20 min-w-0 shrink-0 @xl/file-list:block @2xl/file-list:w-24';
 const actionsCell = 'flex w-9 shrink-0 items-center justify-center';
-const rowBackground = (target: EventTarget) =>
-  target instanceof Element && !target.closest('button, a, input, label, [role="menuitem"]');
+const rowBackground = (target: EventTarget, row: HTMLElement) =>
+  target instanceof Element &&
+  row.contains(target) &&
+  !target.closest('button, a, input, label, [role="menuitem"]');
 
 export function FileListHeader({
   preferences,
@@ -121,13 +124,14 @@ export function FileItem({
   onOpen: () => void;
   onSelect: (gesture: FileSelectionGesture) => void;
   onFocus: () => void;
-  onContext: () => void;
+  onContext: (anchor: MenuContextAnchor) => void;
   annotation?: FileAnnotationSummary | undefined;
   iconRule?: FileIconRule | undefined;
   onTag: (name: string) => void;
   folderClick?: 'open' | 'select' | undefined;
 }) {
   const time = useFileTime();
+  const titleButton = useRef<HTMLButtonElement>(null);
   const { t } = useFrontendTranslation(),
     isList = view === 'list';
   const kind = t(
@@ -139,11 +143,18 @@ export function FileItem({
   );
   const title = (
     <button
+      ref={titleButton}
       type="button"
       id={'file-entry-' + entry.id}
       data-file-entry={entry.id}
       tabIndex={tabStop ? 0 : -1}
       onFocus={onFocus}
+      aria-keyshortcuts="Shift+F10"
+      onKeyDown={(event) => {
+        if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+        event.preventDefault();
+        onContext({ element: event.currentTarget });
+      }}
       title={entry.name}
       className={`${isList ? 'block truncate' : 'line-clamp-2 break-words [overflow-wrap:anywhere]'} max-w-full text-left text-sm font-medium outline-offset-4 hover:text-brand`}
       onClick={(event) => {
@@ -199,19 +210,29 @@ export function FileItem({
       role={isList ? 'row' : undefined}
       data-file-item={entry.id}
       onClick={(event) => {
-        if (isList && rowBackground(event.target)) {
-          event.currentTarget
-            .querySelector<HTMLButtonElement>('[data-file-entry]')
-            ?.focus({ preventScroll: true });
+        if (isList && rowBackground(event.target, event.currentTarget)) {
+          titleButton.current?.focus({ preventScroll: true });
           onSelect({ extend: event.shiftKey, toggle: event.ctrlKey || event.metaKey });
         }
       }}
       onDoubleClick={(event) => {
-        if (isList && rowBackground(event.target)) onOpen();
+        if (isList && rowBackground(event.target, event.currentTarget)) onOpen();
       }}
       onContextMenu={(event) => {
+        const element = titleButton.current;
+        if (
+          !element ||
+          !(event.target instanceof Node) ||
+          !event.currentTarget.contains(event.target)
+        )
+          return;
         event.preventDefault();
-        onContext();
+        element.focus({ preventScroll: true });
+        onContext(
+          event.button === 2
+            ? { element, point: { x: event.clientX, y: event.clientY } }
+            : { element },
+        );
       }}
       data-file-cut={cut || undefined}
       data-selected={selected || undefined}

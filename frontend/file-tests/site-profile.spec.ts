@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from './preview-test';
 import AxeBuilder from '@axe-core/playwright';
 import { siteProfileAPI } from './site-profile-api';
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileSubmenuAction } from './reading-fixture';
 
 const adminPath = '/system/site-profile';
 
@@ -282,7 +282,7 @@ test('站点地址管理、别名分享、快捷方式和直链走真实发布�
     await expect(shareCard.getByRole('link')).toHaveAttribute('href', shareLink(primary!));
     await page.goto('/home?search=' + encodeURIComponent(name));
     await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '获取直链', exact: true }).click();
+    await fileSubmenuAction(page, '链接与权限', '获取直链');
     const direct = page.getByRole('dialog', { name: '获取直链', exact: true });
     await direct.getByRole('button', { name: '生成直链', exact: true }).click();
     const address = direct.getByRole('link');

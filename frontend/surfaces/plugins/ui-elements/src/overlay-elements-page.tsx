@@ -116,7 +116,7 @@ export function OverlayElementsPage() {
                   label={t('uiElements.groupedMenu')}
                   ariaLabel={t('uiElements.groupedMenu')}
                   onAction={(id) => {
-                    setSelectedChoice(id);
+                    if (id === 'edit' || id === 'copy') setSelectedChoice(id);
                     setLastAction(id);
                   }}
                   groups={[
@@ -144,7 +144,14 @@ export function OverlayElementsPage() {
                       id: 'actions',
                       label: t('uiElements.menuActions'),
                       items: [
-                        { id: 'archive', label: t('uiElements.menuArchive'), disabled: true },
+                        {
+                          id: 'secondary',
+                          label: t('uiElements.menuSecondaryActions'),
+                          options: [
+                            { id: 'archive', label: t('uiElements.menuArchive'), disabled: true },
+                            { id: 'delete', label: t('uiElements.menuDelete'), tone: 'danger' },
+                          ],
+                        },
                       ],
                     },
                   ]}

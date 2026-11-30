@@ -9,7 +9,7 @@ import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import { Cloud, FileGlyph, MoreHorizontal, RefreshCw } from '../../../src/files/icons';
 import { FilesError, type FileEntry } from '../../../src/files/model';
 import type {
@@ -33,6 +33,7 @@ export function SharedPage() {
     files = useFiles(),
     { t, locale } = useFrontendTranslation();
   const router = useRouter();
+  const [changingQuery, startQueryChange] = useTransition();
   const params = useSearchParams().toString();
   const query = useMemo(() => readShortcutCatalogQuery(new URLSearchParams(params)), [params]);
   const [notice, setNotice] = useState('');
@@ -47,7 +48,7 @@ export function SharedPage() {
     page?: ShortcutListing;
     failure?: string;
   }>();
-  const current = result?.nav === nav && result.key === key ? result : undefined;
+  const current = !changingQuery && result?.nav === nav && result.key === key ? result : undefined;
   const page = current?.page,
     failure = current?.failure,
     loading = !current;
@@ -96,7 +97,7 @@ export function SharedPage() {
     setDraft(undefined);
     setNotice('');
     if (next === href) refresh();
-    else router.push(next, { scroll: false });
+    else startQueryChange(() => router.push(next, { scroll: false }));
   };
   const closeSave = () => {
     nav.clearSaveIntent();
@@ -140,13 +141,11 @@ export function SharedPage() {
                   <SearchBox
                     label={t('files.navigation.search')}
                     placeholder={t('files.navigation.search')}
+                    submitLabel={t('files.navigation.search')}
                     value={searchText}
                     onValueChange={(value) => setDraft({ source: query.search, value })}
                   />
                 </div>
-                <Action type="submit" variant="quiet" size="sm">
-                  {t('files.navigation.search')}
-                </Action>
                 <SelectField
                   presentation="toolbar"
                   label={t('files.navigation.status')}
@@ -291,7 +290,11 @@ export function SharedPage() {
             className="flex flex-wrap gap-3 border-t border-border pt-4"
           >
             {query.cursor ? (
-              <Action variant="quiet" onPress={() => filter({ cursor: '' })}>
+              <Action
+                variant="quiet"
+                disabled={changingQuery}
+                onPress={() => filter({ cursor: '' })}
+              >
                 {t('files.navigation.firstPage')}
               </Action>
             ) : null}

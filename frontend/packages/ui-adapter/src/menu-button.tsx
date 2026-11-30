@@ -27,16 +27,32 @@ export type MenuChoice = Readonly<{
   options: readonly MenuAction[];
 }>;
 
+export type MenuSubmenu = Readonly<{
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  value?: never;
+  selectedId?: never;
+  options: readonly MenuAction[];
+}>;
+
+export type MenuContextAnchor = Readonly<{
+  element: HTMLElement;
+  point?: Readonly<{ x: number; y: number }>;
+}>;
+
 export type MenuGroup = Readonly<{
   id: string;
   label: string;
-  items: readonly (MenuAction | MenuChoice)[];
+  items: readonly (MenuAction | MenuChoice | MenuSubmenu)[];
 }>;
 
 export type MenuButtonProps = Readonly<
   {
     label: ReactNode;
     ariaLabel: string;
+    menuLabel?: string;
+    contextAnchor?: MenuContextAnchor | undefined;
     header?: ReactNode;
     submenuLayout?: 'adjacent' | 'stacked';
     defaultOpen?: boolean;
@@ -56,6 +72,8 @@ export type MenuButtonProps = Readonly<
 export function MenuButton({
   label,
   ariaLabel,
+  menuLabel = ariaLabel,
+  contextAnchor,
   items,
   groups,
   header,
@@ -73,16 +91,26 @@ export function MenuButton({
   const controlled = isOpen !== undefined;
   const open = controlled ? isOpen : internalOpen;
   const id = useId();
-  const [choice, setChoice] = useState<{ id: string; anchor: HTMLElement } | null>(null);
-  const choiceItem = choice
+  const submenuId = id + '-submenu';
+  const [submenu, setSubmenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  if (!open && submenu) setSubmenu(null);
+  const submenuItem = submenu
     ? groups
         ?.flatMap((group) => group.items)
-        .find((item): item is MenuChoice => item.id === choice.id && 'options' in item)
+        .find(
+          (item): item is MenuChoice | MenuSubmenu => item.id === submenu.id && 'options' in item,
+        )
     : undefined;
+  const radio = submenuItem?.selectedId !== undefined;
+  const point = contextAnchor?.point;
   const setOpen = (next: boolean) => {
-    if (!next) setChoice(null);
+    if (!next) setSubmenu(null);
     if (!controlled) setInternalOpen(next);
     onOpenChange?.(next);
+  };
+  const closeSubmenu = () => {
+    setSubmenu(null);
+    submenu?.anchor.focus({ preventScroll: true });
   };
   const act = (id: string) => {
     setOpen(false);
@@ -120,28 +148,32 @@ export function MenuButton({
       </MenuItem>
     );
   };
-  const renderItem = (item: MenuAction | MenuChoice) =>
+  const renderItem = (item: MenuAction | MenuChoice | MenuSubmenu) =>
     'options' in item ? (
       <MenuItem
         key={item.id}
         aria-haspopup="menu"
-        aria-expanded={choiceItem?.id === item.id}
-        onClick={(event) => setChoice({ id: item.id, anchor: event.currentTarget })}
+        aria-expanded={submenuItem?.id === item.id}
+        aria-controls={submenuItem?.id === item.id ? submenuId : undefined}
+        onClick={(event) => setSubmenu({ id: item.id, anchor: event.currentTarget })}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'mouse')
-            setChoice({ id: item.id, anchor: event.currentTarget });
+          if (
+            event.pointerType === 'mouse' &&
+            (item.selectedId !== undefined || submenuLayout === 'adjacent')
+          )
+            setSubmenu({ id: item.id, anchor: event.currentTarget });
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();
-            setChoice({ id: item.id, anchor: event.currentTarget });
+            setSubmenu({ id: item.id, anchor: event.currentTarget });
           }
         }}
         className="ui-option"
       >
         {item.icon ? <span aria-hidden="true">{item.icon}</span> : null}
         <span className="flex-1">{item.label}</span>
-        <span className="text-xs text-ink-muted">{item.value}</span>
+        {'value' in item ? <span className="text-xs text-ink-muted">{item.value}</span> : null}
         <span aria-hidden="true">›</span>
       </MenuItem>
     ) : (
@@ -186,52 +218,50 @@ export function MenuButton({
       </Button>
       <Menu
         id={id}
-        disableEnforceFocus={Boolean(choiceItem)}
-        open={Boolean(open && anchor)}
-        anchorEl={anchor}
+        disableEnforceFocus={Boolean(submenuItem)}
+        open={Boolean(open && (contextAnchor || anchor))}
+        anchorEl={contextAnchor?.element ?? anchor}
+        anchorReference={point ? 'anchorPosition' : 'anchorEl'}
+        anchorPosition={point ? { left: point.x, top: point.y } : undefined}
         onClose={(_, reason) => {
-          if (reason === 'escapeKeyDown' && choice && choiceItem) {
-            const target = choice.anchor;
-            setChoice(null);
-            target.focus();
-          } else setOpen(false);
+          if (reason === 'escapeKeyDown' && submenuItem) closeSubmenu();
+          else setOpen(false);
         }}
         slotProps={{
           paper: {
             className: `ui-overlay-surface ui-menu-surface min-w-56 ${groups ? 'ui-menu-surface-grouped' : ''}`,
             role: 'region',
-            'aria-label': ariaLabel,
+            'aria-label': menuLabel,
             tabIndex: 0,
           },
-          list: { 'aria-label': ariaLabel },
+          list: { 'aria-label': menuLabel },
         }}
       >
         {entries}
       </Menu>
       <Popper
-        open={Boolean(open && choiceItem)}
-        anchorEl={choice?.anchor}
+        open={Boolean(open && submenuItem)}
+        anchorEl={submenu?.anchor}
         placement={submenuLayout === 'stacked' ? 'bottom-start' : 'right-start'}
         sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
       >
         <Paper className="ui-overlay-surface ui-menu-surface min-w-44">
           <MenuList
+            id={submenuId}
             autoFocusItem
-            aria-label={choiceItem?.label}
+            aria-label={submenuItem?.label}
             onKeyDown={(event) => {
               if (event.key === 'Escape' || event.key === 'ArrowLeft') {
                 event.preventDefault();
                 event.stopPropagation();
-                const target = choice?.anchor;
-                setChoice(null);
-                target?.focus();
+                closeSubmenu();
               } else if (event.key === 'Tab') {
                 event.preventDefault();
                 setOpen(false);
               }
             }}
           >
-            {choiceItem?.options.map((item) => renderAction(item, true, choiceItem.selectedId))}
+            {submenuItem?.options.map((item) => renderAction(item, radio, submenuItem.selectedId))}
           </MenuList>
         </Paper>
       </Popper>

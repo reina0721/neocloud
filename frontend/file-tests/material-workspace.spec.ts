@@ -46,7 +46,10 @@ test('Material 导航按任务分组，真实路由保留选中语义与原生�
   expect(collapse?.width).toBe(44);
   expect(collapse?.height).toBe(44);
 
-  await expect(navigation.getByRole('heading', { name: '文件', exact: true })).toBeVisible();
+  const library = navigation.getByRole('region', { name: '文件', exact: true });
+  await expect(library.getByRole('heading', { name: '文件', exact: true })).toBeVisible();
+  await expect(library.getByRole('link', { name: '我的文件', exact: true })).toBeVisible();
+  await expect(library.getByRole('link', { name: '回收站', exact: true })).toBeVisible();
   for (const [group, label, path] of [
     ['协作', '我的分享', 'shares'],
     ['传输与任务', '传输中心', 'transfers'],
@@ -146,15 +149,21 @@ for (const width of [320, 390]) {
     );
     await expect(page.locator('[data-file-workspace] .surface-masthead')).toBeHidden();
     const header = page.locator('[data-workspace-header]');
-    const search = header.getByRole('searchbox', { name: '搜索文件', exact: true });
-    const [headerBox, accountBox, searchBox] = await Promise.all([
+    const searchForm = header.getByRole('search', { name: '搜索文件', exact: true });
+    const search = searchForm.getByRole('searchbox', { name: '搜索文件', exact: true });
+    const submit = searchForm.getByRole('button', { name: '搜索文件', exact: true });
+    const [headerBox, accountBox, searchBox, submitBox] = await Promise.all([
       header.boundingBox(),
       header.getByRole('button', { name: '当前用户', exact: true }).boundingBox(),
       search.boundingBox(),
+      submit.boundingBox(),
     ]);
     expect(headerBox?.height).toBe(112);
-    if (!accountBox || !searchBox) throw Error('无法测量移动端顶栏');
+    if (!accountBox || !searchBox || !submitBox) throw Error('无法测量移动端顶栏');
     expect(searchBox.y).toBeGreaterThanOrEqual(accountBox.y + accountBox.height);
+    expect(submitBox.x).toBeGreaterThanOrEqual(searchBox.x + searchBox.width - 1);
+    expect(submitBox.width).toBeGreaterThanOrEqual(44);
+    expect(submitBox.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(
       true,
     );
@@ -197,6 +206,21 @@ for (const width of [320, 390]) {
     await search.press('Escape');
     await expect(search).toHaveValue('');
     await expect(page.locator('#main-content')).toBeFocused();
+    await search.fill('mobile-search');
+    const clear = searchForm.getByRole('button', { name: '清空', exact: true });
+    const [filledBox, clearBox] = await Promise.all([search.boundingBox(), clear.boundingBox()]);
+    if (!filledBox || !clearBox) throw Error('无法测量搜索与清空控件');
+    expect(filledBox.x + filledBox.width).toBeLessThanOrEqual(clearBox.x + 1);
+    expect(clearBox.x + clearBox.width).toBeLessThanOrEqual(submitBox.x + 1);
+    await clear.click();
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(page).toHaveURL(/\/home$/);
+    await search.fill('mobile-search');
+    await submit.click();
+    await expect(page).toHaveURL(/search=mobile-search/);
+    await clear.click();
+    await expect(page).toHaveURL(/\/home$/);
     await page.goto('/settings');
     await expect(page.getByRole('heading', { level: 1, name: '外观', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: '主题模式', exact: true })).toBeVisible();

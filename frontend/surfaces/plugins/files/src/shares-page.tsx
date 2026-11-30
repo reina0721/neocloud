@@ -8,7 +8,16 @@ import { SelectField } from '@neocloud/ui-adapter/form-field';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   FilesError,
@@ -29,6 +38,7 @@ export function MySharesPage() {
   const port = useFiles(),
     { t, locale } = useFrontendTranslation();
   const router = useRouter();
+  const [changingQuery, startQueryChange] = useTransition();
   const params = useSearchParams().toString();
   const query = useMemo(() => readShareCatalogQuery(new URLSearchParams(params)), [params]);
   const [draft, setDraft] = useState<{ source: string; value: string }>();
@@ -41,7 +51,8 @@ export function MySharesPage() {
     listing?: ShareListing;
     failure?: string;
   }>();
-  const current = result?.port === port && result.key === key ? result : undefined;
+  const current =
+    !changingQuery && result?.port === port && result.key === key ? result : undefined;
   const listing = current?.listing,
     failure = current?.failure;
   const loading = !current;
@@ -79,7 +90,7 @@ export function MySharesPage() {
     const path = port.destinationHref('shares');
     if (shareCatalogHref(path, next) === shareCatalogHref(path, query))
       setRevision((value) => value + 1);
-    else router.push(shareCatalogHref(path, next), { scroll: false });
+    else startQueryChange(() => router.push(shareCatalogHref(path, next), { scroll: false }));
   };
   useEffect(() => {
     const controller = new AbortController();
@@ -210,19 +221,15 @@ export function MySharesPage() {
           <Toolbar
             label={t('files.collaboration.searchShares')}
             primary={
-              <>
-                <div className="min-w-48 flex-1">
-                  <SearchBox
-                    label={t('files.collaboration.search')}
-                    placeholder={t('files.collaboration.search')}
-                    value={search}
-                    onValueChange={(value) => setDraft({ source: query.search, value })}
-                  />
-                </div>
-                <Action type="submit" variant="quiet" size="sm">
-                  {t('files.collaboration.searchAction')}
-                </Action>
-              </>
+              <div className="min-w-48 flex-1">
+                <SearchBox
+                  label={t('files.collaboration.search')}
+                  placeholder={t('files.collaboration.search')}
+                  submitLabel={t('files.collaboration.searchAction')}
+                  value={search}
+                  onValueChange={(value) => setDraft({ source: query.search, value })}
+                />
+              </div>
             }
             secondary={
               <>

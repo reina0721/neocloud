@@ -1,7 +1,11 @@
 import { test, expect, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { readPreviewAccess, openReadingFixtureFolder } from './reading-fixture';
+import {
+  readPreviewAccess,
+  openReadingFixtureFolder,
+  fileEntryAction as fileAction,
+} from './reading-fixture';
 
 async function newAction(page: Page, label: string) {
   await page.getByRole('button', { name: '新建', exact: true }).click();
@@ -9,11 +13,6 @@ async function newAction(page: Page, label: string) {
   await expect(page.getByRole('dialog', { name: '新建', exact: true })).toHaveCount(0);
   if (['新建文本', '新建 Markdown', '上传文件', '上传目录'].includes(label))
     await page.getByRole('dialog').getByRole('button', { name: '使用此位置', exact: true }).click();
-}
-async function fileAction(page: Page, name: string, label: string) {
-  await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
-  await expect(page.getByRole('dialog', { name: name + ' 的操作', exact: true })).toHaveCount(0);
 }
 
 const accessPath = resolve(__dirname, readPreviewAccess().path);
@@ -103,7 +102,7 @@ test('真实文件闭环：目录、队列、预览、下载、移动、多选�
   );
   expect(await page.evaluate(() => 'filePreviewExecuted' in window)).toBe(false);
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
-  await fileAction(page, textName, '属性');
+  await fileAction(page, textName, '属性', '详情与版本');
   await expect(page.getByRole('dialog')).toContainText(`${content.length} B`);
   await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
   const downloadEvent = page.waitForEvent('download');
@@ -125,6 +124,7 @@ test('真实文件闭环：目录、队列、预览、下载、移动、多选�
   await page.getByRole('menuitemradio', { name: '图片', exact: true }).click();
   await expect(page.getByRole('button', { name: imageName, exact: true })).toBeVisible();
   await page.getByRole('link', { name: '我的文件', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/home$/);
   await page.getByRole('searchbox', { name: '搜索文件' }).fill(renamed);
   await page.getByRole('searchbox', { name: '搜索文件', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: renamed, exact: true })).toBeVisible();

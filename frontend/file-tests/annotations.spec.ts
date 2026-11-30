@@ -3,7 +3,12 @@ import { test, expect, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { readPreviewAccess, fileCollectionAction } from './reading-fixture';
+import {
+  readPreviewAccess,
+  fileCollectionAction,
+  fileEntryAction as action,
+  fileSubmenuAction,
+} from './reading-fixture';
 
 test.use({ actionTimeout: 15_000 });
 const color = '#4589ab';
@@ -54,13 +59,8 @@ async function fixture(page: Page) {
   });
   return { suffix, name, root, file };
 }
-async function action(page: Page, name: string, label: string) {
-  await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
-  await expect(page.getByRole('dialog', { name: name + ' 的操作', exact: true })).toHaveCount(0);
-}
 async function properties(page: Page, name: string) {
-  await action(page, name, '属性');
+  await action(page, name, '属性', '详情与版本');
   await expect(
     page.getByRole('dialog').getByRole('button', { name: '编辑整理信息', exact: true }),
   ).toBeVisible();
@@ -588,7 +588,7 @@ test('属性窄屏英文深色长名称与空值可读，固定操作不遮住�
     english = true;
     await page.setViewportSize({ width: 320, height: 760 });
     await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Properties', exact: true }).click();
+    await fileSubmenuAction(page, 'Details & versions', 'Properties');
     const panel = page.getByRole('dialog', { name, exact: true });
     await expect(panel.getByText('Empty value', { exact: true })).toBeVisible();
     expect(

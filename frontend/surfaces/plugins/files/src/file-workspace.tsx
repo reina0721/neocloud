@@ -343,96 +343,109 @@ export function FileWorkspace({
       ) : null}
       <nav
         aria-label={t('files.nav')}
-        className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pb-4"
+        className={`min-h-0 flex-1 overflow-y-auto ${rail || mobile ? 'mt-2 space-y-1 pb-4' : 'mt-1 space-y-0.5 pb-2'}`}
       >
-        {!rail ? (
-          <h2 className="px-4 pb-2 pt-1 text-xs font-medium text-ink-muted">
-            {t('files.workspace.library')}
-          </h2>
-        ) : null}
-        {categoryItems
-          .filter((item) => mobile || !item.key)
-          .map((item) => {
-            const active =
-              isFiles &&
-              query.trash !== 'true' &&
-              (query.category ?? '') === item.key &&
-              (item.key !== '' || !query.parent);
-            const link = (
-              <NavigationItem
-                key={item.key}
-                href={port.destinationHref('files', { category: item.key })}
-                label={t(item.label)}
-                icon={item.icon}
-                selected={active}
-                compact={rail}
-                onNavigate={() => {
-                  port.navigate('files', { category: item.key });
-                  close();
-                }}
-              />
-            );
-            return item.key === '' && !rail ? (
-              <Fragment key={item.key}>
-                <div className="flex min-w-0 items-center gap-1 [&>a]:flex-1">
-                  {link}
-                  <IconAction
-                    expanded={directoryTree.snapshot.rootOpen}
-                    disabled={!directoryTree.snapshot.ready}
-                    label={t(
-                      directoryTree.snapshot.rootOpen
-                        ? 'files.tree.collapseRoot'
-                        : 'files.tree.expandRoot',
-                    )}
-                    onPress={directoryTree.controller.toggleRoot}
-                  >
-                    {directoryTree.snapshot.rootOpen ? (
-                      <ChevronDown className="size-4" />
-                    ) : (
-                      <ChevronRight className="size-4" />
-                    )}
-                  </IconAction>
-                </div>
-                {directoryTree.snapshot.rootOpen ? (
-                  <Suspense
-                    fallback={
-                      <p role="status" className="text-xs text-ink-muted">
-                        {t('files.tree.loading')}
-                      </p>
-                    }
-                  >
-                    <DirectoryTree
-                      snapshot={directoryTree.snapshot}
-                      controller={directoryTree.controller}
-                      currentParent={directoryParent}
-                      automatic={sidebarSettings.autoExpandTree}
-                      onAutomaticChange={(autoExpandTree) =>
-                        saveSidebar({ ...sidebarSettings, autoExpandTree })
+        <section
+          aria-label={t('files.workspace.library')}
+          className={rail || mobile ? 'space-y-1' : 'space-y-0.5'}
+        >
+          {!rail ? (
+            <h2
+              className={`px-4 text-xs font-semibold text-ink-muted ${mobile ? 'pb-2 pt-1' : 'pb-1'}`}
+            >
+              {t('files.workspace.library')}
+            </h2>
+          ) : null}
+          {categoryItems
+            .filter((item) => mobile || !item.key)
+            .map((item) => {
+              const active =
+                isFiles &&
+                query.trash !== 'true' &&
+                (query.category ?? '') === item.key &&
+                (item.key !== '' || !query.parent);
+              const link = (
+                <NavigationItem
+                  key={item.key}
+                  href={port.destinationHref('files', { category: item.key })}
+                  label={t(item.label)}
+                  icon={item.icon}
+                  selected={active}
+                  compact={rail}
+                  onNavigate={() => {
+                    port.navigate('files', { category: item.key });
+                    close();
+                  }}
+                />
+              );
+              return item.key === '' && !rail ? (
+                <Fragment key={item.key}>
+                  <div className="flex min-w-0 items-center gap-1 [&>a]:flex-1">
+                    {link}
+                    <IconAction
+                      expanded={directoryTree.snapshot.rootOpen}
+                      disabled={!directoryTree.snapshot.ready}
+                      label={t(
+                        directoryTree.snapshot.rootOpen
+                          ? 'files.tree.collapseRoot'
+                          : 'files.tree.expandRoot',
+                      )}
+                      onPress={directoryTree.controller.toggleRoot}
+                    >
+                      {directoryTree.snapshot.rootOpen ? (
+                        <ChevronDown className="size-4" />
+                      ) : (
+                        <ChevronRight className="size-4" />
+                      )}
+                    </IconAction>
+                  </div>
+                  {directoryTree.snapshot.rootOpen ? (
+                    <Suspense
+                      fallback={
+                        <p role="status" className="text-xs text-ink-muted">
+                          {t('files.tree.loading')}
+                        </p>
                       }
-                      onNavigate={close}
-                    />
-                  </Suspense>
-                ) : null}
-              </Fragment>
-            ) : (
-              link
-            );
-          })}
-        <NavigationItem
-          href={port.destinationHref('files', { trash: 'true' })}
-          label={t('files.trash')}
-          icon={<Trash2 />}
-          selected={isFiles && query.trash === 'true'}
-          compact={rail}
-          onNavigate={() => {
-            port.navigate('files', { trash: 'true' });
-            close();
-          }}
-        />
+                    >
+                      <DirectoryTree
+                        snapshot={directoryTree.snapshot}
+                        controller={directoryTree.controller}
+                        currentParent={directoryParent}
+                        automatic={sidebarSettings.autoExpandTree}
+                        onAutomaticChange={(autoExpandTree) =>
+                          saveSidebar({ ...sidebarSettings, autoExpandTree })
+                        }
+                        onNavigate={close}
+                      />
+                    </Suspense>
+                  ) : null}
+                </Fragment>
+              ) : (
+                link
+              );
+            })}
+          <NavigationItem
+            href={port.destinationHref('files', { trash: 'true' })}
+            label={t('files.trash')}
+            icon={<Trash2 />}
+            selected={isFiles && query.trash === 'true'}
+            compact={rail}
+            onNavigate={() => {
+              port.navigate('files', { trash: 'true' });
+              close();
+            }}
+          />
+        </section>
         {navigationGroups.map((group) => (
-          <section key={group.id} aria-label={t('files.workspace.' + group.id)} className="pt-3">
+          <section
+            key={group.id}
+            aria-label={t('files.workspace.' + group.id)}
+            className={rail || mobile ? 'pt-3' : 'pt-2'}
+          >
             {!rail ? (
-              <h2 className="px-4 pb-2 text-xs font-medium text-ink-muted">
+              <h2
+                className={`px-4 text-xs font-semibold text-ink-muted ${mobile ? 'pb-2' : 'pb-1'}`}
+              >
                 {t('files.workspace.' + group.id)}
               </h2>
             ) : (
@@ -458,7 +471,7 @@ export function FileWorkspace({
           </section>
         ))}
         {!rail ? (
-          <div data-file-pins-region className="pt-3 pb-2">
+          <div data-file-pins-region className={mobile ? 'pt-3 pb-2' : 'pt-2 pb-1'}>
             <PinnedLinks refreshKey={revision} onNavigate={close} />
           </div>
         ) : null}
@@ -599,6 +612,8 @@ export function FileWorkspace({
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <form
                     data-file-workspace-search
+                    role="search"
+                    aria-label={t('files.search')}
                     className="flex min-w-0 flex-1 items-center gap-1.5 md:max-w-lg"
                     onKeyDownCapture={(event) => {
                       if (event.key === 'Escape') {
@@ -615,6 +630,7 @@ export function FileWorkspace({
                     <SearchBox
                       label={t('files.search')}
                       placeholder={t('files.searchPlaceholder')}
+                      submitLabel={t('files.search')}
                       value={search}
                       onValueChange={(nextValue) => {
                         setSearch(nextValue);

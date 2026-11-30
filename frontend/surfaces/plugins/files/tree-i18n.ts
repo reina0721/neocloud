@@ -1,5 +1,6 @@
 export const zhTree = {
   title: '目录树',
+  settings: '目录树设置',
   expandRoot: '展开我的文件目录树',
   collapseRoot: '收起我的文件目录树',
   expand: '展开',
@@ -21,6 +22,7 @@ export const zhTree = {
 };
 export const enTree: typeof zhTree = {
   title: 'Folder tree',
+  settings: 'Folder tree settings',
   expandRoot: 'Expand My files folder tree',
   collapseRoot: 'Collapse My files folder tree',
   expand: 'Expand',

@@ -42,6 +42,15 @@ async function mutate(page: Page, path: string, method: string, body?: unknown):
 const createFolder = (page: Page, name: string, parentId = '') =>
   mutate(page, '/folders', 'POST', { parentId, name });
 const tree = (page: Page) => page.getByRole('treegrid', { name: '目录树', exact: true });
+const treeSettingsButton = (page: Page) =>
+  page.getByRole('button', { name: '目录树设置', exact: true });
+
+async function openTreeSettings(page: Page) {
+  await treeSettingsButton(page).press('Enter');
+  const dialog = page.getByRole('dialog', { name: '目录树设置', exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
 const row = (view: Locator, name: string) =>
   view.getByRole('row').filter({ has: view.page().getByText(name, { exact: true }) });
 async function openRoot(page: Page, targetName?: string) {
@@ -186,25 +195,33 @@ test('F349/350/360：设备开关、旧偏好迁移与账号隔离', async ({ pa
   const root = await createFolder(page, '树设备-' + randomUUID().slice(0, 8));
   const child = await createFolder(page, '不自动跟随', root.id);
   await openRoot(page, root.name);
-  await page.getByLabel('自动展开当前目录', { exact: true }).press('Space');
+  const automatic = (dialog: Locator) =>
+    dialog.getByRole('checkbox', { name: '自动展开当前目录', exact: true });
+  await expect(page.getByRole('checkbox', { name: '自动展开当前目录' })).toHaveCount(0);
+  const settings = await openTreeSettings(page);
+  await automatic(settings).press('Space');
+  await expect(automatic(settings)).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(treeSettingsButton(page)).toBeFocused();
   await page.goto('/home?parent=' + child.id);
   await expect(page.getByRole('button', { name: '展开我的文件目录树', exact: true })).toBeVisible();
   await openRoot(page, root.name);
   await expect(
     tree(page).getByRole('button', { name: '展开 ' + root.name, exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('自动展开当前目录', { exact: true })).not.toBeChecked();
+  await expect(automatic(await openTreeSettings(page))).not.toBeChecked();
   await page.reload();
   await openRoot(page, root.name);
-  await expect(page.getByLabel('自动展开当前目录', { exact: true })).not.toBeChecked();
+  await expect(automatic(await openTreeSettings(page))).not.toBeChecked();
   const adminPath = process.env.NEOCLOUD_FILE_TEST_ADMIN_ACCESS;
   if (!adminPath) throw Error('An isolated administrator access file is required');
   const other = await browser.newContext();
   try {
     const admin = await other.newPage();
     await login(admin, adminPath);
-    await openRoot(admin);
-    await expect(admin.getByLabel('自动展开当前目录', { exact: true })).toBeChecked();
+    await admin.getByRole('button', { name: '展开我的文件目录树', exact: true }).click();
+    await expect(automatic(await openTreeSettings(admin))).toBeChecked();
   } finally {
     await other.close();
   }
@@ -287,12 +304,17 @@ test('F355–357：工作区创建与改名移动回收刷新，其他页面仍�
     parentId: target.id,
     expectedRevision: renamed.contentRevision,
   });
-  await page.getByRole('button', { name: '刷新目录树', exact: true }).click();
+  const refresh = async () => {
+    const settings = await openTreeSettings(page);
+    await settings.getByRole('button', { name: '刷新目录树', exact: true }).click();
+    await expect(settings).toHaveCount(0);
+  };
+  await refresh();
   await expect(tree(page).getByText('改名后目录', { exact: true })).toHaveCount(0);
   await expand(page, target.name);
   await expect(tree(page).getByText('改名后目录', { exact: true })).toBeVisible();
   await mutate(page, '/' + child.id + '/trash', 'POST');
-  await page.getByRole('button', { name: '刷新目录树', exact: true }).click();
+  await refresh();
   await openRoot(page, target.name);
   await expect(row(tree(page), target.name)).toBeVisible();
   await expect(row(tree(page), target.name)).not.toHaveAttribute('aria-expanded', 'true');
@@ -328,6 +350,18 @@ test('F358/359：移动导航、长名称、英文深色与无障碍', async ({ 
   const drawer = page.getByRole('dialog', { name: 'File navigation', exact: true });
   const mobileTree = drawer.getByRole('treegrid', { name: 'Folder tree', exact: true });
   await expect(mobileTree).toBeVisible();
+  await expect(mobileTree.getByText(root.name, { exact: true })).toBeVisible();
+  const settingsButton = drawer.getByRole('button', { name: 'Folder tree settings', exact: true });
+  await settingsButton.press('Enter');
+  const settings = page.getByRole('dialog', { name: 'Folder tree settings', exact: true });
+  await expect(settings.getByRole('checkbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(settingsButton).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator('#main-content')).toBeFocused();
+  await page.getByRole('button', { name: 'File navigation', exact: true }).click();
   await expect(mobileTree.getByText(root.name, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   expect(

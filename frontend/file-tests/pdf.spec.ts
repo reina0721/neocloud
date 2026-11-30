@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openReadingFixtureFolder } from './reading-fixture';
+import { openReadingFixtureFolder, fileSubmenuAction } from './reading-fixture';
 const accessPath = process.env.NEOCLOUD_FILE_TEST_ACCESS!;
 async function login(page: Page) {
   const a = JSON.parse((await readFile(accessPath, 'utf8')).replace(/^\uFEFF/, '')) as {
@@ -754,7 +754,7 @@ test('历史PDF按明确revision读取，当前已换成加密PDF仍可打开原
   await d.getByRole('button', { name: '关闭', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '上传新版本', exact: true }).click();
+  await fileSubmenuAction(page, '详情与版本', '上传新版本');
   await (
     await chooser
   ).setFiles({
@@ -772,7 +772,7 @@ test('历史PDF按明确revision读取，当前已换成加密PDF仍可打开原
   ).toBeVisible();
   await queue.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '版本历史', exact: true }).click();
+  await fileSubmenuAction(page, '详情与版本', '版本历史');
   await expect(
     page.locator('[data-file-version="2"]').getByText('当前版本', { exact: true }),
   ).toBeVisible();

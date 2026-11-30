@@ -65,6 +65,8 @@ export function FormElementsPage({
   const [checked, setChecked] = useState(true);
   const [selected, setSelected] = useState('guided');
   const [searchValue, setSearchValue] = useState('UI');
+  const [searchDraft, setSearchDraft] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState<string>();
   const [rangeValue, setRangeValue] = useState(50);
   const visibilityIcons = {
     show: <Eye aria-hidden="true" className="size-4" />,
@@ -200,6 +202,30 @@ export function FormElementsPage({
                     value={searchValue}
                     onValueChange={setSearchValue}
                   />
+                  <form
+                    role="search"
+                    aria-label={t('uiElements.catalog.submittedSearch')}
+                    className="grid gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      setSubmittedSearch(searchDraft.trim());
+                    }}
+                  >
+                    <SearchBox
+                      label={t('uiElements.catalog.submittedSearch')}
+                      submitLabel={t('uiElements.catalog.submitSearch')}
+                      placeholder={t('uiElements.searchPlaceholder')}
+                      value={searchDraft}
+                      onValueChange={setSearchDraft}
+                    />
+                    <output className="text-sm text-ink-muted">
+                      {submittedSearch === undefined
+                        ? null
+                        : submittedSearch === ''
+                          ? t('uiElements.catalog.searchReset')
+                          : t('uiElements.catalog.searchSubmitted', { query: submittedSearch })}
+                    </output>
+                  </form>
                   <SearchBox
                     disabled
                     label={t('uiElements.catalog.disabledSearch')}

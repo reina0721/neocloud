@@ -113,6 +113,23 @@ export async function fileCollectionAction(
   await page.getByRole('menu', { name: label }).getByRole(role, { name, exact: true }).click();
 }
 
+export async function fileSubmenuAction(page: Page, group: string, name: string) {
+  await page.getByRole('menuitem', { name: group, exact: true }).click();
+  await page
+    .getByRole('menu', { name: group, exact: true })
+    .getByRole('menuitem', { name, exact: true })
+    .click();
+}
+
+export async function fileEntryAction(page: Page, name: string, action: string, group?: string) {
+  const label = name + ' 的操作';
+  const menu = page.getByRole('menu', { name: label, exact: true });
+  await page.getByRole('button', { name: label, exact: true }).click();
+  if (group) await fileSubmenuAction(page, group, action);
+  else await menu.getByRole('menuitem', { name: action, exact: true }).click();
+  await menu.waitFor({ state: 'hidden' });
+}
+
 export async function openReadingFixtureFolder(page: Page, prefix: string) {
   const name = prefix + randomUUID().slice(0, 8);
   const id = await page.evaluate(async (name) => {

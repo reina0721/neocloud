@@ -279,10 +279,16 @@ test('F233–234：搜索按页面区分，保留文件目录条件与表单键�
   ).toBeVisible();
   await page.goto('/home?parent=' + String(root.id) + '&category=document');
   await page.getByRole('searchbox', { name: '搜索文件', exact: true }).fill('needle');
-  await page.getByRole('searchbox', { name: '搜索文件', exact: true }).press('Enter');
+  await page
+    .getByRole('search', { name: '搜索文件', exact: true })
+    .getByRole('button', { name: '搜索文件', exact: true })
+    .click();
+  await expect(page).toHaveURL(/search=needle/);
   await expect(page).toHaveURL(new RegExp('parent=' + String(root.id)));
   await expect(page).toHaveURL(/category=document/);
-  await page.getByRole('searchbox', { name: '搜索文件', exact: true }).press('/');
+  const fileSearch = page.getByRole('searchbox', { name: '搜索文件', exact: true });
+  await fileSearch.press('End');
+  await fileSearch.press('/');
   await expect(page.getByRole('searchbox', { name: '搜索文件', exact: true })).toHaveValue(
     'needle/',
   );

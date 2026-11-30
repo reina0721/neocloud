@@ -159,15 +159,14 @@ Dialog 的外层不叠加 vendor padding 或相邻 slot margin，Header / Body /
 
 DialogSurface 的 `footerAction` 用于由业务拥有的提交或结果操作，保留统一取消入口与 Footer 布局。Action 的 `form` 指向正文中的原生 form，不能以额外的点击处理模拟提交。外部 `busy` 与确认中的 pending 共同阻止 Escape、背景和关闭按钮提前丢失结果；业务同时禁用提交以避免重复操作，完成后决定展示结果或关闭。权威示例为 `/ui-elements/overlays` 的固定操作表单，真实消费者为文件分享。
 
-`MenuButton` 使用互斥的平铺 `items` 或分组 `groups`。组可包含动作或单选偏好
-（当前值、selectedId、options）；身份摘要组合在首组Header，装饰头像隐藏重复名称。
+`MenuButton` 使用互斥的平铺 `items` 或分组 `groups`。分组可放普通动作、一层动作子菜单或单选偏好子菜单。普通子项使用 `menuitem`，单选项携带所选值并使用 `menuitemradio`。身份摘要组合在首组 Header，装饰头像隐藏重复名称。
 Section/Header/Separator、SubmenuTrigger、单选Menu和ItemIndicator使用MUI公开
 anatomy。`submenuLayout` adjacent用于桌面、stacked用于窄屏触摸，Host提供尺寸判断。
 两者都在同一Dropdown浮层树，碰撞处理、外部关闭、Escape层级返回、焦点及指针跨层
 由MUI管理。Menu的轻量淡入淡出复用现役Motion Primitive与control duration，避免
 缩放改变聚焦滚动计算；视口宽度和最大高度受限，overflow保留可操作内容。
 
-`MenuButton` 支持可选 `isOpen/onOpenChange`，供文件右键等语义入口打开同一菜单，不另建浮层或焦点系统；默认仍由 MUI 管理非受控状态。`CheckboxField` 的 `presentation="control-only"` 只隐藏可见标签，保留完整 accessible name 和原有选择/键盘行为，用于已经显示文件名的紧凑条目。
+`MenuButton` 可通过 `isOpen/onOpenChange` 接入语义触发器。文件菜单使用 `contextAnchor` 指定打开位置和关闭后的焦点。鼠标提供坐标，键盘提供触发元素，三点按钮沿用普通菜单入口。批量菜单可用 `menuLabel` 声明操作范围。`CheckboxField` 的 `presentation="control-only"` 只隐藏可见标签，保留完整 accessible name 和原有选择/键盘行为，用于已经显示文件名的紧凑条目。
 
 Dialog/Confirm 的主操作与普通 Action 消费同一 `bg-brand` / `text-on-brand` 配对；危险操作使用 `bg-danger` / `text-on-danger`。不得固定白色文字：深色主题的强调背景较亮，前景必须随主题与强调色一起变化，并在真实打开态验证对比度。
 
@@ -226,6 +225,7 @@ Hover/Focus 与 Selected 不得合并为同一种状态；Selected 不能只依�
 ## 响应式空间、配置行与可调整数据列
 
 - SearchBox 根、输入组与所在 Grid 必须允许收缩；清除和图标保留命中区。Field 的说明和错误占独立区域，不由父 Grid 拉长单行输入。 TextField 的 `presentation="control-only"` 仅供紧凑工具栏，label 仍必填并作为无障碍名称保留；不隐藏表单所需说明。SearchBox 的 inputRef 和 IconAction 的 ref 用于明确的用户操作焦点，不在普通刷新时抢焦点。 SelectField 的 toolbar 呈现受父容器宽度约束，长选中值只在关闭态省略；无障碍名称和弹出选项保留全文。在 `/ui-elements/forms` 的窄容器示例与分享管理筛选中共同验证。
+- 提交型搜索给 `SearchBox` 传入 `submitLabel`，并在外层 form 处理查询。点击末端图标与 Enter 共用原生提交，清空动作恢复输入焦点。输入草稿、已应用条件和分页由使用方维护。可在 `/ui-elements/forms` 体验即时筛选与提交型搜索。
 - RadioGroupField 的 cards 默认保留解释型选项表面；rows 用于短配置选项。SwitchField 的 card 默认不变，row 适用于已有容器内的紧凑配置行。TextField 的 ref 指向输入控件，供 Form Foundation 注册、首错定位和显式用户偏好焦点使用。
 - TextField 的 `inputMode=numeric|decimal` 仅提示虚拟键盘，不替代业务 Schema 校验。小数输入与其他字段共用 Label、Hint、Error 和焦点契约；在 `/ui-elements/forms` 和存储限额编辑中验证。
 - RadioGroupField 的 tiles 用于少量互斥模式的图标选择卡片：分组可通过 labelIcon 提供装饰图标，标题与 hint 先于选项；容器空间充足时 icon 在上、label 在下，三列等宽；窄容器回退单列“图标＋标题”，避免英文大字号逐字竖排。长文字允许合理换行。保留 RadioGroup/Radio.Content 的原生单选、整卡点击、方向键、焦点与禁用语义，不使用 Tabs 内容切换替代表单值选择。内层图标透明且 aria-hidden，选中表面由外层卡片承担，沿用语义 brand Token。cards/rows 默认视觉与行为不变。权威示例为 /ui-elements/forms 的 RadioGroupField，真实消费者为 /settings 的主题模式。

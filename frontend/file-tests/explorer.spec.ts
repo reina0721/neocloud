@@ -161,6 +161,151 @@ test('紧凑导航、路径、搜索及选择菜单真实可用', async ({ page,
     .toBe(true);
 });
 
+test('文件右键在单项与多选间切换，并支持各视图与两级键盘焦点', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await login(page);
+  const f = await fixture(page);
+  const third = await api(page, '/text', 'POST', {
+    name: '单项-' + f.suffix + '.txt',
+    parentId: f.root.id,
+    text: '第三项',
+    key: randomUUID(),
+  });
+  await page.goto('/home?parent=' + String(f.root.id));
+  const selectView = async (label: string) => {
+    await page.getByRole('button', { name: '视图', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+  };
+  await selectView('列表');
+  const checkbox = (name: unknown) =>
+    page.getByRole('checkbox', { name: '选择 ' + String(name), exact: true });
+  const first = page.getByRole('button', { name: String(f.from.name), exact: true });
+  await row(page, f.from.id).click({ position: { x: 2, y: 8 } });
+  await expect(first).toBeFocused();
+  await expect(checkbox(f.from.name)).toBeChecked();
+  await checkbox(f.dest.name).press('Space');
+  await expect(checkbox(f.dest.name)).toBeChecked();
+  const firstActions = String(f.from.name) + ' 的操作';
+  await first.click({ button: 'right' });
+  const batch = page.getByRole('menu', { name: '已选择 2 项', exact: true });
+  await expect(batch.getByRole('menuitem', { name: '移动', exact: true })).toBeVisible();
+  await expect(batch.getByRole('menuitem', { name: '重命名', exact: true })).toHaveCount(0);
+  await expect(batch.getByRole('menuitem', { name: '分享', exact: true })).toHaveCount(0);
+  await page.mouse.click(8, 8);
+  await expect(batch).toBeHidden();
+  await expect(checkbox(f.from.name)).toBeChecked();
+  await expect(checkbox(f.dest.name)).toBeChecked();
+  await first.click({ button: 'right' });
+  await batch.getByRole('menuitem', { name: '复制到剪贴板', exact: true }).click();
+  await expect(page.getByRole('region', { name: '已复制 2 项', exact: true })).toBeVisible();
+
+  const dots = page.getByRole('button', { name: firstActions, exact: true });
+  await dots.click();
+  const item = page.getByRole('menu', { name: firstActions, exact: true });
+  await expect(item.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dots).toBeFocused();
+  await expect(checkbox(f.from.name)).toBeChecked();
+  await expect(checkbox(f.dest.name)).toBeChecked();
+
+  const title = page.getByRole('button', { name: String(third.name), exact: true });
+  const single = page.getByRole('menu', { name: String(third.name) + ' 的操作', exact: true });
+  const anchor = await title.boundingBox();
+  if (!anchor) throw new Error('第三项文件名没有布局位置');
+  await title.click({ button: 'right', position: { x: 8, y: 8 } });
+  await expect(single).toBeVisible();
+  const anchoredMenu = await single.boundingBox();
+  if (!anchoredMenu) throw new Error('文件菜单没有布局位置');
+  expect(Math.abs(anchoredMenu.x - (anchor.x + 8))).toBeLessThan(24);
+  await page.mouse.click(8, 8);
+  await expect(single).toBeHidden();
+  await expect(title).toBeFocused();
+  await expect(checkbox(f.from.name)).not.toBeChecked();
+  await expect(checkbox(f.dest.name)).not.toBeChecked();
+  await expect(checkbox(third.name)).toBeChecked();
+
+  await title.press('Shift+F10');
+  await expect(single.getByRole('menuitem', { name: '打开', exact: true })).toBeFocused();
+  const branch = single.getByRole('menuitem', { name: '详情与版本', exact: true });
+  await branch.press('ArrowRight');
+  const child = page.getByRole('menu', { name: '详情与版本', exact: true });
+  await expect(child.getByRole('menuitem', { name: '属性', exact: true })).toBeFocused();
+  await expect(child.getByRole('menuitemradio')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(child).toBeHidden();
+  await expect(branch).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(single).toBeHidden();
+  await expect(title).toBeFocused();
+
+  await title.press('ContextMenu');
+  await expect(single).toBeVisible();
+  await branch.press('ArrowRight');
+  await expect(child).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(child).toBeHidden();
+  await expect(branch).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(title).toBeFocused();
+
+  const itemRow = row(page, third.id);
+  const rowBounds = await itemRow.boundingBox();
+  if (!rowBounds) throw new Error('文件行没有布局位置');
+  await itemRow.click({ button: 'right', position: { x: rowBounds.width - 2, y: 8 } });
+  await expect(single).toBeVisible();
+  const menuAtEdge = await single.boundingBox();
+  if (!menuAtEdge) throw new Error('右边缘的文件菜单没有布局位置');
+  expect(menuAtEdge.x + menuAtEdge.width).toBeLessThanOrEqual(1280);
+  await branch.press('ArrowRight');
+  await expect(child).toBeVisible();
+  const childAtEdge = await child.boundingBox();
+  if (!childAtEdge) throw new Error('右边缘的文件子菜单没有布局位置');
+  expect(childAtEdge.x).toBeGreaterThanOrEqual(0);
+  expect(childAtEdge.x + childAtEdge.width).toBeLessThanOrEqual(1280);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(single).toBeHidden();
+
+  for (const [label, view] of [
+    ['网格', 'grid'],
+    ['画廊', 'gallery'],
+  ]) {
+    await selectView(label);
+    await expect(row(page, third.id)).toHaveAttribute('data-file-view', view);
+    await title.click({ button: 'right' });
+    await expect(single.getByRole('menuitem', { name: '下载', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(title).toBeFocused();
+  }
+});
+
+test.describe('触屏文件操作', () => {
+  test.use({ hasTouch: true });
+
+  test('窄屏可通过三点菜单点击动作子菜单', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await login(page);
+    const f = await fixture(page);
+    await page.goto('/home?parent=' + String(f.from.id));
+    const actionsName = String(f.file.name) + ' 的操作';
+    const dots = page.getByRole('button', { name: actionsName, exact: true });
+    await dots.tap();
+    const menu = page.getByRole('menu', { name: actionsName, exact: true });
+    await menu.getByRole('menuitem', { name: '详情与版本', exact: true }).tap();
+    const child = page.getByRole('menu', { name: '详情与版本', exact: true });
+    await expect(child).toBeVisible();
+    const bounds = await child.boundingBox();
+    if (!bounds) throw new Error('窄屏子菜单没有布局位置');
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
+    await child.getByRole('menuitem', { name: '属性', exact: true }).tap();
+    await expect(
+      page.getByRole('dialog', { name: String(f.file.name), exact: true }),
+    ).toBeVisible();
+    await expect(menu).toBeHidden();
+  });
+});
+
 test('复制待处理跨目录使用新名称，冲突不覆盖且可取消', async ({ page }, info) => {
   await login(page);
   const f = await fixture(page);

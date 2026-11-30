@@ -2,6 +2,7 @@ import { test, expect, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
+import { fileSubmenuAction } from './reading-fixture';
 const accessPath = process.env.NEOCLOUD_FILE_TEST_ACCESS!;
 type FixtureEntry = { id: string; name: string; contentRevision: number };
 async function api<T>(page: Page, path: string, body?: unknown) {
@@ -69,7 +70,7 @@ test('F481–F491：单项菜单、多选、目标冲突、持久 ZIP 和结果�
   });
   await page.goto('/home?parent=' + root.id);
   await page.getByRole('button', { name: first.name, exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true }).click();
+  await fileSubmenuAction(page, '压缩与归档', '创建 ZIP 压缩包');
   const dialog = page.getByRole('dialog', { name: '创建 ZIP 压缩包', exact: true });
   const name = dialog.getByLabel('ZIP 文件名', { exact: true });
   await expect(name).toHaveValue('正文.zip');
@@ -87,7 +88,7 @@ test('F481–F491：单项菜单、多选、目标冲突、持久 ZIP 和结果�
 
   await page.goto('/home?search=' + encodeURIComponent(rootName));
   await page.getByRole('button', { name: rootName, exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true }).click();
+  await fileSubmenuAction(page, '压缩与归档', '创建 ZIP 压缩包');
   await expect(name).toHaveValue(rootName + '.zip');
   await dialog.getByRole('button', { name: '进入 ' + targetName, exact: true }).click();
   await name.fill('占用');

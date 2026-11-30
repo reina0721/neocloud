@@ -1,5 +1,9 @@
 import { shareMenuAction } from './share-actions';
-import { allowsOfflineFixture, readPreviewAccess } from './reading-fixture';
+import {
+  allowsOfflineFixture,
+  readPreviewAccess,
+  fileEntryAction as action,
+} from './reading-fixture';
 import { test, expect, type Page, type Locator } from './preview-test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
@@ -131,10 +135,6 @@ function date(value: string, timeZone: string) {
 function full(value: string, timeZone: string) {
   return date(value, timeZone) + ' · ' + fixtureLocalISO(value, timeZone).slice(11, 19);
 }
-async function action(page: Page, name: string, label: string) {
-  await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
-}
 async function customShare(page: Page, file: Entry) {
   await action(page, file.name, '分享');
   const dialog = page.getByRole('dialog', { name: '分享', exact: true });
@@ -205,7 +205,7 @@ test('F361–367：真实文件时间随区域设置变化、列表列与属性�
     'title',
     full(changed.updatedAt, 'Pacific/Kiritimati'),
   );
-  await action(page, file.name, '属性');
+  await action(page, file.name, '属性', '详情与版本');
   const details = page.getByRole('dialog', { name: file.name, exact: true });
   await expect(details).toContainText(full(file.createdAt, 'Pacific/Kiritimati'));
   await expect(details).toContainText(full(changed.updatedAt, 'Pacific/Kiritimati'));
@@ -249,7 +249,7 @@ test('F368–372：真实版本、分享列表/详情和WebDAV连接采用同一
   );
   await zone(page, 'Asia/Katmandu');
   await page.goto('/home?parent=' + root.id);
-  await action(page, file.name, '版本历史');
+  await action(page, file.name, '版本历史', '详情与版本');
   await expect(page.locator('[data-file-version="1"]')).toContainText(
     full(file.updatedAt, 'Asia/Kathmandu'),
   );

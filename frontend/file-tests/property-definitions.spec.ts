@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from './preview-test';
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileSubmenuAction } from './reading-fixture';
 
 type Definition = { key: string; name: string; kind: string };
 type Definitions = { revision: number; items: Definition[] };
@@ -85,7 +85,7 @@ test('管理员定义文件属性，窄屏编辑并保留移除定义后的值',
     await page.setViewportSize({ width: 320, height: 760 });
     await page.goto(origin + '/home?parent=' + encodeURIComponent(folder.id));
     await page.getByRole('button', { name: fileName + ' 的操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '属性', exact: true }).click();
+    await fileSubmenuAction(page, '详情与版本', '属性');
     const details = page.getByRole('dialog', { name: fileName, exact: true });
     await details.getByRole('button', { name: '编辑整理信息', exact: true }).click();
     await details.getByRole('combobox', { name: '全局属性', exact: true }).click();

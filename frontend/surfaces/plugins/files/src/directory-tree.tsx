@@ -1,10 +1,11 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField } from '@neocloud/ui-adapter/form-field';
+import { PopoverCard } from '@neocloud/ui-adapter/overlays';
 import { Tree, type TreeNode } from '@neocloud/ui-adapter/tree';
-import { FileGlyph } from '../../../src/files/icons';
+import { FileGlyph, Settings } from '../../../src/files/icons';
 import { useFiles } from '../../../src/files/runtime';
 import {
   directoryChildren,
@@ -35,6 +36,7 @@ export function DirectoryTree({
 }) {
   const { t } = useFrontendTranslation();
   const port = useFiles();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const lastNavigation = useRef<string | undefined>(undefined);
   useEffect(() => {
     lastNavigation.current = undefined;
@@ -106,24 +108,39 @@ export function DirectoryTree({
   }
   const nodes = nodesFor(directoryTreeRoot, new Set());
   return (
-    <section aria-label={t('files.tree.title')} className="space-y-2 py-2" data-file-directory-tree>
-      <div className="flex flex-wrap items-center gap-1">
-        <CheckboxField
-          label={t('files.tree.automatic')}
-          checked={automatic}
-          onCheckedChange={onAutomaticChange}
-        />
-        <Action
-          size="sm"
-          variant="quiet"
-          onPress={() => {
-            void controller.refresh();
-          }}
+    <section
+      aria-label={t('files.tree.title')}
+      className="ms-4 space-y-1 border-s border-border ps-2"
+      data-file-directory-tree
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <h3 className="text-xs font-medium text-ink-muted">{t('files.tree.title')}</h3>
+        <PopoverCard
+          title={t('files.tree.settings')}
+          triggerLabel={t('files.tree.settings')}
+          triggerIcon={<Settings className="size-icon-sm" aria-hidden="true" />}
+          closeLabel={t('files.close')}
+          isOpen={settingsOpen}
+          onOpenChange={setSettingsOpen}
         >
-          {t('files.tree.refresh')}
-        </Action>
+          <CheckboxField
+            label={t('files.tree.automatic')}
+            description={t('files.tree.deviceHint')}
+            checked={automatic}
+            onCheckedChange={onAutomaticChange}
+          />
+          <Action
+            size="sm"
+            variant="quiet"
+            onPress={() => {
+              setSettingsOpen(false);
+              void controller.refresh();
+            }}
+          >
+            {t('files.tree.refresh')}
+          </Action>
+        </PopoverCard>
       </div>
-      <p className="text-xs text-ink-muted">{t('files.tree.deviceHint')}</p>
       {snapshot.following ? (
         <p role="status" className="text-xs text-ink-muted">
           {t('files.tree.following')}

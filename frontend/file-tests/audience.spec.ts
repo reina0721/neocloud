@@ -1,4 +1,4 @@
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileSubmenuAction } from './reading-fixture';
 import { shareMenuAction } from './share-actions';
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page, type Locator } from './preview-test';
@@ -124,7 +124,7 @@ async function select(page: Page, scope: Locator, label: string, option: string)
 }
 async function openPolicy(page: Page, name: string) {
   await page.getByRole('button', { name: name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '权限设置', exact: true }).click();
+  await fileSubmenuAction(page, '链接与权限', '权限设置');
   const dialog = page.getByRole('dialog', { name: '权限设置', exact: true });
   await expect(dialog.getByRole('button', { name: '保存权限', exact: true })).toBeEnabled();
   return dialog;
@@ -146,6 +146,8 @@ test('F281–289：UI创建禁止匿名、精确账号能力和真实登录返�
   // 根目录有分页，通过真实搜索定位本次目录，避免依赖第一页的排序位置。
   await page.getByRole('searchbox', { name: '搜索文件', exact: true }).fill(String(f.root.name));
   await page.getByRole('searchbox', { name: '搜索文件', exact: true }).press('Enter');
+  await expect(page).toHaveURL((url) => url.searchParams.get('search') === String(f.root.name));
+  await expect(page.locator('[data-file-content]')).toHaveAttribute('aria-busy', 'false');
   await page.getByRole('button', { name: String(f.root.name) + ' 的操作', exact: true }).click();
   await page.getByRole('menuitem', { name: '分享', exact: true }).click();
   const create = page.getByRole('dialog', { name: '分享', exact: true });
@@ -376,7 +378,7 @@ test('权限编辑器长主体名称、英文深色与320px无障碍', async ({ 
   await page
     .getByRole('button', { name: 'Actions for ' + String(f.folder.name), exact: true })
     .click();
-  await page.getByRole('menuitem', { name: 'Permissions', exact: true }).click();
+  await fileSubmenuAction(page, 'Links & permissions', 'Permissions');
   const dialog = page.getByRole('dialog', { name: 'Permissions', exact: true });
   await expect(dialog.getByRole('button', { name: 'Save permissions', exact: true })).toBeEnabled();
   await select(page, dialog, 'Permission source', 'Set independently');

@@ -477,9 +477,10 @@ export function createFilesRuntime(
     chooseDirectory: () => choose('directory'),
     focusSearch: () =>
       (
+        document.querySelector<HTMLInputElement>('#main-content input[type="search"]') ??
         document.querySelector<HTMLInputElement>(
           '[data-file-workspace-search] input[type="search"]',
-        ) ?? document.querySelector<HTMLInputElement>('#main-content input[type="search"]')
+        )
       )?.focus(),
     focusFiles: () => document.getElementById('main-content')?.focus({ preventScroll: true }),
     focusEntry: (id) => document.getElementById('file-entry-' + id)?.focus(),

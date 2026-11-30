@@ -7,7 +7,12 @@ import { IconAction } from '@neocloud/ui-adapter/icon-action';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, TextField } from '@neocloud/ui-adapter/form-field';
 import { useContainerBreakpoint } from '@neocloud/ui-adapter/container-layout';
-import { MenuButton, type MenuAction } from '@neocloud/ui-adapter/menu-button';
+import {
+  MenuButton,
+  type MenuAction,
+  type MenuContextAnchor,
+  type MenuGroup,
+} from '@neocloud/ui-adapter/menu-button';
 import { DialogSurface, DrawerSurface } from '@neocloud/ui-adapter/overlays';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import {
@@ -258,7 +263,11 @@ export function FilesPage({
     parent: string;
   }>();
   const [queuedZIPName, setQueuedZIPName] = useState('');
-  const [contextEntry, setContextEntry] = useState<string>();
+  const [fileMenu, setFileMenu] = useState<{
+    entryId: string;
+    scope: 'item' | 'selection';
+    anchor?: MenuContextAnchor;
+  }>();
   const [galleryPage, setGalleryPage] = useState(0);
   const [archiving, setArchiving] = useState(false);
   const destinationDialogOpen =
@@ -403,6 +412,7 @@ export function FilesPage({
     setLoading(true);
     setFailure(undefined);
     setSelected([]);
+    setFileMenu(undefined);
     setSelectionAnchor('');
     setFocusedEntry('');
     if (queryInvalid) {
@@ -750,10 +760,10 @@ export function FilesPage({
     () => listing?.items.filter((entry) => selectedIds.has(entry.id)) ?? [],
     [listing, selectedIds],
   );
-  useEffect(
-    () => setGalleryPage(0),
-    [parent, category, trash, search, filterKey, preferences.view],
-  );
+  useEffect(() => {
+    setGalleryPage(0);
+    setFileMenu(undefined);
+  }, [parent, category, trash, search, filterKey, preferences.view]);
   const visibleIds = useMemo(() => visibleItems.map((entry) => entry.id), [visibleItems]);
   useEffect(() => {
     const controller = new AbortController();
@@ -787,16 +797,16 @@ export function FilesPage({
       ),
     [preferences.view, galleryAnnotations, listing],
   );
-  function openTagsBatch(mode: 'add' | 'remove') {
-    if (!listing || !targets.length) return;
-    if (targets.length > listing.annotationLimits.maxBatchEntries) {
+  function openTagsBatch(mode: 'add' | 'remove', entries: FileEntry[]) {
+    if (!listing || !entries.length) return;
+    if (entries.length > listing.annotationLimits.maxBatchEntries) {
       setNotice(
         t('files.annotations.batchLimit', { count: listing.annotationLimits.maxBatchEntries }),
       );
       return;
     }
     const summaries: FileAnnotationSummary[] = [];
-    for (const entry of targets) {
+    for (const entry of entries) {
       const summary = annotationMap.get(entry.id);
       if (!summary) {
         setNotice(t('files.errors.unavailable'));
@@ -1195,86 +1205,68 @@ export function FilesPage({
       </p>
     );
   const hasSelection = targets.length > 0;
-  const singleFile = targets.length === 1 && targets[0]?.kind === 'file' ? targets[0] : undefined;
-  const shareable =
-    targets.length === 1 && targets[0]?.kind !== 'shortcut' ? targets[0] : undefined;
-  const archiveDisabled = archiving || targets.some((entry) => entry.kind === 'shortcut');
+  const singleFile = targets.length === 1 && targets[0]?.kind === 'file';
+  const shareable = targets.length === 1 && targets[0]?.kind !== 'shortcut';
+  const hasSelectedShortcut = targets.some((entry) => entry.kind === 'shortcut');
   const tagActionsDisabled =
     loading || navigating || galleryAnnotationsLoading || !!galleryAnnotationFailure;
 
-  function downloadSelection() {
-    if (singleFile) {
-      void download(singleFile);
-      return;
-    }
-    setArchiving(true);
-    setNotice('');
-    void port
-      .archive(selected)
-      .then(() => setNotice(t('files.archiveReady')))
-      .catch((error: unknown) => setNotice(errorText(error)))
-      .finally(() => setArchiving(false));
-  }
+  const fileActions = {
+    download: { id: 'download', label: t('files.download'), icon: <Download className="size-4" /> },
+    share: { id: 'share', label: t('files.share'), icon: <Share2 className="size-4" /> },
+    move: { id: 'move', label: t('files.move'), icon: <FolderInput className="size-4" /> },
+    queueCopy: {
+      id: 'queue-copy',
+      label: t('files.explorer.copyPending'),
+      icon: <Copy className="size-4" />,
+      disabled: clipboard.pending,
+    },
+    queueCut: {
+      id: 'queue-cut',
+      label: t('files.explorer.cutPending'),
+      icon: <Scissors className="size-4" />,
+      disabled: clipboard.pending,
+    },
+    zip: {
+      id: 'create-zip',
+      label: t('files.archives.createZIP.title'),
+      icon: <Archive className="size-4" />,
+    },
+    directLinks: {
+      id: 'direct-links',
+      label: t('files.directLinks.get'),
+      icon: <Link2 className="size-4" />,
+    },
+    restore: { id: 'restore', label: t('files.restore'), icon: <RotateCcw className="size-4" /> },
+    purge: {
+      id: 'purge-file',
+      label: t('files.trashPurge.permanent'),
+      icon: <Trash2 className="size-4" />,
+      tone: 'danger',
+    },
+    remove: {
+      id: 'remove',
+      label: t('files.remove'),
+      icon: <Trash2 className="size-4" />,
+      tone: 'danger',
+    },
+  } satisfies Record<string, MenuAction>;
 
   const selectionActions: readonly MenuAction[] = trash
-    ? [
-        {
-          id: 'selection-restore',
-          label: t('files.restore'),
-          icon: <RotateCcw className="size-4" />,
-        },
-        {
-          id: 'selection-purge',
-          label: t('files.trashPurge.permanent'),
-          icon: <Trash2 className="size-4" />,
-          tone: 'danger',
-          disabled: loading || navigating,
-        },
-      ]
+    ? [fileActions.restore, { ...fileActions.purge, disabled: loading || navigating }]
     : [
         {
-          id: 'selection-download',
+          ...fileActions.download,
           label: t(singleFile ? 'files.download' : 'files.archive'),
-          icon: <Download className="size-4" />,
-          disabled: archiveDisabled,
+          disabled: archiving || hasSelectedShortcut,
         },
-        ...(shareable
-          ? [
-              {
-                id: 'selection-share',
-                label: t('files.share'),
-                icon: <Share2 className="size-4" />,
-              },
-            ]
-          : []),
-        { id: 'selection-move', label: t('files.move'), icon: <FolderInput className="size-4" /> },
-        {
-          id: 'copy-clipboard',
-          label: t('files.explorer.copyPending'),
-          icon: <Copy className="size-4" />,
-          disabled: clipboard.pending,
-        },
-        {
-          id: 'cut-clipboard',
-          label: t('files.explorer.cutPending'),
-          icon: <Scissors className="size-4" />,
-          disabled: clipboard.pending,
-        },
-        {
-          id: 'create-zip',
-          label: t('files.archives.createZIP.title'),
-          icon: <Archive className="size-4" />,
-          disabled: targets.some((entry) => entry.kind === 'shortcut'),
-        },
+        ...(shareable ? [fileActions.share] : []),
+        fileActions.move,
+        { ...fileActions.queueCopy, disabled: clipboard.pending || hasSelectedShortcut },
+        { ...fileActions.queueCut, disabled: clipboard.pending || hasSelectedShortcut },
+        { ...fileActions.zip, disabled: hasSelectedShortcut },
         ...(targets.every((entry) => entry.kind === 'file')
-          ? [
-              {
-                id: 'direct-links',
-                label: t('files.directLinks.get'),
-                icon: <Link2 className="size-4" />,
-                disabled: targets.length > directLinkBatchLimit,
-              },
-            ]
+          ? [{ ...fileActions.directLinks, disabled: targets.length > directLinkBatchLimit }]
           : []),
         {
           id: 'batch-add-tags',
@@ -1288,29 +1280,204 @@ export function FilesPage({
           icon: <Tag className="size-4" />,
           disabled: tagActionsDisabled,
         },
-        {
-          id: 'selection-remove',
-          label: t('files.remove'),
-          icon: <Trash2 className="size-4" />,
-          tone: 'danger',
-        },
+        fileActions.remove,
       ];
+  const selectionLabel = t('files.selected', { count: targets.length });
+
+  function itemActionGroups(entry: FileEntry): readonly MenuGroup[] {
+    const file = entry.kind === 'file';
+    const shortcut = entry.kind === 'shortcut';
+    return [
+      {
+        id: 'actions',
+        label: t('files.explorer.menuActions'),
+        items: [
+          { id: 'open', label: t('files.explorer.open'), icon: <Eye className="size-4" /> },
+          ...(file
+            ? [
+                {
+                  id: 'open-with',
+                  label: openWithLabel,
+                  icon: <ExternalLink className="size-4" />,
+                },
+                ...(entry.mediaType.startsWith('text/') ||
+                isMarkdownFile(entry) ||
+                /\.txt$/i.test(entry.name)
+                  ? [{ id: 'edit', label: t('files.edit'), icon: <Pencil className="size-4" /> }]
+                  : []),
+                fileActions.download,
+              ]
+            : []),
+          ...(shortcut ? [] : [fileActions.share]),
+        ],
+      },
+      {
+        id: 'organize',
+        label: t('files.explorer.menuOrganize'),
+        items: [
+          { id: 'rename', label: t('files.rename'), icon: <Pencil className="size-4" /> },
+          fileActions.move,
+          { id: 'copy', label: t('files.copy'), icon: <Copy className="size-4" /> },
+          ...(shortcut ? [] : [fileActions.queueCopy, fileActions.queueCut]),
+          ...(!file
+            ? [{ id: 'pin', label: t('files.navigation.pin'), icon: <Pin className="size-4" /> }]
+            : []),
+          ...(shortcut
+            ? []
+            : [
+                {
+                  id: 'archives',
+                  label: t('files.explorer.menuArchives'),
+                  icon: <Archive className="size-4" />,
+                  options: [
+                    fileActions.zip,
+                    ...(file && archiveFile(entry)
+                      ? [
+                          {
+                            id: 'browse-archive',
+                            label: t('files.archives.title'),
+                            icon: <Archive className="size-4" />,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+                {
+                  id: 'links-access',
+                  label: t('files.explorer.menuLinksAccess'),
+                  icon: <Link2 className="size-4" />,
+                  options: [
+                    ...(file ? [fileActions.directLinks] : []),
+                    {
+                      id: 'access',
+                      label: t('files.access.title'),
+                      icon: <Shield className="size-4" />,
+                    },
+                  ],
+                },
+              ]),
+          {
+            id: 'details-versions',
+            label: t('files.explorer.menuDetails'),
+            icon: <Info className="size-4" />,
+            options: [
+              { id: 'details', label: t('files.details'), icon: <Info className="size-4" /> },
+              ...(file
+                ? [
+                    {
+                      id: 'versions',
+                      label: t('files.versions.title'),
+                      icon: <History className="size-4" />,
+                    },
+                    {
+                      id: 'upload-version',
+                      label: t('files.versions.upload'),
+                      icon: <UploadCloud className="size-4" />,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+      },
+      { id: 'danger', label: t('files.explorer.menuDanger'), items: [fileActions.remove] },
+    ];
+  }
+
+  function runFileAction(action: string, entries: FileEntry[], zipParent = parent) {
+    const entry = entries[0];
+    if (!entry) return;
+    if (action === 'download') {
+      if (entries.length === 1 && entry.kind === 'file') {
+        void download(entry);
+        return;
+      }
+      setArchiving(true);
+      setNotice('');
+      void port
+        .archive(entries.map((item) => item.id))
+        .then(() => setNotice(t('files.archiveReady')))
+        .catch((error: unknown) => setNotice(errorText(error)))
+        .finally(() => setArchiving(false));
+    } else if (action === 'open') {
+      if (entry.kind === 'folder') navigate({ parent: entry.id });
+      else void showPreview(entry);
+    } else if (action === 'browse-archive') void showPreview(entry, 'archive');
+    else if (action === 'open-with') void showPreview(entry, 'choose');
+    else if (action === 'create-zip') setZIPSelection({ entries, parent: zipParent });
+    else if (action === 'versions') setVersionEntry(entry);
+    else if (action === 'upload-version') void uploadVersion(entry);
+    else if (action === 'queue-copy' || action === 'queue-cut')
+      queueClipboard(action === 'queue-copy' ? 'copy' : 'cut', entries);
+    else if (action === 'details') void showDetails(entry);
+    else if (action === 'purge') setPurgeTarget(entry);
+    else if (action === 'purge-file')
+      setTrashSelection({ scope: 'selection', ids: entries.map((item) => item.id) });
+    else if (action === 'pin' && (entry.kind === 'folder' || entry.kind === 'shortcut'))
+      setPinTarget({ targetKind: entry.kind, targetId: entry.id });
+    else if (action === 'direct-links') setDirectTargets(entries);
+    else if (action === 'share') setShareTarget(entry);
+    else if (action === 'access') setAccessTarget(entry);
+    else if (action === 'edit') reader.edit(entry);
+    else if (action === 'batch-add-tags') openTagsBatch('add', entries);
+    else if (action === 'batch-remove-tags') openTagsBatch('remove', entries);
+    else if (
+      action === 'rename' ||
+      action === 'move' ||
+      action === 'copy' ||
+      action === 'remove' ||
+      action === 'restore'
+    )
+      openDialog(action, entries);
+  }
 
   function runToolbarAction(action: string) {
-    if (action === 'selection-download') downloadSelection();
-    else if (action === 'selection-share') setShareTarget(shareable);
-    else if (action === 'selection-move') openDialog('move', targets);
-    else if (action === 'selection-remove') openDialog('remove', targets);
-    else if (action === 'selection-restore') openDialog('restore', targets);
-    else if (action === 'selection-purge')
-      setTrashSelection({ scope: 'selection', ids: targets.map((entry) => entry.id) });
-    else if (action === 'copy-clipboard') queueClipboard('copy', targets);
-    else if (action === 'cut-clipboard') queueClipboard('cut', targets);
-    else if (action === 'create-zip') setZIPSelection({ entries: targets, parent });
-    else if (action === 'direct-links') setDirectTargets(targets);
-    else if (action === 'batch-add-tags') openTagsBatch('add');
-    else if (action === 'batch-remove-tags') openTagsBatch('remove');
+    if (hasSelection && selectionActions.some(({ id }) => id === action))
+      runFileAction(action, targets);
     else runCompactAction(action);
+  }
+
+  function renderFileMenu(entry: FileEntry) {
+    const menu = fileMenu?.entryId === entry.id ? fileMenu : undefined;
+    const batch = menu?.scope === 'selection';
+    const actionsFor = t('files.actionsFor', { name: entry.name });
+    const content = batch
+      ? { groups: [{ id: 'selection', label: selectionLabel, items: selectionActions }] }
+      : trash
+        ? {
+            items: [
+              fileActions.restore,
+              entry.kind === 'shortcut'
+                ? { ...fileActions.purge, id: 'purge', label: t('files.navigation.purge') }
+                : fileActions.purge,
+            ],
+          }
+        : { groups: itemActionGroups(entry) };
+    return (
+      <MenuButton
+        label={<MoreHorizontal className="size-5" />}
+        ariaLabel={actionsFor}
+        menuLabel={batch ? selectionLabel : actionsFor}
+        triggerVariant="icon"
+        triggerSize="sm"
+        submenuLayout={roomyCollection ? 'adjacent' : 'stacked'}
+        isOpen={!!menu && (!batch || (selectedIds.has(entry.id) && targets.length > 1))}
+        contextAnchor={menu?.anchor}
+        onOpenChange={(open) =>
+          setFileMenu((current) =>
+            open
+              ? { entryId: entry.id, scope: 'item' }
+              : current?.entryId === entry.id
+                ? undefined
+                : current,
+          )
+        }
+        {...content}
+        onAction={(action) =>
+          batch ? runFileAction(action, targets) : runFileAction(action, [entry], entry.parentId)
+        }
+      />
+    );
   }
 
   const selectPage = {
@@ -1415,7 +1582,7 @@ export function FilesPage({
                         <X className="size-4" />
                       </IconAction>
                       <span className="min-w-0 shrink-0 text-xs font-semibold text-ink">
-                        <span>{t('files.selected', { count: targets.length })}</span>
+                        <span>{selectionLabel}</span>
                         {selectedTotalBytes > 0 ? (
                           <span className="hidden pl-1 font-normal text-ink-muted @min-[56rem]:inline">
                             · {bytes(selectedTotalBytes)}
@@ -1424,14 +1591,7 @@ export function FilesPage({
                       </span>
                       <div className="hidden items-center gap-1 @min-[48rem]:flex">
                         {selectionActions
-                          .filter(({ id }) =>
-                            [
-                              'selection-download',
-                              'selection-move',
-                              'selection-share',
-                              'selection-restore',
-                            ].includes(id),
-                          )
+                          .filter(({ id }) => ['download', 'move', 'share', 'restore'].includes(id))
                           .map(({ id, label, icon, disabled }) => (
                             <IconAction
                               key={id}
@@ -1870,11 +2030,7 @@ export function FilesPage({
                     }
                     tabStop={focusedEntry === entry.id || (!focusedEntry && index === 0)}
                     onFocus={() => setFocusedEntry(entry.id)}
-                    onOpen={() => {
-                      if (trash) openDialog('restore', [entry]);
-                      else if (entry.kind === 'folder') navigate({ parent: entry.id });
-                      else void showPreview(entry);
-                    }}
+                    onOpen={() => runFileAction(trash ? 'restore' : 'open', [entry])}
                     onSelect={(gesture) => selectEntry(entry.id, gesture)}
                     onChecked={(checked) => {
                       setSelectionAnchor(entry.id);
@@ -1884,10 +2040,15 @@ export function FilesPage({
                           : current.filter((id) => id !== entry.id),
                       );
                     }}
-                    onContext={() => {
-                      setContextEntry(entry.id);
+                    onContext={(anchor) => {
+                      const alreadySelected = selectedIds.has(entry.id);
+                      setFileMenu({
+                        entryId: entry.id,
+                        scope: alreadySelected && targets.length > 1 ? 'selection' : 'item',
+                        anchor,
+                      });
                       setSelectionAnchor(entry.id);
-                      if (!selectedIds.has(entry.id)) setSelected([entry.id]);
+                      if (!alreadySelected) setSelected([entry.id]);
                     }}
                     thumbnail={
                       preferences.thumbnails &&
@@ -1902,247 +2063,7 @@ export function FilesPage({
                         />
                       ) : null
                     }
-                    actions={
-                      <MenuButton
-                        label={<MoreHorizontal className="size-5" />}
-                        ariaLabel={t('files.actionsFor', { name: entry.name })}
-                        triggerVariant="icon"
-                        triggerSize="sm"
-                        isOpen={contextEntry === entry.id}
-                        onOpenChange={(open) => setContextEntry(open ? entry.id : undefined)}
-                        {...(trash
-                          ? {
-                              items: [
-                                {
-                                  id: 'restore',
-                                  label: t('files.restore'),
-                                  icon: <RotateCcw className="size-4" />,
-                                },
-                                ...(entry.kind === 'shortcut'
-                                  ? [
-                                      {
-                                        id: 'purge',
-                                        label: t('files.navigation.purge'),
-                                        icon: <Trash2 className="size-4" />,
-                                        tone: 'danger' as const,
-                                      },
-                                    ]
-                                  : [
-                                      {
-                                        id: 'purge-file',
-                                        label: t('files.trashPurge.permanent'),
-                                        icon: <Trash2 className="size-4" />,
-                                        tone: 'danger' as const,
-                                      },
-                                    ]),
-                              ],
-                            }
-                          : {
-                              groups: [
-                                {
-                                  id: 'actions',
-                                  label: t('files.explorer.menuActions'),
-                                  items: [
-                                    {
-                                      id: 'open',
-                                      label: t('files.explorer.open'),
-                                      icon: <Eye className="size-4" />,
-                                    },
-                                    ...(entry.kind === 'file'
-                                      ? [
-                                          {
-                                            id: 'open-with',
-                                            label: openWithLabel,
-                                            icon: <ExternalLink className="size-4" />,
-                                          },
-                                          ...(entry.mediaType.startsWith('text/') ||
-                                          isMarkdownFile(entry) ||
-                                          /\.txt$/i.test(entry.name)
-                                            ? [
-                                                {
-                                                  id: 'edit',
-                                                  label: t('files.edit'),
-                                                  icon: <Pencil className="size-4" />,
-                                                },
-                                              ]
-                                            : []),
-                                          ...(archiveFile(entry)
-                                            ? [
-                                                {
-                                                  id: 'browse-archive',
-                                                  label: t('files.archives.title'),
-                                                  icon: <Archive className="size-4" />,
-                                                },
-                                              ]
-                                            : []),
-                                          {
-                                            id: 'download',
-                                            label: t('files.download'),
-                                            icon: <Download className="size-4" />,
-                                          },
-                                        ]
-                                      : []),
-                                    ...(entry.kind === 'shortcut'
-                                      ? []
-                                      : [
-                                          {
-                                            id: 'share',
-                                            label: t('files.share'),
-                                            icon: <Share2 className="size-4" />,
-                                          },
-                                        ]),
-                                    ...(entry.kind === 'file'
-                                      ? [
-                                          {
-                                            id: 'direct-link',
-                                            label: t('files.directLinks.get'),
-                                            icon: <Link2 className="size-4" />,
-                                          },
-                                        ]
-                                      : []),
-                                  ],
-                                },
-                                {
-                                  id: 'organize',
-                                  label: t('files.explorer.menuOrganize'),
-                                  items: [
-                                    {
-                                      id: 'rename',
-                                      label: t('files.rename'),
-                                      icon: <Pencil className="size-4" />,
-                                    },
-                                    {
-                                      id: 'move',
-                                      label: t('files.move'),
-                                      icon: <FolderInput className="size-4" />,
-                                    },
-                                    {
-                                      id: 'copy',
-                                      label: t('files.copy'),
-                                      icon: <Copy className="size-4" />,
-                                    },
-                                    ...(entry.kind === 'shortcut'
-                                      ? []
-                                      : [
-                                          {
-                                            id: 'queue-copy',
-                                            label: t('files.explorer.copyPending'),
-                                            icon: <Copy className="size-4" />,
-                                            disabled: clipboard.pending,
-                                          },
-                                          {
-                                            id: 'queue-cut',
-                                            label: t('files.explorer.cutPending'),
-                                            icon: <Scissors className="size-4" />,
-                                            disabled: clipboard.pending,
-                                          },
-                                          {
-                                            id: 'create-zip',
-                                            label: t('files.archives.createZIP.title'),
-                                            icon: <Archive className="size-4" />,
-                                          },
-                                        ]),
-                                    ...(entry.kind === 'folder' || entry.kind === 'shortcut'
-                                      ? [
-                                          {
-                                            id: 'pin',
-                                            label: t('files.navigation.pin'),
-                                            icon: <Pin className="size-4" />,
-                                          },
-                                        ]
-                                      : []),
-                                  ],
-                                },
-                                {
-                                  id: 'details',
-                                  label: t('files.explorer.menuDetails'),
-                                  items: [
-                                    {
-                                      id: 'details',
-                                      label: t('files.details'),
-                                      icon: <Info className="size-4" />,
-                                    },
-                                    ...(entry.kind === 'file'
-                                      ? [
-                                          {
-                                            id: 'versions',
-                                            label: t('files.versions.title'),
-                                            icon: <History className="size-4" />,
-                                          },
-                                          {
-                                            id: 'upload-version',
-                                            label: t('files.versions.upload'),
-                                            icon: <UploadCloud className="size-4" />,
-                                          },
-                                        ]
-                                      : []),
-                                    ...(entry.kind === 'shortcut'
-                                      ? []
-                                      : [
-                                          {
-                                            id: 'access',
-                                            label: t('files.access.title'),
-                                            icon: <Shield className="size-4" />,
-                                          },
-                                        ]),
-                                  ],
-                                },
-                                {
-                                  id: 'danger',
-                                  label: t('files.explorer.menuDanger'),
-                                  items: [
-                                    {
-                                      id: 'remove',
-                                      label: t('files.remove'),
-                                      icon: <Trash2 className="size-4" />,
-                                      tone: 'danger' as const,
-                                    },
-                                  ],
-                                },
-                              ],
-                            })}
-                        onAction={(action) => {
-                          setContextEntry(undefined);
-                          if (action === 'open') {
-                            if (entry.kind === 'folder') navigate({ parent: entry.id });
-                            else void showPreview(entry);
-                          } else if (action === 'browse-archive')
-                            void showPreview(entry, 'archive');
-                          else if (action === 'open-with') void showPreview(entry, 'choose');
-                          else if (action === 'create-zip')
-                            setZIPSelection({ entries: [entry], parent: entry.parentId });
-                          else if (action === 'versions') setVersionEntry(entry);
-                          else if (action === 'upload-version') void uploadVersion(entry);
-                          else if (action === 'queue-copy' || action === 'queue-cut')
-                            queueClipboard(
-                              action === 'queue-copy' ? 'copy' : 'cut',
-                              selectedIds.has(entry.id) ? targets : [entry],
-                            );
-                          else if (action === 'details') void showDetails(entry);
-                          else if (action === 'purge') setPurgeTarget(entry);
-                          else if (action === 'purge-file')
-                            setTrashSelection({ scope: 'selection', ids: [entry.id] });
-                          else if (
-                            action === 'pin' &&
-                            (entry.kind === 'folder' || entry.kind === 'shortcut')
-                          )
-                            setPinTarget({ targetKind: entry.kind, targetId: entry.id });
-                          else if (action === 'download') void download(entry);
-                          else if (action === 'direct-link') setDirectTargets([entry]);
-                          else if (action === 'share') setShareTarget(entry);
-                          else if (action === 'access') setAccessTarget(entry);
-                          else if (action === 'edit') reader.edit(entry);
-                          else if (
-                            action === 'rename' ||
-                            action === 'move' ||
-                            action === 'copy' ||
-                            action === 'remove' ||
-                            action === 'restore'
-                          )
-                            openDialog(action, [entry]);
-                        }}
-                      />
-                    }
+                    actions={renderFileMenu(entry)}
                   />
                 ))}
               </div>
@@ -2242,6 +2163,7 @@ export function FilesPage({
               disabled={currentGalleryPage === 0}
               onPress={() => {
                 setGalleryPage(currentGalleryPage - 1);
+                setFileMenu(undefined);
                 setSelected([]);
                 setSelectionAnchor('');
                 setFocusedEntry('');
@@ -2258,6 +2180,7 @@ export function FilesPage({
               disabled={currentGalleryPage + 1 >= pageCount}
               onPress={() => {
                 setGalleryPage(currentGalleryPage + 1);
+                setFileMenu(undefined);
                 setSelected([]);
                 setSelectionAnchor('');
                 setFocusedEntry('');

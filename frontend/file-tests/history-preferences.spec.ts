@@ -1,4 +1,4 @@
-import { assertPreviewOrigin } from './reading-fixture';
+import { assertPreviewOrigin, fileSubmenuAction } from './reading-fixture';
 import { test, expect, type Page } from './preview-test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
@@ -179,7 +179,7 @@ test('F392/397：真实tus覆盖及上传期间规则变化在最终保存时执
   for (let iteration = 0; iteration < 2; iteration++) {
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: file.name + ' 的操作', exact: true }).click();
-    await page.getByRole('menuitem', { name: '上传新版本', exact: true }).click();
+    await fileSubmenuAction(page, '详情与版本', '上传新版本');
     await (
       await chooser
     ).setFiles({
@@ -213,7 +213,7 @@ test('F392/397：真实tus覆盖及上传期间规则变化在最终保存时执
   );
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: file.name + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '上传新版本', exact: true }).click();
+  await fileSubmenuAction(page, '详情与版本', '上传新版本');
   await (
     await chooser
   ).setFiles({
@@ -392,7 +392,7 @@ test('F400：英文深色320px设置与版本解释无溢出、可访问', async
   await page.screenshot({ path: info.outputPath('history-error-mobile-dark-english.png') });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Actions for ' + file.name, exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Version history', exact: true }).click();
+  await fileSubmenuAction(page, 'Details & versions', 'Version history');
   await expect(
     page.getByText('Future replacements of this file keep history.', { exact: true }),
   ).toBeVisible();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileSubmenuAction } from './reading-fixture';
 
 const files = '/api/console/v1/native/files';
 test.use({ hasTouch: true });
@@ -388,7 +388,7 @@ test('V-03 真实目录分页与五个目标选择入口读回同一作用范围
 
   await openRoot();
   await page.getByRole('button', { name: 'a-01.txt', exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true }).click();
+  await fileSubmenuAction(page, '压缩与归档', '创建 ZIP 压缩包');
   const zip = page.getByRole('dialog', { name: '创建 ZIP 压缩包', exact: true });
   const zipName = root.name + '.zip';
   await zip.getByLabel('ZIP 文件名').fill(zipName);

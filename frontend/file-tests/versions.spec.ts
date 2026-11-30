@@ -1,4 +1,4 @@
-import { readPreviewAccess } from './reading-fixture';
+import { readPreviewAccess, fileEntryAction } from './reading-fixture';
 import { test, expect, type Page } from './preview-test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -77,8 +77,7 @@ async function fixture(page: Page, changes = 2) {
   return { root, file, suffix };
 }
 async function action(page: Page, name: unknown, label: string) {
-  await page.getByRole('button', { name: String(name) + ' 的操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: label, exact: true }).click();
+  await fileEntryAction(page, String(name), label, '详情与版本');
 }
 async function open(page: Page, name: unknown) {
   await action(page, name, '版本历史');
