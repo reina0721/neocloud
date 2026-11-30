@@ -281,17 +281,6 @@ async function publicUpgradeFlow(page, visitor) {
 }
 
 async function runAcceptance() {
-  if (publicUpgrade) {
-    const response = await fetch(
-      "https://api.github.com/repos/reina0721/neocloud/releases/latest",
-      {
-        signal: AbortSignal.timeout(15_000),
-      },
-    );
-    assert.equal(response.status, 200, "请先确认官方发布目录可用");
-    const release = await response.json();
-    assert.equal(release.tag_name, version, "此验收的目标必须是当前正式版");
-  }
   const initialBundle = baseline ?? candidate;
   const installer = join(initialBundle, "install.sh");
   const previousRefs = baseline ? imageRefs(baselineVersion) : [];

@@ -3,18 +3,21 @@ package deployment
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func upgradeMetadata(status int, version string) *http.Response {
-	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"tag_name":"` + version + `","draft":false,"prerelease":false}`))}
+func upgradeVersionRedirect(version string) *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusFound,
+		Header:     http.Header{"Location": {"https://github.com/reina0721/neocloud/releases/tag/" + version}},
+		Body:       http.NoBody,
+	}
 }
 
 func TestUpgradeIntentCachesLookupFailuresWithoutBlockingStatus(t *testing.T) {
@@ -32,6 +35,9 @@ func TestUpgradeIntentCachesLookupFailuresWithoutBlockingStatus(t *testing.T) {
 	var calls atomic.Int32
 	entered, release := make(chan time.Duration, 1), make(chan struct{})
 	releases := &Releases{http: &http.Client{Transport: maintenanceSourceTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodHead || r.URL.String() != "https://github.com/reina0721/neocloud/releases/latest" {
+			return nil, fmt.Errorf("意外的发布目录请求：%s %s", r.Method, r.URL)
+		}
 		switch calls.Add(1) {
 		case 1:
 			deadline, _ := r.Context().Deadline()
@@ -41,14 +47,12 @@ func TestUpgradeIntentCachesLookupFailuresWithoutBlockingStatus(t *testing.T) {
 			case <-r.Context().Done():
 				return nil, r.Context().Err()
 			}
-			return upgradeMetadata(http.StatusBadGateway, ""), nil
 		case 2:
-			return upgradeMetadata(http.StatusOK, currentVersion), nil
+			return upgradeVersionRedirect(currentVersion), nil
 		case 3:
-			return upgradeMetadata(http.StatusOK, nextVersion), nil
-		default:
-			return upgradeMetadata(http.StatusBadGateway, ""), nil
+			return upgradeVersionRedirect(nextVersion), nil
 		}
+		return &http.Response{StatusCode: http.StatusBadGateway, Body: http.NoBody}, nil
 	})}}
 	w, err := newWorker(t.Context(), engine{root: root, releases: releases})
 	if err != nil {

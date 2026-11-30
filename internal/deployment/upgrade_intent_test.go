@@ -26,7 +26,7 @@ func TestUpgradeIntentUnixApproval(t *testing.T) {
 	var catalogCalls atomic.Int32
 	w.engine.releases = &Releases{http: &http.Client{Transport: maintenanceSourceTransport(func(*http.Request) (*http.Response, error) {
 		catalogCalls.Add(1)
-		return upgradeMetadata(http.StatusOK, toVersion), nil
+		return upgradeVersionRedirect(toVersion), nil
 	})}}
 	socket := filepath.Join(root, "maintenance.sock")
 	listener, err := SocketListener(socket)

@@ -41,6 +41,35 @@ func NewReleases() *Releases {
 	}}
 }
 
+// LatestVersion 只读取正式版标签，沿用在线安装入口的 GitHub 跳转契约。
+func (s *Releases) LatestVersion(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, releaseOrigin+"/releases/latest", nil)
+	if err != nil {
+		return "", err
+	}
+	client := *s.http
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+	default:
+		return "", fmt.Errorf("正式版标签查询失败，HTTP %d", res.StatusCode)
+	}
+	location, err := res.Location()
+	if err != nil || len(res.Header.Values("Location")) != 1 {
+		return "", errors.New("正式版跳转地址无效")
+	}
+	tag := strings.TrimPrefix(location.Path, "/"+repository+"/releases/tag/")
+	if !versionPattern.MatchString(tag) || location.String() != releaseOrigin+"/releases/tag/"+tag {
+		return "", errors.New("正式版跳转地址不符合预期")
+	}
+	return tag, nil
+}
+
 func (s *Releases) Latest(ctx context.Context) (Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

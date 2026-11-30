@@ -272,8 +272,8 @@ func (w *Worker) latestUpgrade(ctx context.Context) (string, error) {
 	}
 	bounded, cancel := context.WithTimeout(w.ctx, upgradeLookupTimeout)
 	defer cancel()
-	release, err := w.engine.releases.Latest(bounded)
-	cache.target, cache.err = release.Version, err
+	target, err := w.engine.releases.LatestVersion(bounded)
+	cache.target, cache.err = target, err
 	cache.expiresAt = time.Now().Add(upgradeLookupTTL)
 	return cache.target, cache.err
 }
