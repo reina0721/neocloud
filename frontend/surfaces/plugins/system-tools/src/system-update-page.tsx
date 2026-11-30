@@ -7,6 +7,7 @@ import { Action } from '@neocloud/ui-adapter/action';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRequiredAdministration } from '../../../src/administration/context';
+import { canOpenMaintenance } from '../../../src/administration/runtime-model';
 import { useProductAccess } from '../../../src/identity/use-access';
 import { NavigationIcon } from '../../../src/navigation-icon-presentation';
 import { GitHubReleaseSection } from './github-release-section';
@@ -52,8 +53,11 @@ function UpdateDetails() {
   const readAccess = useCallback(
     async (signal: AbortSignal) => {
       const native = await runtime.nativeUpdate(signal);
-      if (native.kind === 'unavailable') return { kind: await runtime.maintenanceAccess(signal) };
-      return native;
+      if (native.kind === 'available') return native;
+      return {
+        kind:
+          native.kind === 'owner-required' ? native.kind : await runtime.maintenanceAccess(signal),
+      };
     },
     [runtime],
   );
@@ -92,9 +96,9 @@ function UpdateDetails() {
                 </Action>
               ) : null}
             </>
-          ) : access.kind === 'owner-verified' ? (
+          ) : canOpenMaintenance(access.kind) ? (
             <>
-              <p>{t('systemUpdate.status.owner-verified')}</p>
+              <p>{t(`systemUpdate.status.${access.kind}`)}</p>
               <a className="inline-block font-medium text-brand underline" href="/maintenance">
                 {t('systemUpdate.open')}
               </a>

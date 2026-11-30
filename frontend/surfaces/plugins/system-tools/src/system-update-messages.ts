@@ -12,8 +12,11 @@ export const systemUpdateMessages = {
         statusUnavailable: '维护状态读取失败，请重试。',
         status: {
           'gateway-unavailable': '当前网页入口未检测到更新执行器。',
+          'connection-restricted':
+            '已检测到更新执行器。请通过受信的 HTTPS 或本机回环地址打开维护页。',
+          'connection-unverified': '网关未确认此连接的维护能力。请打开维护页查看可用操作。',
           'owner-required': '升级和回退需要系统所有者权限。',
-          'owner-verified': '系统所有者可在维护页升级、回退和恢复。',
+          'owner-verified': '已确认维护连接和系统所有者身份。请打开维护页查看可用操作。',
         },
         setup: {
           docker:
@@ -89,9 +92,13 @@ export const systemUpdateMessages = {
         statusUnavailable: 'Could not read maintenance status. Try again.',
         status: {
           'gateway-unavailable': 'No update runner was detected at this web address.',
+          'connection-restricted':
+            'An update runner was detected. Open the maintenance page through trusted HTTPS or a local loopback address.',
+          'connection-unverified':
+            'The gateway has not confirmed maintenance access for this connection. Open the maintenance page to check available actions.',
           'owner-required': 'Upgrading and rolling back require system owner permissions.',
           'owner-verified':
-            'The system owner can upgrade, roll back, and restore from the maintenance page.',
+            'The maintenance connection and system owner have been verified. Open the maintenance page to see available actions.',
         },
         setup: {
           docker:

@@ -13,6 +13,19 @@ import {
 } from '@neocloud/surface/administration';
 import { ApiError, createJsonClient } from '../api/json-client';
 
+function hasMaintenanceBrowserConnection(): boolean {
+  const location = globalThis.location;
+  if (location?.protocol === 'https:') return true;
+  if (location?.protocol !== 'http:') return false;
+  const { hostname } = location;
+  return (
+    hostname === 'localhost' ||
+    hostname === '[::1]' ||
+    /^127(?:\.\d{1,3}){3}$/.test(hostname) ||
+    /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(hostname)
+  );
+}
+
 export async function readRuntimeInformation<T>(
   operation: () => Promise<T>,
   currentUserId?: () => string | null,
@@ -121,10 +134,14 @@ export function createRuntimePort(
           return 'gateway-unavailable';
         }
         if (!gateway.ok) throw new ApiError('http', gateway.status);
+        const connection = gateway.headers.get('X-NeoCloud-Maintenance-Connection');
+        if (connection === 'restricted' || !hasMaintenanceBrowserConnection()) {
+          return 'connection-restricted';
+        }
         const owner = await request('/api/console/v1/deployment/owner', options);
         if (owner.status === 403) return 'owner-required';
         if (!owner.ok) throw new ApiError('http', owner.status);
-        return 'owner-verified';
+        return connection === 'allowed' ? 'owner-verified' : 'connection-unverified';
       }, signal),
     probe: (kind, signal) =>
       owned(async () => {

@@ -4,7 +4,7 @@ export const runtimeMessages = {
       systemRuntime: {
         title: '服务运行状态',
         maintenance: '系统维护',
-        maintenanceHint: '系统所有者可以检查正式版、备份、升级和恢复。',
+        maintenanceHint: '打开维护页查看当前连接允许的操作。',
         openMaintenance: '打开维护页',
         description: '查看服务可用性，沿依赖和运行单元查找故障线索。',
         snapshot: '每项检查独立读取，显示本次读取的结果；刷新以检查最新状态。',
@@ -126,7 +126,7 @@ export const runtimeMessages = {
       systemRuntime: {
         title: 'Service status',
         maintenance: 'System maintenance',
-        maintenanceHint: 'Instance owners can check releases, create backups, update, and restore.',
+        maintenanceHint: 'Open the maintenance page to see which actions this connection allows.',
         openMaintenance: 'Open maintenance',
         description:
           'Check availability and follow dependencies and runtime units to investigate failures.',

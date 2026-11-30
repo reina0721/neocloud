@@ -302,6 +302,11 @@ func (g *Gateway) maintenance(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-NeoCloud-Maintenance", "1")
 	if r.Method == http.MethodHead {
+		connection := "restricted"
+		if permitted {
+			connection = "allowed"
+		}
+		w.Header().Set("X-NeoCloud-Maintenance-Connection", connection)
 		w.WriteHeader(200)
 		return
 	}

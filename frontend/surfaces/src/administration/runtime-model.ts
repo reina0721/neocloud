@@ -89,7 +89,16 @@ export type RuntimeMetadata = z.infer<typeof runtimeMetadataSchema>;
 export type RuntimeDiagnostics = z.infer<typeof runtimeDiagnosticsSchema>;
 export type RuntimeMetrics = z.infer<typeof runtimeMetricsSchema>;
 export type ReleaseCatalog = z.infer<typeof releaseCatalogSchema>;
-export type MaintenanceAccess = 'gateway-unavailable' | 'owner-required' | 'owner-verified';
+export type MaintenanceAccess =
+  | 'gateway-unavailable'
+  | 'connection-restricted'
+  | 'connection-unverified'
+  | 'owner-required'
+  | 'owner-verified';
+
+export function canOpenMaintenance(access: MaintenanceAccess): boolean {
+  return access === 'owner-verified' || access === 'connection-unverified';
+}
 
 export const nativeUpdateJobSchema = z.object({
   id: z.string().min(1),

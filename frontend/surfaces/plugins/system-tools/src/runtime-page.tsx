@@ -13,6 +13,7 @@ import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRequiredAdministration } from '../../../src/administration/context';
 import {
+  canOpenMaintenance,
   RuntimeReadError,
   type RuntimeDiagnostics,
 } from '../../../src/administration/runtime-model';
@@ -471,7 +472,7 @@ function RuntimeContent() {
   const showMaintenance =
     maintenance.result &&
     'value' in maintenance.result &&
-    maintenance.result.value === 'owner-verified';
+    canOpenMaintenance(maintenance.result.value);
   return (
     <Page>
       <PageHeader
