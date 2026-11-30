@@ -57,14 +57,14 @@ test("候选分支推送与手动 Quality 共用完整门禁，主分支和 PR �
 test("公开 HTTP 维护验收由专用分支触发并使用已签名正式版", async () => {
   const container = await readWorkflow("container");
   assert.deepEqual(triggers(container), ["push", "workflow_dispatch"]);
-  assert.match(container, /^    branches: \[maintenance-acceptance\/public-http\]$/m);
+  assert.match(container, /^    branches: \[maintenance-acceptance\/public-http, workspace-acceptance\/files\]$/m);
   for (const job of ["smoke", "web-smoke"]) {
     assert.match(
       container,
       new RegExp(`^  ${job}:\\n    if: github\\.event_name == 'workflow_dispatch'$`, "m"),
     );
   }
-  const upgrade = /^  public-http-upgrade:\n([\s\S]+)$/m.exec(container)?.[1] ?? "";
+  const upgrade = /^  public-http-upgrade:\n([\s\S]+?)(?=^  files-acceptance:)/m.exec(container)?.[1] ?? "";
   assert.match(upgrade, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/maintenance-acceptance\/public-http'/);
   assert.match(upgrade, /go-version-file: go\.mod/);
   assert.match(upgrade, /TestUpgradeIntentUnixApproval[\s\S]+gh release download/);
@@ -72,6 +72,18 @@ test("公开 HTTP 维护验收由专用分支触发并使用已签名正式版",
   assert.match(upgrade, /gh release view[^\n]+--json tagName[\s\S]+\$target =~ [^\n]+\|\| \$target == "\$BASELINE_TAG"/);
   assert.match(upgrade, /printf 'TARGET_TAG=%s\\n' "\$target" >> "\$GITHUB_ENV"[\s\S]+for tag in "\$BASELINE_TAG" "\$TARGET_TAG"/);
   assert.match(upgrade, /sudo -- env[\s\S]+test-docker-maintenance\.mjs[\s\S]+--tool [^\n]+ --public-upgrade[\s\S]+--baseline-version[\s\S]+--version/);
+});
+
+test("真实文件工作区验收使用独立分支和隔离预览", async () => {
+  const container = await readWorkflow("container");
+  const files = /^  files-acceptance:\n([\s\S]+)$/m.exec(container)?.[1] ?? "";
+  assert.match(files, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/workspace-acceptance\/files'/);
+  assert.match(files, /node scripts\/dev\.mjs --preview[\s\S]+auth\/setup-policy[\s\S]+playwright test --config playwright\.files\.config\.ts/);
+  assert.match(files, /kill -TERM "\$preview_pid"[\s\S]+trap cleanup EXIT/);
+  assert.deepEqual([...files.matchAll(/file-tests\/([\w-]+)\.spec\.ts/g)].map((match) => match[1]),
+    ["explorer", "density", "archives", "direct-links", "annotations", "downloads"]);
+  assert.match(files, /\.stats\.skipped == 0/);
+  assert.doesNotMatch(files, /upload-artifact/);
 });
 
 test("正式 tag 先验证源码，再构建和检查实际附件", async () => {

@@ -2,7 +2,7 @@ name: Container
 
 on:
   push:
-    branches: [maintenance-acceptance/public-http]
+    branches: [maintenance-acceptance/public-http, workspace-acceptance/files]
   workflow_dispatch:
 
 permissions:
@@ -144,3 +144,105 @@ jobs:
             --tool "$tools/neocloud-maintenance" --public-upgrade \
             --baseline "$releases/$BASELINE_TAG" --baseline-version "$BASELINE_TAG" \
             --candidate "$releases/$TARGET_TAG" --version "$TARGET_TAG"
+  files-acceptance:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/workspace-acceptance/files' && !github.event.deleted
+    name: Real file workspace / Linux Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.11.1
+      - name: Test the isolated preview with Chromium
+        shell: bash
+        env:
+          NEOCLOUD_BROWSER_TEST: '1'
+          NEOCLOUD_FILE_TEST_OFFLINE_SOURCE_ALLOWED: '1'
+        run: |
+          umask 077
+          preview="$GITHUB_WORKSPACE/.data/neocloud-preview"
+          export NEOCLOUD_FILE_TEST_ACCESS="$preview/access.json"
+          mkdir -p "$GITHUB_WORKSPACE/.data"
+          mkdir "$preview"
+          # This fixture alone may fetch the loopback source started by downloads.spec.ts.
+          cat > "$preview/config.yaml" <<'YAML'
+          database:
+            driver: sqlite
+            dsn: app.db
+          auth:
+            mode: session
+          storage:
+            driver: local
+            local:
+              basePath: storage
+          files:
+            transfers:
+              stagingPath: transfers
+            offline:
+              source:
+                allowedNetworks: [127.0.0.1/32]
+          YAML
+          node --input-type=module - <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
+          writeFileSync(process.env.NEOCLOUD_FILE_TEST_ACCESS, JSON.stringify({
+            environment: 'neocloud-node-preview-v1',
+            purpose: 'direct-links-fixture',
+            username: 'files-acceptance@neocloud.test',
+            password: randomBytes(24).toString('base64url'),
+          }), { flag: 'wx', mode: 0o600 });
+          NODE
+          preview_pid=''
+          cleanup() {
+            if [[ -n "$preview_pid" ]]; then
+              kill -TERM "$preview_pid" 2>/dev/null || true
+              wait "$preview_pid" || true
+            fi
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          node scripts/dev.mjs --preview > "$RUNNER_TEMP/neocloud-files-preview.log" 2>&1 &
+          preview_pid=$!
+          origin=http://127.0.0.1:4180
+          deadline=$((SECONDS+720))
+          until [[ -s "$NEOCLOUD_FILE_TEST_ACCESS" && -s "$preview/initialized" ]] &&
+            curl --silent --fail --max-time 5 --head "$origin/login" >/dev/null &&
+            curl --silent --fail --max-time 5 "$origin/api/console/v1/auth/setup-policy" | jq -e '.initialized == true' >/dev/null; do
+            if ! kill -0 "$preview_pid" 2>/dev/null; then
+              wait "$preview_pid" || true
+              preview_pid=''
+              echo '::error::隔离预览在测试账号就绪前退出。'
+              exit 1
+            fi
+            if (( SECONDS >= deadline )); then
+              echo '::error::隔离预览未在 12 分钟内完成 Web 与测试账号初始化。'
+              exit 1
+            fi
+            sleep 3
+          done
+          npx --yes pnpm@10.22.0 --dir frontend exec playwright install --with-deps --only-shell chromium
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/neocloud-files-results.json"
+          result=0
+          npx --yes pnpm@10.22.0 --dir frontend exec playwright test --config playwright.files.config.ts \
+            file-tests/explorer.spec.ts file-tests/density.spec.ts file-tests/archives.spec.ts \
+            file-tests/direct-links.spec.ts file-tests/annotations.spec.ts file-tests/downloads.spec.ts \
+            --forbid-only --quiet --reporter=json --output "$RUNNER_TEMP/neocloud-files-test-results" \
+            > "$RUNNER_TEMP/neocloud-files-playwright.log" 2>&1 || result=$?
+          if [[ ! -s "$PLAYWRIGHT_JSON_OUTPUT_FILE" ]]; then
+            echo '::error::Playwright 未生成文件验收报告。'
+            exit 1
+          fi
+          jq -r '.stats | "文件验收：通过 \(.expected)，失败 \(.unexpected)，跳过 \(.skipped)。"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+          jq -r '.. | objects | select(.tests? and .title?) | select(any(.tests[]; .status == "unexpected")) | "\(.file):\(.line) \(.title)"' "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+          if (( result != 0 )); then exit "$result"; fi
+          jq -e '.stats.expected > 0 and .stats.skipped == 0' "$PLAYWRIGHT_JSON_OUTPUT_FILE" >/dev/null
