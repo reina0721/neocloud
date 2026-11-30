@@ -68,6 +68,14 @@ compose_ready() {
   version=$(docker compose version --short 2>/dev/null) &&
     dpkg --compare-versions "${version#v}" ge 2.20
 }
+docker_packages_available() {
+  local package
+  for package in "$@"; do
+    # APT 可能识别其他软件包引用的名称，但没有可安装的候选版本。
+    LC_ALL=C apt-cache policy "$package" |
+      awk '$1 == "Candidate:" && NF == 2 && $2 != "(none)" { found = 1 } END { exit !found }' || return 1
+  done
+}
 docker_packages=()
 if ! command -v docker >/dev/null; then
   docker_packages=(docker-ce docker-ce-cli containerd.io docker-compose-plugin)
@@ -77,10 +85,11 @@ fi
 if [[ ${#docker_packages[@]} -gt 0 ]]; then
   progress '安装 Docker 或 Compose'
   prepare_apt
-  if ! apt-cache show "${docker_packages[0]}" >/dev/null 2>&1; then
+  if ! docker_packages_available "${docker_packages[@]}"; then
     docker_repo="https://download.docker.com/linux/$ID"
     docker_sources=/etc/apt/sources.list.d/docker.sources
     [[ ! -e $docker_sources && ! -L $docker_sources ]] || fail "现有 $docker_sources 未提供所需软件包，请检查 Docker 软件源。"
+    progress '添加 Docker 官方软件源'
     curl "${curl_opts[@]}" "$docker_repo/gpg" -o "$work/docker.asc"
     install -d -m 0755 /etc/apt/keyrings
     install -m 0644 "$work/docker.asc" /etc/apt/keyrings/docker.asc
@@ -93,6 +102,7 @@ Architectures: $arch
 Signed-By: /etc/apt/keyrings/docker.asc
 EOF
     apt-get update
+    docker_packages_available "${docker_packages[@]}" || fail "Docker 官方源未提供所需软件包，请检查 $docker_sources 和上面的 APT 输出。"
   fi
   install_apt "${docker_packages[@]}"
 fi

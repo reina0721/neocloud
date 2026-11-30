@@ -19,6 +19,8 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 安装中断时可用原命令重试。用 `--version vX.Y.Z` 可选择其他附件齐全的正式标签。在线入口通过 GitHub 仓库取得引导脚本，再用固定摘要核对 Cosign，并按所选标签验签后执行 Release 安装器。其他 Linux 发行版可按发行版指引手动准备 Docker、Compose 和 Cosign，再按[签名附件安装流程](#自动化与离线安装)操作。[Docker 安装说明](https://docs.docker.com/engine/install/)
 
+缺少可安装的 Docker 软件包时，脚本会添加 Docker 官方 APT 源。若已有 `docker.sources` 却仍找不到候选版本，脚本会提示检查现有源配置。[Docker Debian 安装说明](https://docs.docker.com/engine/install/debian/) · [Docker Ubuntu 安装说明](https://docs.docker.com/engine/install/ubuntu/)
+
 保留原 CloudDrive 实例的数据和配置。安装 NeoCloud 时选择独立的目录、数据位置与端口。Windows 和 Linux 还可以运行[原生整包](backend-archive.md#运行原生-go-与-web-整包)或[从源码构建 Go 与 Node 本机包](#构建与进程)。Linux 服务器也可[在本机构建 Docker 镜像](#从源码部署)。
 
 | 项目 | 上例的实际位置或名称 |
