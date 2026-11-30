@@ -11,13 +11,27 @@ async function resetAll(page: Page) {
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
 }
 
+async function enterManagement(page: Page) {
+  await page
+    .getByRole('navigation', { name: '个人中心导航', exact: true })
+    .getByRole('link', { name: '进入管理面板', exact: true })
+    .click();
+  await expect(page).toHaveURL('/workspace');
+}
+
+async function openManagementPage(page: Page, name: string, path: string) {
+  await page
+    .getByRole('navigation', { name: '主导航', exact: true })
+    .getByRole('link', { name, exact: true })
+    .click();
+  await expect(page).toHaveURL(path);
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+}
+
 test('顶部页面标签默认关：不显示标签条', async ({ page }) => {
   await resetAll(page);
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '参考资源', exact: true })
-    .click();
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await enterManagement(page);
+  await openManagementPage(page, '参考资源', '/reference-resources');
   await expect(page.getByRole('navigation', { name: '页面标签' })).not.toBeVisible();
 });
 
@@ -30,33 +44,26 @@ test('开启 顶部页面标签：访问页面显示标签、可切换与关闭'
   await enabled.focus();
   await page.keyboard.press('Space');
   await expect(enabled).toBeChecked();
-  await page.waitForTimeout(300);
 
-  // 访问参考资源列表 → 标签条出现含当前页。
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '参考资源', exact: true })
-    .click();
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
+  await enterManagement(page);
+  await openManagementPage(page, '参考资源', '/reference-resources');
   const strip = page.getByRole('navigation', { name: '页面标签' });
-  await expect(strip).toBeVisible();
-  await expect(strip.getByRole('button', { name: '参考资源', exact: true })).toBeVisible();
+  const resources = strip.getByRole('button', { name: '参考资源', exact: true });
+  await expect(resources).toHaveAttribute('aria-current', 'page');
 
-  // SPA 访问设置 → 设置标签也打开。
-  const nav = page.getByRole('navigation', { name: '主导航' });
-  await nav.getByRole('link', { name: '个人偏好', exact: true }).click();
-  await page.waitForURL(/\/settings/);
-  const strip2 = page.getByRole('navigation', { name: '页面标签' });
-  await expect(strip2.getByRole('button', { name: '外观', exact: true })).toBeVisible();
-  await expect(strip2.getByRole('button', { name: '参考资源', exact: true })).toBeVisible();
+  await openManagementPage(page, '分析', '/analytics');
+  const analytics = strip.getByRole('button', { name: '分析', exact: true });
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
+  await resources.click();
+  await expect(page).toHaveURL('/reference-resources');
+  await expect(resources).toHaveAttribute('aria-current', 'page');
+  await analytics.click();
+  await expect(page).toHaveURL('/analytics');
 
-  // 关闭参考资源标签 → 消失。
-  await strip2.getByRole('button', { name: '关闭 参考资源' }).click();
-  await expect(
-    page
-      .getByRole('navigation', { name: '页面标签' })
-      .getByRole('button', { name: '参考资源', exact: true }),
-  ).not.toBeVisible();
+  await strip.getByRole('button', { name: '关闭 参考资源', exact: true }).click();
+  await expect(resources).toHaveCount(0);
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL('/analytics');
 });
 
 test('关闭当前激活标签按策略导航到最近其他标签（默认 recent）', async ({ page }) => {
@@ -68,31 +75,19 @@ test('关闭当前激活标签按策略导航到最近其他标签（默认 rece
   await enabled.focus();
   await page.keyboard.press('Space');
   await expect(enabled).toBeChecked();
-  await page.waitForTimeout(300);
 
-  // 访问设置根（导航叶子入口 → 记 tab）与参考资源并激活后者。
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '个人偏好', exact: true })
-    .click();
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  await page.waitForTimeout(400);
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '参考资源', exact: true })
-    .click();
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  await page.waitForTimeout(600);
-  // 当前激活 = 参考资源；关闭它 → 导航到另一标签 设置（recent）。
+  await enterManagement(page);
+  await openManagementPage(page, '分析', '/analytics');
   const strip = page.getByRole('navigation', { name: '页面标签' });
-  await expect(strip.getByRole('button', { name: '参考资源', exact: true })).toBeVisible();
-  await strip.getByRole('button', { name: '关闭 参考资源' }).click();
-  await expect(page).toHaveURL(/\/settings/);
-  await expect(
-    page
-      .getByRole('navigation', { name: '页面标签' })
-      .getByRole('button', { name: '参考资源', exact: true }),
-  ).not.toBeVisible();
+  const analytics = strip.getByRole('button', { name: '分析', exact: true });
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
+  await openManagementPage(page, '参考资源', '/reference-resources');
+  const resources = strip.getByRole('button', { name: '参考资源', exact: true });
+  await expect(resources).toHaveAttribute('aria-current', 'page');
+  await strip.getByRole('button', { name: '关闭 参考资源', exact: true }).click();
+  await expect(page).toHaveURL('/analytics');
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
+  await expect(resources).toHaveCount(0);
 });
 
 test('关闭后跳转策略选择器存在并持久化（右邻优先）', async ({ page }) => {
@@ -122,31 +117,17 @@ test('恢复上次打开的标签：重载后标签保持（默认关时清除�
     await page.keyboard.press('Space');
     await expect(sw).toBeChecked();
   }
-  await page.waitForTimeout(300);
-  // 访问两个页面（均为导航入口叶子：参考资源根 + 设置）。
-  await page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '参考资源', exact: true })
-    .click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: '参考资源', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole('navigation', { name: '页面标签' })
-      .getByRole('button', { name: '参考资源', exact: true }),
-  ).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  const nav = page.getByRole('navigation', { name: '主导航' });
-  await nav.getByRole('link', { name: '个人偏好', exact: true }).click();
-  await page.waitForURL(/\/settings/);
-  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  await page.waitForTimeout(600);
+  await enterManagement(page);
+  await openManagementPage(page, '参考资源', '/reference-resources');
+  const strip = page.getByRole('navigation', { name: '页面标签' });
+  const resources = strip.getByRole('button', { name: '参考资源', exact: true });
+  await expect(resources).toHaveAttribute('aria-current', 'page');
+  await openManagementPage(page, '分析', '/analytics');
+  const analytics = strip.getByRole('button', { name: '分析', exact: true });
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
   // 重载 → 两个标签都恢复。
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  const strip = page.getByRole('navigation', { name: '页面标签' });
-  await expect(strip).toBeVisible();
-  await expect(strip.getByRole('button', { name: '参考资源', exact: true })).toBeVisible();
-  await expect(strip.getByRole('button', { name: '外观', exact: true })).toBeVisible();
+  await expect(resources).toBeVisible();
+  await expect(analytics).toHaveAttribute('aria-current', 'page');
 });
