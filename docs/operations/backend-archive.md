@@ -245,7 +245,7 @@ try {
 
 ### 更新与备份恢复
 
-系统所有者在「系统更新」检查版本、升级、取消或兼容回退，整包同时切换 Go 和 Web。也可使用下文的 `neocloud update` 命令。只接受与当前版本和提交匹配的签名候选。迁移、交接阶段和回退条件详见[原生托管实例在线迁移](https://github.com/reina0721/neocloud/blob/main/docs/operations/migration-and-rollback.md#原生托管实例在线迁移)。
+系统所有者在「系统更新」检查版本、升级、取消或兼容回退，整包同时切换 Go 和 Web。也可使用下文的 `neocloud update` 命令。宿主优先检查最接近当前版本的新版，只接受与当前版本和提交匹配的签名候选。落后多个版本时，每次完成一次兼容更新，再从同一页面继续更新。迁移、交接阶段和回退条件详见[原生托管实例在线迁移](https://github.com/reina0721/neocloud/blob/main/docs/operations/migration-and-rollback.md#原生托管实例在线迁移)。
 
 默认实例的 SQLite 在 `.data/app.db`，文件在 `.data/storage/`，传输暂存在 `.data/file-transfers/`。备份完整实例时先通过前台 Ctrl+C 或服务管理器停服，等 Go 宿主和业务进程退出。将整个实例目录复制到独立存储，包含 `config.yaml`、`.data/`、语言文件、原始启动程序和隐藏目录 `.native-upgrade/`。若数据库、文件或传输目录在实例外，单独备份对应位置。操作前确认备份能读取，再启动服务。
 

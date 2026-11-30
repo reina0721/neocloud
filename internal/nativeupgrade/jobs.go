@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/reina0721/neocloud/internal/deployment"
@@ -195,8 +196,9 @@ func (h *host) resolve(ctx context.Context, state State, old *child, job Job) (d
 			return deployment.NativeTarget{Manifest: deployment.NativeManifest{Version: state.Current}}, nil, nil
 		}
 	}
-	// Limit automatic staging. Operators can supply an exact release to search farther back.
-	for _, version := range versions[:min(len(versions), 3)] {
+	// Discovery orders releases newest first. Start near the running version so
+	// distant releases cannot crowd a compatible successor out of the staging budget.
+	for _, version := range slices.Backward(versions[max(0, len(versions)-3):]) {
 		if !deployment.NewerStableVersion(version, state.Current) {
 			return deployment.NativeTarget{}, nil, errors.New("应用升级只接受较新的正式版")
 		}
