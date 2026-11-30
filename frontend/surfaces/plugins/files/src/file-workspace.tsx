@@ -472,7 +472,7 @@ export function FileWorkspace({
         ))}
         {!rail ? (
           <div data-file-pins-region className={mobile ? 'pt-3 pb-2' : 'pt-2 pb-1'}>
-            <PinnedLinks refreshKey={revision} onNavigate={close} />
+            <PinnedLinks currentParent={directoryParent} refreshKey={revision} onNavigate={close} />
           </div>
         ) : null}
       </nav>

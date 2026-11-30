@@ -10,9 +10,11 @@ import type { Pin, PinListing, PinTarget } from '../../../src/files/navigation';
 export function PinnedLinks({
   refreshKey = 0,
   onNavigate,
+  currentParent,
 }: {
   refreshKey?: number;
   onNavigate?: () => void;
+  currentParent?: string | undefined;
 }) {
   const nav = useFileNavigation(),
     files = useFiles(),
@@ -78,39 +80,48 @@ export function PinnedLinks({
         <p className="text-xs text-ink-muted">{t('files.navigation.emptyPins')}</p>
       ) : null}
       <ul className="space-y-1">
-        {snapshot?.items.map((pin) => (
-          <li key={pin.id}>
-            {pin.available ? (
-              <a
-                className="block break-words rounded-control px-2 py-1.5 hover:bg-surface-muted"
-                href={nav.pinHref(pin)}
-                target={pin.targetKind === 'shortcut' ? '_blank' : undefined}
-                rel={pin.targetKind === 'shortcut' ? 'noopener noreferrer' : undefined}
-                onClick={(event) => {
-                  if (
-                    pin.targetKind === 'folder' &&
-                    !event.ctrlKey &&
-                    !event.metaKey &&
-                    !event.shiftKey &&
-                    !event.altKey &&
-                    event.button === 0
-                  ) {
-                    event.preventDefault();
-                    files.openFolder(pin.targetId);
-                    onNavigate?.();
-                  }
-                }}
-              >
-                {label(pin)}
-                {pin.locked ? ' 🔒' : ''}
-              </a>
-            ) : (
-              <span className="block break-words px-2 py-2 text-ink-muted">
-                {label(pin)} · {t('files.navigation.unavailablePin')}
-              </span>
-            )}
-          </li>
-        ))}
+        {snapshot?.items.map((pin) => {
+          const name = label(pin);
+          const current = pin.targetKind === 'folder' && pin.targetId === currentParent;
+          const rowLabel = pin.available
+            ? name
+            : name + ' · ' + t('files.navigation.unavailablePin');
+          return (
+            <li key={pin.id}>
+              {pin.available ? (
+                <a
+                  className={`flex min-w-0 items-center gap-1 rounded-control px-2 py-1.5 ${current ? 'bg-brand-soft font-semibold text-brand' : 'hover:bg-surface-muted'}`}
+                  href={nav.pinHref(pin)}
+                  target={pin.targetKind === 'shortcut' ? '_blank' : undefined}
+                  rel={pin.targetKind === 'shortcut' ? 'noopener noreferrer' : undefined}
+                  aria-current={current ? 'page' : undefined}
+                  title={rowLabel}
+                  onClick={(event) => {
+                    if (
+                      pin.targetKind === 'folder' &&
+                      !event.ctrlKey &&
+                      !event.metaKey &&
+                      !event.shiftKey &&
+                      !event.altKey &&
+                      event.button === 0
+                    ) {
+                      event.preventDefault();
+                      files.openFolder(pin.targetId);
+                      onNavigate?.();
+                    }
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{rowLabel}</span>
+                  {pin.locked ? <span className="shrink-0">🔒</span> : null}
+                </a>
+              ) : (
+                <span className="block truncate px-2 py-2 text-ink-muted" title={rowLabel}>
+                  {rowLabel}
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {managing ? (
         <DialogSurface

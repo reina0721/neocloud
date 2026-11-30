@@ -82,7 +82,7 @@ test('F481–F491：单项菜单、多选、目标冲突、持久 ZIP 和结果�
     await expect(checkbox).toBeChecked();
   }
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true }).click();
+  await fileSubmenuAction(page, '归档与链接', '创建 ZIP 压缩包');
   await expect(name).toHaveValue('archive.zip');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
 

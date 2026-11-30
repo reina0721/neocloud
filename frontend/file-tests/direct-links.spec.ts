@@ -1,4 +1,4 @@
-import { readPreviewAccess, fileEntryAction } from './reading-fixture';
+import { readPreviewAccess, fileEntryAction, fileSubmenuAction } from './reading-fixture';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -60,7 +60,7 @@ test('单项和批量获取直链、复制、管理与撤销', async ({ page, co
     await expect(selection).toBeChecked();
   }
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '获取直链', exact: true }).click();
+  await fileSubmenuAction(page, '归档与链接', '获取直链');
   await issue.getByRole('button', { name: '生成直链', exact: true }).click();
   await expect(issue.getByRole('link')).toHaveCount(2);
   await issue.getByRole('button', { name: '复制全部链接', exact: true }).click();

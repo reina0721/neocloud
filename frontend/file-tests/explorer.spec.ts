@@ -191,6 +191,18 @@ test('文件右键在单项与多选间切换，并支持各视图与两级键�
   await expect(batch.getByRole('menuitem', { name: '移动', exact: true })).toBeVisible();
   await expect(batch.getByRole('menuitem', { name: '重命名', exact: true })).toHaveCount(0);
   await expect(batch.getByRole('menuitem', { name: '分享', exact: true })).toHaveCount(0);
+  await expect(batch.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true })).toHaveCount(
+    0,
+  );
+  const batchArchives = batch.getByRole('menuitem', { name: '归档与链接', exact: true });
+  await batchArchives.press('ArrowRight');
+  const batchArchiveMenu = page.getByRole('menu', { name: '归档与链接', exact: true });
+  await expect(
+    batchArchiveMenu.getByRole('menuitem', { name: '创建 ZIP 压缩包', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(batchArchiveMenu).toBeHidden();
+  await expect(batchArchives).toBeFocused();
   await page.mouse.click(8, 8);
   await expect(batch).toBeHidden();
   await expect(checkbox(f.from.name)).toBeChecked();

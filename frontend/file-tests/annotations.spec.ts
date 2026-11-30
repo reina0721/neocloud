@@ -233,7 +233,7 @@ test('批量标签冲突不部分写入，标签与属性组合检索可恢复',
   };
   await select();
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '批量添加标签', exact: true }).click();
+  await fileSubmenuAction(page, '标签', '批量添加标签');
   let dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '添加标签', exact: true }).click();
   await dialog.getByLabel('标签 1 名称', { exact: true }).fill(shared);
@@ -260,7 +260,7 @@ test('批量标签冲突不部分写入，标签与属性组合检索可恢复',
   await expect(page.getByText('已选择 2 项', { exact: true })).toHaveCount(0);
   await select();
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '批量添加标签', exact: true }).click();
+  await fileSubmenuAction(page, '标签', '批量添加标签');
   dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '添加标签', exact: true }).click();
   await dialog.getByLabel('标签 1 名称', { exact: true }).fill(shared);
@@ -278,7 +278,7 @@ test('批量标签冲突不部分写入，标签与属性组合检索可恢复',
   expect(annotation.tags.some((tag) => tag.name === '并发-' + value.suffix)).toBe(true);
   await select();
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '批量移除标签', exact: true }).click();
+  await fileSubmenuAction(page, '标签', '批量移除标签');
   dialog = page.getByRole('dialog');
   await dialog.getByLabel('标签名称', { exact: true }).fill(shared);
   await dialog.getByLabel('标签名称', { exact: true }).press('Enter');
@@ -409,7 +409,7 @@ test('副本与回收保留整理信息，画廊按本屏加载且可批量整�
     .getByRole('button', { name: image.name, exact: true })
     .click({ modifiers: ['Control'] });
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await page.getByRole('menuitem', { name: '批量添加标签', exact: true }).click();
+  await fileSubmenuAction(page, '标签', '批量添加标签');
   dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: '添加标签', exact: true }).click();
   await dialog.getByLabel('标签 1 名称', { exact: true }).fill('画廊-' + value.suffix);
@@ -440,7 +440,13 @@ test('副本与回收保留整理信息，画廊按本屏加载且可批量整�
     .getByRole('button', { name: image.name, exact: true })
     .click({ modifiers: ['Control'] });
   await page.getByRole('button', { name: '更多操作', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: '批量添加标签', exact: true })).toBeDisabled();
+  await page.getByRole('menuitem', { name: '标签', exact: true }).click();
+  const tagsMenu = page.getByRole('menu', { name: '标签', exact: true });
+  await expect(
+    tagsMenu.getByRole('menuitem', { name: '批量添加标签', exact: true }),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(tagsMenu).toBeHidden();
   await page.keyboard.press('Escape');
   await page.unroute('**/native/files/annotations/summaries**');
   await fileCollectionAction(page, '刷新');

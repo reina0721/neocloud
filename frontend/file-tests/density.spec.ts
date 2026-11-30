@@ -288,6 +288,7 @@ test('英文深色与超宽屏保留工具、网格和无障碍', async ({ page 
 test('F307：多个真实固定项独立滚动并可打开', async ({ page }, info) => {
   const folderIds: string[] = [];
   const suffix = randomUUID().slice(0, 6);
+  const longPinName = '固定滚动-' + suffix + '-' + '很长的固定目录名称'.repeat(4);
   const mutatePin = async (targetId: string, action: 'add' | 'remove') =>
     page.evaluate(
       async ({ targetId, remove }) => {
@@ -318,15 +319,21 @@ test('F307：多个真实固定项独立滚动并可打开', async ({ page }, in
     for (let index = 0; index < 8; index++) {
       const folder = await create(page, '/folders', {
         parentId: fixture.empty,
-        name: '固定滚动-' + suffix + '-' + index,
+        name: index === 7 ? longPinName : '固定滚动-' + suffix + '-' + index,
       });
       folderIds.push(folder.id);
       await mutatePin(folder.id, 'add');
     }
     await page.reload();
     const region = page.locator('[data-file-pins-region]');
-    const last = region.getByRole('link', { name: '固定滚动-' + suffix + '-7', exact: true });
+    const last = region.getByRole('link', { name: longPinName, exact: true });
+    const label = last.getByText(longPinName, { exact: true });
     await expect(last).toBeVisible();
+    await expect(last).not.toHaveAttribute('aria-current', 'page');
+    await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+    await expect
+      .poll(() => label.evaluate((element) => element.scrollWidth > element.clientWidth))
+      .toBe(true);
     await expect
       .poll(() => region.evaluate((element) => element.scrollHeight > element.clientHeight))
       .toBe(true);
@@ -337,6 +344,7 @@ test('F307：多个真实固定项独立滚动并可打开', async ({ page }, in
     await page.screenshot({ path: info.outputPath('pinned-links-scroll.png') });
     await last.click();
     await expect(page).toHaveURL(new RegExp('parent=' + folderIds.at(-1)));
+    await expect(last).toHaveAttribute('aria-current', 'page');
   } catch (error) {
     failures.push(error);
   }

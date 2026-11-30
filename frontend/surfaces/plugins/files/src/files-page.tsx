@@ -12,6 +12,7 @@ import {
   type MenuAction,
   type MenuContextAnchor,
   type MenuGroup,
+  type MenuSubmenu,
 } from '@neocloud/ui-adapter/menu-button';
 import { DialogSurface, DrawerSurface } from '@neocloud/ui-adapter/overlays';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
@@ -1252,8 +1253,8 @@ export function FilesPage({
     },
   } satisfies Record<string, MenuAction>;
 
-  const selectionActions: readonly MenuAction[] = trash
-    ? [fileActions.restore, { ...fileActions.purge, disabled: loading || navigating }]
+  const selectionPrimaryActions: readonly MenuAction[] = trash
+    ? [fileActions.restore]
     : [
         {
           ...fileActions.download,
@@ -1264,25 +1265,60 @@ export function FilesPage({
         fileActions.move,
         { ...fileActions.queueCopy, disabled: clipboard.pending || hasSelectedShortcut },
         { ...fileActions.queueCut, disabled: clipboard.pending || hasSelectedShortcut },
-        { ...fileActions.zip, disabled: hasSelectedShortcut },
-        ...(targets.every((entry) => entry.kind === 'file')
-          ? [{ ...fileActions.directLinks, disabled: targets.length > directLinkBatchLimit }]
-          : []),
-        {
-          id: 'batch-add-tags',
-          label: t('files.annotations.batchAdd'),
-          icon: <Tag className="size-4" />,
-          disabled: tagActionsDisabled,
-        },
-        {
-          id: 'batch-remove-tags',
-          label: t('files.annotations.batchRemove'),
-          icon: <Tag className="size-4" />,
-          disabled: tagActionsDisabled,
-        },
-        fileActions.remove,
       ];
+  const selectionSubmenus: readonly MenuSubmenu[] = trash
+    ? []
+    : [
+        {
+          id: 'selection-archive-links',
+          label: t('files.explorer.menuArchiveLinks'),
+          icon: <Archive className="size-4" />,
+          options: [
+            { ...fileActions.zip, disabled: hasSelectedShortcut },
+            ...(targets.every((entry) => entry.kind === 'file')
+              ? [{ ...fileActions.directLinks, disabled: targets.length > directLinkBatchLimit }]
+              : []),
+          ],
+        },
+        {
+          id: 'selection-tags',
+          label: t('files.annotations.tags'),
+          icon: <Tag className="size-4" />,
+          options: [
+            {
+              id: 'batch-add-tags',
+              label: t('files.annotations.batchAdd'),
+              disabled: tagActionsDisabled,
+            },
+            {
+              id: 'batch-remove-tags',
+              label: t('files.annotations.batchRemove'),
+              disabled: tagActionsDisabled,
+            },
+          ],
+        },
+      ];
+  const selectionDangerAction = trash
+    ? { ...fileActions.purge, disabled: loading || navigating }
+    : fileActions.remove;
+  const selectionActions = [
+    ...selectionPrimaryActions,
+    ...selectionSubmenus.flatMap(({ options }) => options),
+    selectionDangerAction,
+  ];
   const selectionLabel = t('files.selected', { count: targets.length });
+  const selectionGroups: readonly MenuGroup[] = [
+    {
+      id: 'selection',
+      label: selectionLabel,
+      items: [...selectionPrimaryActions, ...selectionSubmenus],
+    },
+    {
+      id: 'danger',
+      label: t('files.explorer.menuDanger'),
+      items: [selectionDangerAction],
+    },
+  ];
 
   function itemActionGroups(entry: FileEntry): readonly MenuGroup[] {
     const file = entry.kind === 'file';
@@ -1442,7 +1478,7 @@ export function FilesPage({
     const batch = menu?.scope === 'selection';
     const actionsFor = t('files.actionsFor', { name: entry.name });
     const content = batch
-      ? { groups: [{ id: 'selection', label: selectionLabel, items: selectionActions }] }
+      ? { groups: selectionGroups }
       : trash
         ? {
             items: [
@@ -1590,7 +1626,7 @@ export function FilesPage({
                         ) : null}
                       </span>
                       <div className="hidden items-center gap-1 @min-[48rem]:flex">
-                        {selectionActions
+                        {selectionPrimaryActions
                           .filter(({ id }) => ['download', 'move', 'share', 'restore'].includes(id))
                           .map(({ id, label, icon, disabled }) => (
                             <IconAction
@@ -1692,16 +1728,9 @@ export function FilesPage({
                         label={<MoreHorizontal className="size-4" />}
                         triggerVariant="icon"
                         triggerSize="sm"
+                        submenuLayout={roomyCollection ? 'adjacent' : 'stacked'}
                         groups={[
-                          ...(hasSelection
-                            ? [
-                                {
-                                  id: 'selection',
-                                  label: t('files.explorer.selection'),
-                                  items: selectionActions,
-                                },
-                              ]
-                            : []),
+                          ...(hasSelection ? selectionGroups : []),
                           {
                             id: 'tools',
                             label: t('files.explorer.menuActions'),
