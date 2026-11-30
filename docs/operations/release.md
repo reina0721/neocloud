@@ -14,6 +14,8 @@
 
 发布前在本地对 main 目标提交执行[完整验收](../development/validation.md#准备与完整回归)，记录通过的提交 SHA，审阅版本差异、发布说明、许可和迁移恢复步骤。已发布的 tag 保持原位。源码修复使用新版本，本地准备阶段只生成候选产物。
 
+维护者可将候选 SHA 推送到 `release-candidate/**` 分支，触发与手动入口相同的完整 `Quality`。核对通过记录的提交 SHA 后，再按正式发布流程处理标签。[候选分支命令与验证范围](../development/validation.md#ci)
+
 ## 本地 release candidate
 
 先安装固定版本工具，再构建本地候选：
@@ -47,7 +49,7 @@ Linux 使用 `scripts/install-tools.sh` 与 `scripts/release-local.sh`。工具�
 
 读取待发布 draft 时，使用具有仓库写权限的工作流令牌分页调用 [List releases](https://docs.github.com/en/rest/releases/releases#list-releases)，通过 `gh api --paginate --slurp` 收集所有页面，再按 tag 精确选择唯一的正式版本 draft；缺失、重复或状态不符均终止发布。`GET /releases/tags/{tag}` 只查询已发布版本，不能用于发布前的 draft 附件验收。
 
-手动 `Quality` 保留 govulncheck、gosec 与完整 Git 历史的 Gitleaks。协议规定的 SHA-1、随机 nonce API、公开权限标识和工具生成源码权限等静态误报，必须在对应语句说明依据，规则仍按全局范围执行。Gitleaks 对公开迁移摘要、RFC 测试向量与固定测试 UUID 的例外同时约束路径和值。
+完整 `Quality` 保留 govulncheck、gosec 与完整 Git 历史的 Gitleaks。协议规定的 SHA-1、随机 nonce API、公开权限标识和工具生成源码权限等静态误报，必须在对应语句说明依据，规则仍按全局范围执行。Gitleaks 对公开迁移摘要、RFC 测试向量与固定测试 UUID 的例外同时约束路径和值。
 
 发布包含独立 Go、原生 Go 与 Web 整包，以及配对的 Docker 镜像。构建和迁移分别见 [原生部署](backend-archive.md) 和 [Docker 安装](neocloud-deployment.md)。
 

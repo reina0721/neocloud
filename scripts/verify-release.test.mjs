@@ -30,16 +30,23 @@ function triggers(workflow) {
   return [...body.matchAll(/^  ([a-z_]+):/gm)].map((match) => match[1]);
 }
 
-test("自动源码检查收敛到主分支和 PR，完整矩阵由维护者按需运行", async () => {
+test("候选分支推送与手动 Quality 共用完整门禁，主分支和 PR 保留日常范围", async () => {
   const quality = await readWorkflow("quality");
   assert.deepEqual(triggers(quality), ["push", "pull_request", "workflow_dispatch"]);
-  assert.match(quality, /^    branches: \[main\]$/m);
-  for (const job of ["windows", "linux", "webui-windows", "webui-linux", "security"]) {
+  assert.match(quality, /^    branches: \[main, 'release-candidate\/\*\*'\]$/m);
+  assert.match(
+    quality,
+    /^  VALIDATION_FULL: &full-quality \$\{\{ github\.event_name == 'workflow_dispatch' \|\| \(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/heads\/release-candidate\/'\)\) \}\}$/m,
+  );
+  assert.match(quality, /^      - name: Test repository and release controls\n        if: \*full-quality$/m);
+  const fullJobs = ["windows", "linux", "webui-windows", "webui-linux", "docs-windows", "docs-linux", "security"];
+  for (const job of fullJobs) {
     assert.match(
       quality,
-      new RegExp(`^  ${job}:\\n    if: github\\.event_name == 'workflow_dispatch'$`, "m"),
+      new RegExp(`^  ${job}:\\n    if: \\*full-quality$`, "m"),
     );
   }
+  assert.match(quality, /^  changes:\n    if: github\.event_name == 'pull_request'$/m);
   assert.match(quality, /oasdiff breaking/);
   assert.match(quality, /openapi-breaking:[\s\S]*?github\.event_name == 'pull_request'/);
   for (const name of ["database", "container", "visual-review"]) {

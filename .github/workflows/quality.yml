@@ -2,7 +2,7 @@ name: Quality
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release-candidate/**']
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  VALIDATION_FULL: ${{ github.event_name == 'workflow_dispatch' }}
+  VALIDATION_FULL: &full-quality ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-candidate/')) }}
 
 jobs:
   repository:
@@ -37,7 +37,7 @@ jobs:
           go run ./internal/tools/docs-guard
           node scripts/verify-artifacts.mjs
       - name: Test repository and release controls
-        if: github.event_name == 'workflow_dispatch'
+        if: *full-quality
         run: |
           go test ./internal/tools/docs-guard
           GOBIN="${RUNNER_TEMP}/repository-tools" go install github.com/goreleaser/goreleaser/v2@v2.17.1
@@ -64,7 +64,7 @@ jobs:
         run: node scripts/ci-validation.mjs classify
 
   windows:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Windows quality gates
     runs-on: windows-latest
     steps:
@@ -86,7 +86,7 @@ jobs:
         run: node scripts/ci-validation.mjs backend
 
   linux:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Linux quality gates
     runs-on: ubuntu-latest
     steps:
@@ -109,7 +109,7 @@ jobs:
         run: go test ./internal/kernel/config -run '^$' -fuzz '^FuzzJSONObject$' -fuzztime 15s
 
   webui-windows:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Windows frontend quality gates
     runs-on: windows-latest
     steps:
@@ -144,7 +144,7 @@ jobs:
           retention-days: 7
 
   webui-linux:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Linux frontend quality gates
     runs-on: ubuntu-latest
     steps:
@@ -178,7 +178,7 @@ jobs:
           retention-days: 7
 
   docs-windows:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Windows documentation quality gates
     runs-on: windows-latest
     steps:
@@ -200,7 +200,7 @@ jobs:
         run: node scripts/ci-validation.mjs docs
 
   docs-linux:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Linux documentation quality gates
     runs-on: ubuntu-latest
     steps:
@@ -244,7 +244,7 @@ jobs:
           go tool oasdiff breaking tmp/openapi/base.yaml api/openapi.yaml --fail-on ERR
 
   security:
-    if: github.event_name == 'workflow_dispatch'
+    if: *full-quality
     name: Security gates
     runs-on: ubuntu-latest
     steps:
