@@ -1,6 +1,8 @@
 name: Container
 
 on:
+  push:
+    branches: [maintenance-acceptance/public-http]
   workflow_dispatch:
 
 permissions:
@@ -8,6 +10,7 @@ permissions:
 
 jobs:
   smoke:
+    if: github.event_name == 'workflow_dispatch'
     name: Distroless runtime smoke / ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -35,6 +38,7 @@ jobs:
       - name: Verify runtime profile
         run: bash scripts/container-smoke.sh neocloud:ci
   web-smoke:
+    if: github.event_name == 'workflow_dispatch'
     name: Standalone web runtime smoke
     runs-on: ubuntu-latest
     steps:
@@ -53,3 +57,90 @@ jobs:
             if (fs.statSync("/usr/share/licenses/neocloud/" + file).size === 0) throw new Error("empty license: " + file);
           const inventory = JSON.parse(fs.readFileSync("/usr/share/licenses/neocloud/third-party/node/inventory.json", "utf8"));
           if (!inventory.some(pkg => pkg.name === "next" && pkg.files.length)) throw new Error("missing dependency licenses");'
+  public-http-upgrade:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/maintenance-acceptance/public-http' && !github.event.deleted
+    name: Signed public HTTP upgrade / linux-amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_REPO: reina0721/neocloud
+      BASELINE_TAG: v0.4.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Resolve the official stable upgrade target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          target=$(gh release view --json tagName --jq .tagName)
+          if [[ ! $target =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || $target == "$BASELINE_TAG" ]]; then
+            printf '::error::公开 HTTP 升级验收需要与基准 %s 不同的正式版本，实际为 %s。\n' "$BASELINE_TAG" "$target"
+            exit 1
+          fi
+          printf 'TARGET_TAG=%s\n' "$target" >> "$GITHUB_ENV"
+          printf '验收正式版本 %s → %s。\n' "$BASELINE_TAG" "$target"
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Verify the gateway approval protocol
+        run: go test ./internal/deployment -run '^TestUpgradeIntentUnixApproval$' -count=1
+      - name: Download the pinned signed releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for tag in "$BASELINE_TAG" "$TARGET_TAG"; do
+            directory="$RUNNER_TEMP/neocloud-maintenance-releases/$tag"
+            mkdir -p "$directory"
+            assets=(
+              install.sh checksums.txt checksums.txt.sigstore.json version.txt
+              "neocloud_${tag}_linux_amd64_docker.tar.gz"
+              "neocloud-maintenance_${tag}_linux_amd64"
+            )
+            patterns=()
+            for asset in "${assets[@]}"; do
+              patterns+=(--pattern "$asset")
+            done
+            gh release download "$tag" --dir "$directory" "${patterns[@]}"
+            for asset in "${assets[@]}"; do
+              if [[ ! -s "$directory/$asset" ]]; then
+                printf '::error::正式版 %s 缺少验收附件 %s。\n' "$tag" "$asset"
+                exit 1
+              fi
+            done
+          done
+      - name: Build the maintenance tool and prepare Sigstore trust
+        run: |
+          tools="$RUNNER_TEMP/neocloud-maintenance-tools"
+          mkdir -p "$tools"
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$tools/neocloud-maintenance" ./cmd/neocloud-maintenance
+          GOBIN="$tools" go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.5
+          NEOCLOUD_COSIGN="$tools/cosign" bash scripts/prepare-offline-trust.sh "$RUNNER_TEMP/neocloud-maintenance-trust"
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.11.1
+      - name: Prepare pnpm and headless Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: &maintenance-browsers ${{ runner.temp }}/neocloud-maintenance-chromium
+        run: |
+          pnpm_root="$RUNNER_TEMP/neocloud-maintenance-pnpm"
+          npm install --prefix "$pnpm_root" --no-package-lock --no-save pnpm@10.22.0
+          pnpm="$pnpm_root/node_modules/.bin/pnpm"
+          "$pnpm" --dir frontend install --frozen-lockfile
+          "$pnpm" --dir frontend exec playwright install --with-deps --only-shell chromium
+      - name: Verify the signed upgrade with Docker, systemd and Chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: *maintenance-browsers
+        run: |
+          releases="$RUNNER_TEMP/neocloud-maintenance-releases"
+          tools="$RUNNER_TEMP/neocloud-maintenance-tools"
+          sudo -- env NEOCLOUD_COSIGN="$tools/cosign" \
+            NEOCLOUD_OFFLINE_TRUST_DIR="$RUNNER_TEMP/neocloud-maintenance-trust" \
+            PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+            "$(command -v node)" scripts/test-docker-maintenance.mjs \
+            --tool "$tools/neocloud-maintenance" --public-upgrade \
+            --baseline "$releases/$BASELINE_TAG" --baseline-version "$BASELINE_TAG" \
+            --candidate "$releases/$TARGET_TAG" --version "$TARGET_TAG"

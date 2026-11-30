@@ -27,6 +27,7 @@ const { values } = parseArgs({
     baseline: { type: "string" },
     "baseline-version": { type: "string" },
     tool: { type: "string" },
+    "public-upgrade": { type: "boolean" },
   },
 });
 assert.equal(process.getuid(), 0, "需要宿主机 systemd 管理权限");
@@ -36,12 +37,21 @@ const candidate = resolve(values.candidate);
 const version = values.version;
 const baseline = values.baseline && resolve(values.baseline);
 const baselineVersion = values["baseline-version"] ?? version;
+const publicUpgrade = values["public-upgrade"] === true;
+if (publicUpgrade)
+  assert.ok(
+    baseline && values.tool && version !== baselineVersion,
+    "公网升级验收需要两个已发布版本和待验收的维护工具",
+  );
 const trustDir = process.env.NEOCLOUD_OFFLINE_TRUST_DIR;
 assert.ok(trustDir, "需要独立提供 NEOCLOUD_OFFLINE_TRUST_DIR");
 const cosign = process.env.NEOCLOUD_COSIGN ?? "cosign";
 const arch = process.arch === "x64" ? "amd64" : process.arch;
 assert.match(arch, /^(amd64|arm64)$/);
-const tool = resolve(values.tool ?? join(candidate, `neocloud-maintenance_${version}_linux_${arch}`));
+const tool = resolve(
+  values.tool ??
+    join(candidate, `neocloud-maintenance_${version}_linux_${arch}`),
+);
 const sandbox = await mkdtemp(join(tmpdir(), "neocloud-maintenance-test-"));
 const root = join(sandbox, "instance");
 const ctrl = join(root, ".control", "maintenance");
@@ -52,6 +62,7 @@ await new Promise((done, fail) =>
 const port = socket.address().port;
 await new Promise((done) => socket.close(done));
 const origin = `http://127.0.0.1:${port}`;
+const publicHost = "maintenance-public.neocloud.test";
 let project;
 let browser;
 let workerOverride;
@@ -174,17 +185,110 @@ async function restorePoint(page, id) {
   await details.getByRole("button", { name: "恢复此备份" }).click();
 }
 
-async function finishedJob(id, action) {
-  return wait(async () => {
-    const journal = JSON.parse(await read(join(ctrl, "state.json")));
-    const matches = journal.jobs.filter((job) => job.id === id);
-    assert.ok(matches.length <= 1, "同一编号只能有一个持久化维护任务");
-    const job = matches[0];
-    return job?.action === action && job.finished ? job : null;
-  }, `维护任务完成：${action}`);
+async function finishedJob(id, action, limit) {
+  return wait(
+    async () => {
+      const journal = JSON.parse(await read(join(ctrl, "state.json")));
+      const matches = journal.jobs.filter((job) => job.id === id);
+      assert.ok(matches.length <= 1, "同一编号只能有一个持久化维护任务");
+      const job = matches[0];
+      return job?.action === action && job.finished ? job : null;
+    },
+    `维护任务完成：${action}`,
+    limit,
+  );
 }
 
-try {
+async function publicUpgradeFlow(page, visitor) {
+  const publicOrigin = `http://${publicHost}:${port}`;
+  const publicPage = publicOrigin + "/maintenance";
+  const requestUpgrade = visitor.getByRole("button", {
+    name: "申请升级到最新正式版",
+    exact: true,
+  });
+  await visitor.goto(publicPage);
+  const capabilities = await visitor.evaluate(async () => {
+    const response = await fetch("/maintenance", { method: "HEAD" });
+    return [
+      response.status,
+      response.headers.get("X-NeoCloud-Maintenance-Connection"),
+      response.headers.get("X-NeoCloud-Maintenance-Upgrade-Request"),
+    ];
+  });
+  assert.deepEqual(capabilities, [200, "restricted", "1"]);
+
+  await requestUpgrade.click();
+  await visitor
+    .getByRole("status")
+    .filter({ hasText: "等待系统所有者批准" })
+    .waitFor();
+  const receipt = visitor.url();
+  const id = new URL(receipt).searchParams.get("request");
+  assert.match(id ?? "", /^[0-9a-f]{32}$/);
+  const pending = JSON.parse(await read(join(ctrl, "state.json")));
+  assert.equal(pending.current, baselineVersion);
+  assert.equal(pending.upgradeIntent?.id, id);
+  assert.equal(pending.upgradeIntent?.target, version);
+  assert.equal((pending.jobs ?? []).length, 0, "申请不应创建部署任务");
+  const denied = await visitor.evaluate(async (requestID) => {
+    const body = new URLSearchParams({
+      action: "approve-upgrade",
+      id: requestID,
+      confirm: "approve",
+    });
+    return (await fetch("/maintenance", { method: "POST", body })).status;
+  }, id);
+  assert.equal(denied, 403);
+
+  await visitor.goto(publicPage);
+  await requestUpgrade.click();
+  await visitor
+    .getByRole("status")
+    .filter({ hasText: "等待系统所有者批准" })
+    .waitFor();
+  assert.equal(visitor.url(), receipt, "重复申请返回原凭条");
+
+  await page.goto(origin + "/maintenance");
+  const review = page
+    .getByRole("heading", { name: "待批准的升级", exact: true })
+    .locator("..");
+  await review
+    .getByText(`${baselineVersion} → ${version}`, { exact: false })
+    .waitFor();
+  await review.getByRole("checkbox").check();
+  const [approval] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === origin + "/maintenance" &&
+        response.request().method() === "POST",
+    ),
+    review.getByRole("button", { name: "批准升级", exact: true }).click(),
+  ]);
+  assert.equal(approval.status(), 303);
+  const job = await finishedJob(id, "upgrade", 10 * 60_000);
+  assert.equal(job.phase, "succeeded", job.result);
+  assert.equal(job.publicUpgrade, true);
+  assert.ok(job.backup, "升级应留下完整恢复点");
+  assert.equal(await read(join(root, ".control", "current")), version);
+
+  await visitor.goto(receipt);
+  await visitor.getByRole("status").filter({ hasText: "已完成" }).waitFor();
+  const receiptText = await visitor.locator("main").innerText();
+  assert.ok(!receiptText.includes(job.backup), "公网凭条不能显示恢复点编号");
+}
+
+async function runAcceptance() {
+  if (publicUpgrade) {
+    const response = await fetch(
+      "https://api.github.com/repos/reina0721/neocloud/releases/latest",
+      {
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    assert.equal(response.status, 200, "请先确认官方发布目录可用");
+    const release = await response.json();
+    assert.equal(release.tag_name, version, "此验收的目标必须是当前正式版");
+  }
   const initialBundle = baseline ?? candidate;
   const installer = join(initialBundle, "install.sh");
   const previousRefs = baseline ? imageRefs(baselineVersion) : [];
@@ -215,7 +319,7 @@ try {
       : ["--bind", "127.0.0.1", "--public-url", origin, "--allow-http"]),
     "--release-dir",
     initialBundle,
-    ...(baseline ? [] : ["--trust-dir", trustDir]),
+    ...(baseline && !publicUpgrade ? [] : ["--trust-dir", trustDir]),
     "--version",
     baselineVersion,
   ]);
@@ -292,11 +396,19 @@ try {
   const cfg = JSON.parse(await read(join(ctrl, "gateway.json")));
   assert.match(cfg.upstream, /^127\.0\.0\.1:\d+$/);
   assert.notEqual(cfg.upstream, `127.0.0.1:${port}`);
-  await isolateWorker();
+  if (!publicUpgrade) await isolateWorker();
 
   browser = await chromium.launch({
     executablePath: process.env.NEOCLOUD_CHROMIUM,
-    args: ["--no-sandbox"],
+    args: [
+      "--no-sandbox",
+      ...(publicUpgrade
+        ? [
+            "--no-proxy-server",
+            `--host-resolver-rules=MAP ${publicHost} 127.0.0.1`,
+          ]
+        : []),
+    ],
   });
   const owner = await browser.newContext();
   await owner.addCookies(
@@ -306,6 +418,26 @@ try {
   );
   const page = await owner.newPage();
   const visitor = await browser.newPage();
+  if (publicUpgrade) {
+    await publicUpgradeFlow(page, visitor);
+    assert.equal(await api("/native/files/" + sample.id + "/content"), content);
+    await verifyShare();
+    const running = run("docker", [
+      "ps",
+      "--filter",
+      `label=com.docker.compose.project=${project}`,
+      "--format",
+      "{{.Names}}",
+    ]);
+    assert.deepEqual(running.split("\n").sort(), [
+      `${project}-backend-1`,
+      `${project}-web-1`,
+    ]);
+    console.log(
+      `原生 Docker、systemd 和 Chromium 公网升级验收通过：${baselineVersion} → ${version}`,
+    );
+    return;
+  }
   await visitor.goto(origin + "/maintenance");
   assert.equal(
     await visitor
@@ -556,6 +688,10 @@ try {
   console.log(
     `原生 Docker、断网 systemd 维护进程与 Chromium 验收通过：${arch} ${baselineVersion} → ${version}`,
   );
+}
+
+try {
+  await runAcceptance();
 } finally {
   await browser?.close();
   if (project) {
@@ -587,7 +723,10 @@ try {
     for (const unit of units)
       await rm(join("/etc/systemd/system", unit), { force: true });
     await rm(join("/etc/neocloud", project), { force: true, recursive: true });
-    await rm(join("/usr/local/lib/neocloud", project), { force: true, recursive: true });
+    await rm(join("/usr/local/lib/neocloud", project), {
+      force: true,
+      recursive: true,
+    });
     spawnSync("groupdel", [project + "-gw"]);
     run("systemctl", ["daemon-reload"]);
   }

@@ -79,3 +79,5 @@ git push --no-follow-tags origin COMMIT_SHA:refs/heads/release-candidate/CANDIDA
 ```
 
 在 `Quality` 运行记录中核对提交 SHA 和 `Validation summary`。候选分支推送运行源码门禁，签名产物仍由正式发布标签的流程生成。
+
+公开 HTTP 升级申请通过 `Container` 的专用分支验收，使用固定的 v0.4.3 签名安装包和本次运行开始时选定的最新正式版。[公开 HTTP 维护验收](../operations/release.md#网页运维附件与验收)

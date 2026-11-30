@@ -115,3 +115,11 @@ cosign verify-blob --bundle checksums.txt.sigstore.json \
 每个平台同时构建 `neocloud-maintenance_<tag>_linux_<arch>`。最终签名清单覆盖维护工具，发布门禁检查真实 ELF 架构。维护工具具有独立进程和版本周期，普通应用升级期间由原工具继续持有实例锁和网关端口。
 
 网页运维变更可按需运行 `scripts/test-docker-maintenance.mjs`，使用上一 NeoCloud 正式版及签名候选验证 systemd 接管、Chromium 维护页、WebDAV、数据保留、授权、回退和恢复。所有步骤使用独立临时实例。
+
+公开 HTTP 的升级申请由 `Container` 工作流的专项门禁验收。维护者可将包含验收变更的完整提交 SHA 推送到专用分支。
+
+```bash
+git push --no-follow-tags origin COMMIT_SHA:refs/heads/maintenance-acceptance/public-http
+```
+
+该门禁先验证网关与 Unix 套接字之间的批准协议，再在 Linux amd64 runner 上构建该提交的维护工具。真实 Docker、systemd 和 Chromium 验收使用已签名的 v0.4.3 安装包作为旧版，并在运行开始时解析和固定 GitHub 最新正式版作为升级目标。引入门禁时的目标是 v0.4.4。运行期间若有新的正式版发布，夹具会报告版本变化并停止。

@@ -49,9 +49,29 @@ test("候选分支推送与手动 Quality 共用完整门禁，主分支和 PR �
   assert.match(quality, /^  changes:\n    if: github\.event_name == 'pull_request'$/m);
   assert.match(quality, /oasdiff breaking/);
   assert.match(quality, /openapi-breaking:[\s\S]*?github\.event_name == 'pull_request'/);
-  for (const name of ["database", "container", "visual-review"]) {
+  for (const name of ["database", "visual-review"]) {
     assert.deepEqual(triggers(await readWorkflow(name)), ["workflow_dispatch"]);
   }
+});
+
+test("公开 HTTP 维护验收由专用分支触发并使用已签名正式版", async () => {
+  const container = await readWorkflow("container");
+  assert.deepEqual(triggers(container), ["push", "workflow_dispatch"]);
+  assert.match(container, /^    branches: \[maintenance-acceptance\/public-http\]$/m);
+  for (const job of ["smoke", "web-smoke"]) {
+    assert.match(
+      container,
+      new RegExp(`^  ${job}:\\n    if: github\\.event_name == 'workflow_dispatch'$`, "m"),
+    );
+  }
+  const upgrade = /^  public-http-upgrade:\n([\s\S]+)$/m.exec(container)?.[1] ?? "";
+  assert.match(upgrade, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/maintenance-acceptance\/public-http'/);
+  assert.match(upgrade, /go-version-file: go\.mod/);
+  assert.match(upgrade, /TestUpgradeIntentUnixApproval[\s\S]+gh release download/);
+  assert.match(upgrade, /^      GH_REPO: reina0721\/neocloud\n      BASELINE_TAG: v0\.4\.3$/m);
+  assert.match(upgrade, /gh release view[^\n]+--json tagName[\s\S]+\$target =~ [^\n]+\|\| \$target == "\$BASELINE_TAG"/);
+  assert.match(upgrade, /printf 'TARGET_TAG=%s\\n' "\$target" >> "\$GITHUB_ENV"[\s\S]+for tag in "\$BASELINE_TAG" "\$TARGET_TAG"/);
+  assert.match(upgrade, /sudo -- env[\s\S]+test-docker-maintenance\.mjs[\s\S]+--tool [^\n]+ --public-upgrade[\s\S]+--baseline-version[\s\S]+--version/);
 });
 
 test("正式 tag 先验证源码，再构建和检查实际附件", async () => {
