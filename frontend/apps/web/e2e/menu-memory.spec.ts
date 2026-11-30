@@ -41,7 +41,12 @@ test('导航记忆展开菜单（menuMemory 开）：SPA 导航后手动展开�
   await page.keyboard.press('Space');
   await expect(memorySwitch).toBeChecked();
 
-  // 从设置页经侧栏 SPA 导航到根入口（总览）。
+  // 从个人设置经管理入口回到主导航，再在同一主导航中验证路由记忆。
+  await page
+    .getByRole('navigation', { name: '个人中心导航', exact: true })
+    .getByRole('link', { name: '进入管理面板', exact: true })
+    .click();
+  await expect(page).toHaveURL('/workspace');
   await page
     .getByRole('navigation', { name: '主导航' })
     .getByRole('link', { name: '工作台' })

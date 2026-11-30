@@ -204,11 +204,16 @@ test('Collapsed desktop sidebar releases its grid column on mobile and restores 
     .getByRole('radio', { name: '紧凑', exact: true });
   await compact.press('Space');
   await expect(compact).toBeChecked();
+  await page
+    .getByRole('navigation', { name: '个人中心导航', exact: true })
+    .getByRole('link', { name: '进入管理面板', exact: true })
+    .click();
+  await expect(page).toHaveURL('/workspace');
   const shell = page.locator('.surface-shell-grid');
   await expect(shell).toHaveAttribute('data-sidebar', 'collapsed');
   for (const width of [1023, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const path of ['/settings', '/reference-resources']) {
+    for (const path of ['/workspace', '/reference-resources']) {
       await page.goto(path);
       await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
       const available = await page.evaluate(() => document.documentElement.clientWidth);

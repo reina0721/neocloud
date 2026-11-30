@@ -157,7 +157,8 @@ test('all primary routes use independent semantic reveal units and retain layout
   for (const route of routes) {
     await page.goto(route);
     await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
+    const navigation = route.startsWith('/settings') ? '个人中心导航' : '主导航';
+    await expect(page.getByRole('navigation', { name: navigation, exact: true })).toBeVisible();
     await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     if (route === '/ui-elements/forms')

@@ -24,11 +24,23 @@ test('Product IA retains old links, search targets, page tabs and history', asyn
   await tabsToggle.focus();
   await page.keyboard.press('Space');
   await expect(tabsToggle).toBeChecked();
+  await page
+    .getByRole('navigation', { name: '个人中心导航', exact: true })
+    .getByRole('link', { name: '进入管理面板', exact: true })
+    .click();
+  await expect(page).toHaveURL('/workspace');
   await page.getByRole('button', { name: '按 Ctrl K 搜索' }).click();
   await page.getByRole('combobox', { name: '搜索命令', exact: true }).fill('Icon');
   await page.getByRole('option', { name: /Icon 大全/ }).click();
   await expect(page).toHaveURL(/\/system-tools\/icons$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(
+    page
+      .getByRole('navigation', { name: '页面标签', exact: true })
+      .getByRole('button', { name: 'Icon 大全', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+  await page.goBack();
+  await expect(page).toHaveURL('/workspace');
   await page.goBack();
   await expect(page).toHaveURL(/\/settings\/navigation$/);
   await page.goto('/');

@@ -134,8 +134,16 @@ for (const variant of ['zh-light', 'en-dark'] as const)
     test.setTimeout(240000);
     await page.goto('/');
     if (variant === 'en-dark') {
-      await page.getByRole('button', { name: '切换语言', exact: true }).click();
-      await page.getByRole('button', { name: 'Switch theme', exact: true }).click();
+      const html = page.locator('html');
+      await expect(html).toHaveAttribute('data-hydrated', 'true');
+      await page.getByRole('button', { name: '当前用户', exact: true }).click();
+      await page.getByRole('menuitem', { name: '语言 简体中文', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+      await expect(html).toHaveAttribute('lang', 'en');
+      await page.getByRole('button', { name: 'Current user', exact: true }).click();
+      await page.getByRole('menuitem', { name: /^Theme / }).click();
+      await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).click();
+      await expect(html).toHaveAttribute('data-theme', 'dark');
     }
     for (const width of [320, 390, 768, 1440, 2560]) {
       await page.setViewportSize({ width, height: 1000 });

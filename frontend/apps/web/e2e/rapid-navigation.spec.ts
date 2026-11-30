@@ -3,16 +3,19 @@ import { expect, test } from '@playwright/test';
 test('连续导航：快速依次跳转多个页面全部成功且无错误边界', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-  const nav = page.getByRole('navigation', { name: '主导航' });
-  const targets = ['参考资源', '个人偏好', '工作台', '参考资源'];
-  for (const label of targets) {
-    await nav.getByRole('link', { name: label, exact: true }).click();
-    // 每个目标都应真正切换（无错误边界 / 卡死）。
-    await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
-    await page.waitForTimeout(120);
+  const nav = page.getByRole('navigation', { name: '主导航', exact: true });
+  const personalNav = page.getByRole('navigation', { name: '个人中心导航', exact: true });
+  const targets = [
+    [nav, '参考资源', '/reference-resources'],
+    [nav, '个人偏好', '/settings'],
+    [personalNav, '进入管理面板', '/workspace'],
+    [nav, '工作台', '/'],
+    [nav, '参考资源', '/reference-resources'],
+  ] as const;
+  for (const [navigation, label, pathname] of targets) {
+    await navigation.getByRole('link', { name: label, exact: true }).click();
+    await expect(page).toHaveURL(pathname);
   }
-  // 最终落在参考资源页且内容区可见（非错误边界）。
-  await expect(page).toHaveURL(/\/reference-resources/);
   await expect(page.getByRole('main')).toBeVisible();
   await expect(page.locator('body')).not.toContainText('Application error');
 });
