@@ -4,6 +4,7 @@ import { formatNumber, useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextField, TextAreaField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { Download } from '../../../src/files/icons';
 import { FileMedia, usePublicFiles } from '../../../src/files/runtime';
 import { FilesError, type FilesErrorCode, type PublicFileEntry } from '../../../src/files/model';
 import type { PublicText } from '../../../src/files/sharing';
@@ -112,6 +113,8 @@ export function PublicPreviewDialog({
   const port = usePublicFiles(),
     { t, locale } = useFrontendTranslation();
   const textEntry = publicTextEntry(entry);
+  const mediaEntry = !textEntry && publicMediaEntry(entry);
+  const canDownload = !edit && mediaEntry && entry.permissions.download;
   const [content, setContent] = useState<{
     latest: PublicText;
     draft: { text: string; revision: number };
@@ -120,6 +123,11 @@ export function PublicPreviewDialog({
     [saving, setSaving] = useState(false),
     [failure, setFailure] = useState<{ operation: 'read' | 'save'; code: FilesErrorCode }>(),
     [readAttempt, setReadAttempt] = useState(0);
+  const [downloadState, setDownloadState] = useState<
+    'starting' | 'requested' | { failure: FilesErrorCode }
+  >();
+  const downloadPending = useRef(false);
+  const downloadFailure = typeof downloadState === 'object' ? downloadState.failure : undefined;
   const active = useRef(false);
   useEffect(() => {
     if (!textEntry) return;
@@ -188,6 +196,19 @@ export function PublicPreviewDialog({
       setSaving(false);
     }
   };
+  const download = async () => {
+    if (!canDownload || downloadPending.current) return;
+    downloadPending.current = true;
+    setDownloadState('starting');
+    try {
+      await port.download(entry);
+      setDownloadState('requested');
+    } catch (error) {
+      setDownloadState({ failure: error instanceof FilesError ? error.code : 'unavailable' });
+    } finally {
+      downloadPending.current = false;
+    }
+  };
   return (
     <DialogSurface
       triggerLabel={title}
@@ -198,6 +219,23 @@ export function PublicPreviewDialog({
         if (!open) onClose();
       }}
       cancelLabel={t('publicFiles.collaboration.close')}
+      headerAction={
+        canDownload ? (
+          <Action
+            variant="quiet"
+            size="sm"
+            leadingIcon={<Download className="size-4" />}
+            loading={downloadState === 'starting'}
+            onPress={() => void download()}
+          >
+            {t(
+              downloadFailure
+                ? 'publicFiles.collaboration.retryDownload'
+                : 'publicFiles.collaboration.downloadOriginal',
+            )}
+          </Action>
+        ) : null
+      }
       {...(edit && textEntry
         ? {
             confirmLabel: t(
@@ -211,6 +249,30 @@ export function PublicPreviewDialog({
         : {})}
     >
       <div className="space-y-4">
+        {canDownload && downloadFailure ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-danger">
+              {t('publicFiles.collaboration.downloadFailed', {
+                reason: t(`publicFiles.errors.${downloadFailure}`),
+              })}
+            </p>
+            {downloadFailure === 'unauthenticated' ? (
+              <a href={port.signInHref()} className="text-sm text-brand underline">
+                {t('publicFiles.access.signIn')}
+              </a>
+            ) : null}
+            {downloadFailure === 'locked' ? (
+              <p className="text-sm text-ink-muted">
+                {t('publicFiles.collaboration.downloadUnlock')}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {canDownload && downloadState === 'requested' ? (
+          <p role="status" className="text-sm text-ink-muted">
+            {t('publicFiles.collaboration.downloadRequested')}
+          </p>
+        ) : null}
         {failure ? (
           <p role="alert" className="text-danger">
             {t(
@@ -248,7 +310,7 @@ export function PublicPreviewDialog({
               {content.latest.text || t('publicFiles.collaboration.emptyPreview')}
             </pre>
           )
-        ) : publicMediaEntry(entry) ? (
+        ) : mediaEntry ? (
           <FileMedia
             entry={entry}
             mode="preview"
@@ -256,7 +318,11 @@ export function PublicPreviewDialog({
             labels={{
               loading: t('publicFiles.collaboration.mediaLoading'),
               unsupported: t('publicFiles.collaboration.mediaUnsupported'),
-              tooLarge: t('publicFiles.collaboration.mediaTooLarge'),
+              tooLarge: t(
+                canDownload && !downloadFailure
+                  ? 'publicFiles.collaboration.mediaTooLargeDownload'
+                  : 'publicFiles.collaboration.mediaTooLarge',
+              ),
               retry: t('publicFiles.collaboration.retry'),
             }}
           />
