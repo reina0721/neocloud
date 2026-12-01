@@ -24,8 +24,16 @@ export function AnnotationSummary({
       <DescriptionList
         label={t('files.annotations.identity')}
         items={[
-          { id: 'name', term: t('files.annotations.name'), description: entry.name },
-          { id: 'path', term: t('files.annotations.logicalPath'), description: path },
+          {
+            id: 'name',
+            term: t('files.annotations.name'),
+            description: <span className="select-all">{entry.name}</span>,
+          },
+          {
+            id: 'path',
+            term: t('files.annotations.logicalPath'),
+            description: <span className="select-all">{path}</span>,
+          },
         ]}
       />
       <div className="flex flex-wrap gap-2">

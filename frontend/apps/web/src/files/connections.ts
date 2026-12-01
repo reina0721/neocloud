@@ -9,6 +9,7 @@ import {
   type FileConnection,
 } from '@neocloud/surface/files';
 import type { createJsonClient } from '../api/json-client';
+import { copyTextToClipboard } from './text-clipboard';
 
 /** createConnectionsPort 复用现有会话传输，端点由服务端提供，剪贴板由Host拥有。 */
 export function createConnectionsPort(
@@ -32,11 +33,7 @@ export function createConnectionsPort(
   };
   const copy = async (value: string) => {
     assertCurrent();
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch (error) {
-      throw new FilesError('unavailable', { cause: error });
-    }
+    return copyTextToClipboard(value);
   };
   return {
     listWriteLocks: async (signal) =>

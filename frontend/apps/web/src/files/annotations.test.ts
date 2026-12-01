@@ -164,7 +164,7 @@ describe('私有整理信息Host与契约', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(cause) } });
     const port = createAnnotationsPort(vi.fn(), vi.fn());
     await expect(port.copyText('/sample.txt')).rejects.toMatchObject({
-      code: 'unavailable',
+      code: 'clipboard-unavailable',
       cause,
     });
   });

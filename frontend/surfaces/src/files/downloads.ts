@@ -143,7 +143,7 @@ export function downloadBatchError(code: string): FilesErrorCode {
   return codes[code] ?? 'unavailable';
 }
 
-/** DownloadsPort 把私有来源复制、可见性轮询和鉴权生命周期留给Host，Surface只持有有界视图。 */
+/** 下载来源仅在用户主动复制或显示时读取。Host 持有剪贴板、轮询和会话生命周期。 */
 export type DownloadsPort = Readonly<{
   newClientKey(): string;
   list(filter: DownloadFilter, signal?: AbortSignal): Promise<DownloadListing>;
@@ -157,7 +157,8 @@ export type DownloadsPort = Readonly<{
   retarget(task: OfflineDownload, parentId: string, name: string): Promise<OfflineDownload>;
   remove(task: OfflineDownload): Promise<void>;
   batch(tasks: readonly OfflineDownload[], action: DownloadBatchAction): Promise<DownloadBatch>;
-  copySource(task: OfflineDownload): Promise<void>;
+  copySource(task: OfflineDownload, signal?: AbortSignal): Promise<void>;
+  readSource(task: OfflineDownload, signal?: AbortSignal): Promise<string>;
   watch(refresh: () => void): () => void;
 }>;
 

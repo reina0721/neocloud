@@ -41,6 +41,7 @@ export const zhAnnotations = {
   copyName: '复制完整名称',
   copyPath: '复制完整位置',
   copied: '已复制',
+  'clipboard-unavailable': '浏览器未能自动复制。请选中名称或位置并手动复制。',
   logicalPath: '逻辑位置',
   stats: '有效内容统计',
   files: '文件',
@@ -119,6 +120,8 @@ export const enAnnotations = {
   copyName: 'Copy full name',
   copyPath: 'Copy full location',
   copied: 'Copied',
+  'clipboard-unavailable':
+    'The browser could not copy automatically. Select the name or location and copy it manually.',
   logicalPath: 'Logical location',
   stats: 'Visible content statistics',
   files: 'Files',

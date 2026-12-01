@@ -9,6 +9,7 @@ import {
 } from '@neocloud/surface/files';
 import { z } from 'zod';
 import type { createJsonClient } from '../api/json-client';
+import { copyTextToClipboard } from './text-clipboard';
 import { watchFileTaskRefresh } from './task-refresh';
 
 const downloadRemovedSchema = z.object({ removed: z.literal(true) });
@@ -32,6 +33,16 @@ export function createDownloadsRuntime(
     return value;
   };
   const path = (task: Pick<OfflineDownload, 'id'>) => '/downloads/' + encodeURIComponent(task.id);
+  const readSource: DownloadsPort['readSource'] = async (task, signal) => {
+    assertActive();
+    if (!task.canCopySource) throw new FilesError('unsupported');
+    signal?.throwIfAborted();
+    const source = downloadSourceSchema.parse(
+      await activeCall(path(task) + '/source', signal ? { signal } : {}),
+    );
+    signal?.throwIfAborted();
+    return source.uri;
+  };
   const port: DownloadsPort = {
     newClientKey: () => {
       assertActive();
@@ -173,16 +184,12 @@ export function createDownloadsRuntime(
           body: { action, items: tasks.map(({ id, revision }) => ({ id, revision })) },
         }),
       ),
-    copySource: async (task) => {
+    readSource,
+    copySource: async (task, signal) => {
+      const source = await readSource(task, signal);
       assertActive();
-      if (!task.canCopySource) throw new FilesError('unsupported');
-      const source = downloadSourceSchema.parse(await activeCall(path(task) + '/source'));
-      assertActive();
-      try {
-        await navigator.clipboard.writeText(source.uri);
-      } catch (cause) {
-        throw new FilesError('unavailable', { cause });
-      }
+      signal?.throwIfAborted();
+      return copyTextToClipboard(source);
     },
     watch: (refresh) => watchFileTaskRefresh(assertActive, cleanups, refresh),
   };

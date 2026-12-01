@@ -229,9 +229,16 @@ export function IssuedConnectionDialog({
     setNotice('');
     void action()
       .then(() => setNotice(t('files.connections.copied')))
-      .catch((error: unknown) =>
-        setNotice(t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`)),
-      );
+      .catch((error: unknown) => {
+        const code = error instanceof FilesError ? error.code : 'unavailable';
+        setNotice(
+          t(
+            code === 'clipboard-unavailable'
+              ? 'files.connections.copyManually'
+              : `files.errors.${code}`,
+          ),
+        );
+      });
   }
   return (
     <DialogSurface

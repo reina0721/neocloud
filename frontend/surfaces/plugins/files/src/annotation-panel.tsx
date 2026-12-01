@@ -94,7 +94,8 @@ function AnnotationPanelContent({
     pendingRef = useRef(false);
   const errorText = (error: unknown) =>
     t(
-      error instanceof FilesError && ['conflict', 'large', 'invalid'].includes(error.code)
+      error instanceof FilesError &&
+        ['conflict', 'large', 'invalid', 'clipboard-unavailable'].includes(error.code)
         ? 'files.annotations.' + error.code
         : `files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`,
     );

@@ -7,6 +7,7 @@ import {
   type AnnotationsPort,
 } from '@neocloud/surface/files';
 import type { createJsonClient } from '../api/json-client';
+import { copyTextToClipboard } from './text-clipboard';
 
 /** createAnnotationsPort 复用唯一文件客户端，账号校验与剪贴板职责保留在Host。 */
 export function createAnnotationsPort(
@@ -68,11 +69,7 @@ export function createAnnotationsPort(
     },
     copyText: async (value) => {
       assertCurrent();
-      try {
-        await navigator.clipboard.writeText(value);
-      } catch (error) {
-        throw new FilesError('unavailable', { cause: error });
-      }
+      return copyTextToClipboard(value);
     },
   };
 }

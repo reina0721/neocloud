@@ -26,6 +26,7 @@ import { FilesError, type FilesErrorCode } from '../../../src/files/model';
 import { useDownloads, useFiles } from '../../../src/files/runtime';
 import { DownloadCreateDialog, DownloadTargetDialog } from './download-dialogs';
 import { openDownloadResult } from './download-result';
+import { DownloadSourceActions } from './download-source-actions';
 import { DownloadTaskProgress } from './download-task-progress';
 const TorrentFiles = lazy(() => import('./torrent-files'));
 
@@ -741,19 +742,9 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
                     {t(`files.downloads.failure.${currentDetail.failureCode}`)}
                   </p>
                 ) : null}
-                <p className="text-sm text-ink-muted">{t('files.downloads.privateSource')}</p>
-                <Action
-                  variant="secondary"
-                  disabled={busy || !currentDetail.canCopySource}
-                  onPress={() => {
-                    void port
-                      .copySource(currentDetail)
-                      .then(() => setNotice(t('files.downloads.copied')))
-                      .catch((error: unknown) => setNotice(errorText(error)));
-                  }}
-                >
-                  {t('files.downloads.copySource')}
-                </Action>
+                {currentDetail.canCopySource ? (
+                  <DownloadSourceActions task={currentDetail} disabled={busy} />
+                ) : null}
               </>
             ) : null}
             <Action
