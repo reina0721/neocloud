@@ -22,7 +22,9 @@ import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { Cloud, FileGlyph, MoreHorizontal, Search } from '../../../src/files/icons';
 import { usePublicFiles } from '../../../src/files/runtime';
 import { formatFileBytes } from '../../../src/files/format';
+import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
 import { textWriteLimit } from '../../../src/files/text-limits';
+import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import {
   FilesError,
   type FilesErrorCode,
@@ -61,6 +63,7 @@ function errorCode(error: unknown): FilesErrorCode {
 
 const entryMenuActions = ['rename', 'move', 'copy', 'trash'] as const;
 const entryFocusControl = 'button:not(:disabled), input[type="checkbox"]:not(:disabled)';
+const searchLimit = fileSearchQueryLimits.publicEntries;
 
 function isEntryControl(row: HTMLElement, target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLElement && row.contains(target) && target.matches(entryFocusControl);
@@ -96,7 +99,7 @@ export function PublicSharePage() {
   const unlockRequest = useRef<AbortController>(null);
   const focusAfterNavigation = useRef<PublicFileQuery>(null);
   const currentBreadcrumb = useRef<HTMLSpanElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
+  const searchValidation = useFileSearchValidation(query.parent, search, searchLimit);
   const uploadSaved = useRef(false);
   const closeActions = useCallback(() => {
     setCreating(undefined);
@@ -207,6 +210,7 @@ export function PublicSharePage() {
       if (unlockRequest.current !== request) return;
       setPassword('');
       setSelected([]);
+      searchValidation.reset();
       setSearch('');
       setQuery(initialPublicQuery);
       refresh();
@@ -234,12 +238,16 @@ export function PublicSharePage() {
     setQuery(next);
   };
   const openFolder = (parent: string) => {
+    searchValidation.reset();
     setSearch('');
     navigate({ ...query, parent, search: '', page: 1 }, true);
   };
   const updateSearch = (value: string) => {
     setSearch(value);
-    if (!value && query.search) navigate({ ...query, search: '', page: 1 });
+    if (!value) {
+      searchValidation.reset();
+      if (query.search) navigate({ ...query, search: '', page: 1 });
+    }
   };
   const root = share?.root,
     rights = listing?.permissions ?? share?.permissions,
@@ -466,6 +474,7 @@ export function PublicSharePage() {
                   aria-label={t('publicFiles.collaboration.search')}
                   onSubmit={(event) => {
                     event.preventDefault();
+                    if (!searchValidation.validate()) return;
                     navigate({ ...query, search, page: 1 });
                   }}
                 >
@@ -475,7 +484,7 @@ export function PublicSharePage() {
                       placeholder={t('publicFiles.collaboration.search')}
                       submitLabel={t('publicFiles.collaboration.searchAction')}
                       value={search}
-                      inputRef={searchInput}
+                      {...searchValidation.inputProps}
                       onValueChange={updateSearch}
                     />
                   </div>
@@ -513,6 +522,15 @@ export function PublicSharePage() {
                     ]}
                   />
                 </form>
+                {searchValidation.invalid ? (
+                  <p
+                    id={searchValidation.messageId}
+                    role="alert"
+                    className="mt-2 text-sm text-danger"
+                  >
+                    {t('publicFiles.searchTooLong', { limit: searchLimit })}
+                  </p>
+                ) : null}
               </Section>
             ) : null}
             {listing ? (
@@ -815,7 +833,7 @@ export function PublicSharePage() {
                             actionLabel: t('publicFiles.clearSearch'),
                             onAction: () => {
                               updateSearch('');
-                              searchInput.current?.focus();
+                              searchValidation.inputRef.current?.focus();
                             },
                           }
                         : {})}

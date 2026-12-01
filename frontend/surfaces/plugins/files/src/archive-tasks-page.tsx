@@ -22,6 +22,8 @@ import { Info, Package, RefreshCw } from '../../../src/files/icons';
 import { FilesError } from '../../../src/files/model';
 import { useArchives, useDownloads, useFiles } from '../../../src/files/runtime';
 import { encodeFileFilters } from '../../../src/files/search';
+import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
+import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import { DownloadTaskProgress } from './download-task-progress';
 import { openDownloadResult } from './download-result';
 import { FileLink } from './file-link';
@@ -38,6 +40,11 @@ export function ArchiveTasksPage() {
   const time = useFileTime();
   const [query, setQuery] = useState(initialQuery);
   const [search, setSearch] = useState('');
+  const searchValidation = useFileSearchValidation(
+    JSON.stringify(query),
+    search,
+    fileSearchQueryLimits.backgroundTasks,
+  );
   const [response, setResponse] = useState<{
     query: BackgroundTaskQuery;
     listing: BackgroundTaskListing;
@@ -200,7 +207,7 @@ export function ArchiveTasksPage() {
             className="my-5 flex flex-wrap items-end gap-3"
             onSubmit={(event) => {
               event.preventDefault();
-              updateQuery({ search });
+              if (searchValidation.validate()) updateQuery({ search });
             }}
           >
             <div className="w-full sm:w-52">
@@ -235,17 +242,29 @@ export function ArchiveTasksPage() {
                 placeholder={t('files.archives.tasks.search')}
                 submitLabel={t('files.downloads.searchAction')}
                 value={search}
-                maxLength={120}
+                {...searchValidation.inputProps}
                 onValueChange={(value) => {
                   if (!value && query.search) updateQuery({ search: '' });
                   setSearch(value);
                 }}
               />
+              {searchValidation.invalid ? (
+                <p
+                  id={searchValidation.messageId}
+                  role="alert"
+                  className="mt-1 text-xs text-danger"
+                >
+                  {t('files.discovery.searchTooLong', {
+                    limit: fileSearchQueryLimits.backgroundTasks,
+                  })}
+                </p>
+              ) : null}
             </div>
             {filtered || search ? (
               <Action
                 variant="quiet"
                 onPress={() => {
+                  searchValidation.reset();
                   setSearch('');
                   updateQuery(initialQuery);
                 }}

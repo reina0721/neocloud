@@ -24,6 +24,7 @@ const zh = {
   noMatches: '没有匹配的搜索结果',
   noMatchesDescription: '可更改关键词，或清除搜索以继续浏览当前目录。',
   clearSearch: '清除搜索',
+  searchTooLong: '搜索词最多 {{limit}} 个字符，请缩短后重试。',
   childUnavailable: '无法访问此分享子目录',
   childUnavailableDescription: '目录已不存在或访问权限已变化。',
   returnToRoot: '返回分享根目录',
@@ -62,6 +63,7 @@ const en = {
   noMatches: 'No matching search results',
   noMatchesDescription: 'Change the search term or clear it to browse the current folder.',
   clearSearch: 'Clear search',
+  searchTooLong: 'Shorten your search to {{limit}} characters or fewer and try again.',
   childUnavailable: 'This shared subfolder is unavailable',
   childUnavailableDescription:
     'The folder no longer exists or its access permissions have changed.',

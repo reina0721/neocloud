@@ -19,6 +19,8 @@ import type {
   ShortcutListing,
 } from '../../../src/files/navigation';
 import { useFileNavigation, useFiles } from '../../../src/files/runtime';
+import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
+import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import { useWorkspaceRevision } from '../stores/workspace';
 import { PinDialog } from './pinned-links';
 import { useSearchDraft } from './use-search-draft';
@@ -40,6 +42,12 @@ export function SharedPage() {
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useWorkspaceRevision();
   const [searchText, setSearchText, resetSearch] = useSearchDraft(params, query.search);
+  const searchTerm = searchText.trim();
+  const searchValidation = useFileSearchValidation(
+    params,
+    searchTerm,
+    fileSearchQueryLimits.shortcuts,
+  );
   const href = shortcutCatalogHref(files.destinationHref('shared'), query);
   const key = href + ':' + revision + ':' + locale;
   const [result, setResult] = useState<{
@@ -101,6 +109,7 @@ export function SharedPage() {
       ...patch,
     });
     resetSearch();
+    searchValidation.reset();
     setNotice('');
     if (next === href) refresh();
     else startQueryChange(() => router.push(next, { scroll: false }));
@@ -136,7 +145,7 @@ export function SharedPage() {
           aria-label={t('files.navigation.search')}
           onSubmit={(event) => {
             event.preventDefault();
-            filter({ search: searchText.trim() });
+            if (searchValidation.validate()) filter({ search: searchTerm });
           }}
         >
           <Toolbar
@@ -149,11 +158,23 @@ export function SharedPage() {
                     placeholder={t('files.navigation.search')}
                     submitLabel={t('files.navigation.search')}
                     value={searchText}
+                    {...searchValidation.inputProps}
                     onValueChange={(value) => {
                       if (!value && query.search) filter({ search: '' });
                       setSearchText(value);
                     }}
                   />
+                  {searchValidation.invalid ? (
+                    <p
+                      id={searchValidation.messageId}
+                      role="alert"
+                      className="mt-1 text-xs text-danger"
+                    >
+                      {t('files.discovery.searchTooLong', {
+                        limit: fileSearchQueryLimits.shortcuts,
+                      })}
+                    </p>
+                  ) : null}
                 </div>
                 <SelectField
                   presentation="toolbar"

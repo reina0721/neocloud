@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FilesError, fileKindSchema } from './model';
 import { annotationTagNamesSchema, annotationPropertyFilterSchema } from './annotation-values';
+import { fileSearchWordTooLong } from './search-length';
 
 export const fileSearchLimits = {
   keywords: 8,
@@ -12,17 +13,13 @@ export const fileSearchLimits = {
   maxPage: 10000,
 } as const;
 
-export function fileSearchWordTooLong(value: string): boolean {
-  return [...value].length > fileSearchLimits.wordRunes;
-}
-
 const keyword = z
   .string()
   .trim()
   .min(1)
   .refine(
     (value) =>
-      !fileSearchWordTooLong(value) &&
+      !fileSearchWordTooLong(value, fileSearchLimits.wordRunes) &&
       ![...value].some((character) => {
         const code = character.codePointAt(0)!;
         return code < 32 || (code >= 127 && code <= 159);

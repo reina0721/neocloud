@@ -26,6 +26,8 @@ import {
   type FilesPort,
 } from '../../../src/files/model';
 import { useFiles } from '../../../src/files/runtime';
+import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
+import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import { ShareDetailDrawer, ShareSettingsDialog } from './share-settings-dialog';
 import {
   ShareListItem,
@@ -56,6 +58,12 @@ export function MySharesPage() {
   const params = useSearchParams().toString();
   const query = useMemo(() => readShareCatalogQuery(new URLSearchParams(params)), [params]);
   const [search, setSearch, resetSearch] = useSearchDraft(params, query.search);
+  const searchTerm = search.trim();
+  const searchValidation = useFileSearchValidation(
+    params,
+    searchTerm,
+    fileSearchQueryLimits.shares,
+  );
   const [revision, setRevision] = useState(0);
   const key = shareCatalogHref('', query) + ':' + revision + ':' + locale;
   const shareScope = useMemo<ShareViewScope>(() => ({ port, key }), [port, key]);
@@ -112,6 +120,7 @@ export function MySharesPage() {
     cancelOpening();
     setFeedback(undefined);
     resetSearch();
+    searchValidation.reset();
     const next = { ...query, ...patch, page: patch.page ?? 1 };
     const path = port.destinationHref('shares');
     if (shareCatalogHref(path, next) === shareCatalogHref(path, query))
@@ -259,7 +268,7 @@ export function MySharesPage() {
           aria-label={t('files.collaboration.searchShares')}
           onSubmit={(event) => {
             event.preventDefault();
-            filter({ search: search.trim() });
+            if (searchValidation.validate()) filter({ search: searchTerm });
           }}
         >
           <Toolbar
@@ -271,11 +280,21 @@ export function MySharesPage() {
                   placeholder={t('files.collaboration.search')}
                   submitLabel={t('files.collaboration.searchAction')}
                   value={search}
+                  {...searchValidation.inputProps}
                   onValueChange={(value) => {
                     if (!value && query.search) filter({ search: '' });
                     setSearch(value);
                   }}
                 />
+                {searchValidation.invalid ? (
+                  <p
+                    id={searchValidation.messageId}
+                    role="alert"
+                    className="mt-1 text-xs text-danger"
+                  >
+                    {t('files.discovery.searchTooLong', { limit: fileSearchQueryLimits.shares })}
+                  </p>
+                ) : null}
               </div>
             }
             secondary={

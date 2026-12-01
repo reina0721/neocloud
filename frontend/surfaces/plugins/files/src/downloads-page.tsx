@@ -24,6 +24,8 @@ import { formatFileBytes as bytes } from '../../../src/files/format';
 import { Download, Info, RefreshCw } from '../../../src/files/icons';
 import { FilesError, type FilesErrorCode } from '../../../src/files/model';
 import { useDownloads, useFiles } from '../../../src/files/runtime';
+import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
+import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import { DownloadCreateDialog, DownloadTargetDialog } from './download-dialogs';
 import { openDownloadResult } from './download-result';
 import { DownloadSourceActions } from './download-source-actions';
@@ -97,6 +99,11 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
   const [search, setSearch] = useState(''),
     [previous, setPrevious] = useState<string[]>([]),
     [revision, setRevision] = useState(0);
+  const searchValidation = useFileSearchValidation(
+    JSON.stringify(query),
+    search,
+    fileSearchQueryLimits.downloads,
+  );
   const [page, setPage] = useState<DownloadListing>(),
     [loading, setLoading] = useState(true),
     [failure, setFailure] = useState(''),
@@ -437,7 +444,7 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
               className="my-5 flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                filter({ search });
+                if (searchValidation.validate()) filter({ search });
               }}
             >
               <div className="min-w-48 flex-1">
@@ -446,11 +453,21 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
                   placeholder={t('files.downloads.search')}
                   submitLabel={t('files.downloads.searchAction')}
                   value={search}
+                  {...searchValidation.inputProps}
                   onValueChange={(value) => {
                     if (!value && query.search) filter({ search: '' });
                     setSearch(value);
                   }}
                 />
+                {searchValidation.invalid ? (
+                  <p
+                    id={searchValidation.messageId}
+                    role="alert"
+                    className="mt-1 text-xs text-danger"
+                  >
+                    {t('files.discovery.searchTooLong', { limit: fileSearchQueryLimits.downloads })}
+                  </p>
+                ) : null}
               </div>
               <div className="w-full sm:w-52">
                 <SelectField
