@@ -14,6 +14,11 @@ const zh = {
   path: '分享目录路径',
   open: '打开目录',
   download: '下载文件',
+  entryMenu: {
+    actionsFor: '{{name}} 的操作',
+    organize: '整理',
+    trash: '回收站',
+  },
   empty: '目录为空',
   emptyDescription: '此分享目录目前没有可见文件。',
   noMatches: '没有匹配的搜索结果',
@@ -47,6 +52,11 @@ const en = {
   path: 'Shared folder path',
   open: 'Open folder',
   download: 'Download file',
+  entryMenu: {
+    actionsFor: 'Actions for {{name}}',
+    organize: 'Organize',
+    trash: 'Trash',
+  },
   empty: 'Empty folder',
   emptyDescription: 'This shared folder has no visible files.',
   noMatches: 'No matching search results',

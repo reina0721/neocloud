@@ -11,9 +11,15 @@ import {
 } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, PasswordField, SelectField } from '@neocloud/ui-adapter/form-field';
+import { IconAction } from '@neocloud/ui-adapter/icon-action';
+import {
+  MenuButton,
+  type MenuContextAnchor,
+  type MenuGroup,
+} from '@neocloud/ui-adapter/menu-button';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
-import { Cloud, FileGlyph, Search } from '../../../src/files/icons';
+import { Cloud, FileGlyph, MoreHorizontal, Search } from '../../../src/files/icons';
 import { usePublicFiles } from '../../../src/files/runtime';
 import { formatFileBytes } from '../../../src/files/format';
 import { textWriteLimit } from '../../../src/files/text-limits';
@@ -53,6 +59,13 @@ function errorCode(error: unknown): FilesErrorCode {
   return error instanceof FilesError ? error.code : 'unavailable';
 }
 
+const entryMenuActions = ['rename', 'move', 'copy', 'trash'] as const;
+const entryFocusControl = 'button:not(:disabled), input[type="checkbox"]:not(:disabled)';
+
+function isEntryControl(row: HTMLElement, target: EventTarget | null): target is HTMLElement {
+  return target instanceof HTMLElement && row.contains(target) && target.matches(entryFocusControl);
+}
+
 export function PublicSharePage() {
   const port = usePublicFiles(),
     { t } = useFrontendTranslation();
@@ -77,6 +90,8 @@ export function PublicSharePage() {
     [preview, setPreview] = useState<Readonly<{ entry: PublicFileEntry; edit: boolean }>>(),
     [change, setChange] = useState<PublicChange>(),
     [uploading, setUploading] = useState(false);
+  const [entryMenu, setEntryMenu] =
+    useState<Readonly<{ entry: PublicFileEntry; anchor?: MenuContextAnchor | undefined }>>();
   const reading = useRef<AbortController>(null);
   const unlockRequest = useRef<AbortController>(null);
   const focusAfterNavigation = useRef<PublicFileQuery>(null);
@@ -88,6 +103,7 @@ export function PublicSharePage() {
     setPreview(undefined);
     setChange(undefined);
     setUploading(false);
+    setEntryMenu(undefined);
     uploadSaved.current = false;
   }, []);
   const clearDirectory = useCallback(() => {
@@ -247,6 +263,7 @@ export function PublicSharePage() {
     );
   const run = (operation: () => Promise<void>) => {
     if (busy) return;
+    setEntryMenu(undefined);
     setBusy(true);
     setFailure(undefined);
     void operation()
@@ -593,15 +610,141 @@ export function PublicSharePage() {
                     {items.map((entry) => {
                       const entryRights = entry.permissions;
                       const protectedRoot = entry.id === root.id;
+                      const actions = protectedRoot
+                        ? []
+                        : entryMenuActions.filter(
+                            (action) => entryRights[action === 'trash' ? 'delete' : action],
+                          );
+                      const organize = actions.filter((action) => action !== 'trash');
+                      const groups: MenuGroup[] = [];
+                      if (organize.length)
+                        groups.push({
+                          id: 'organize',
+                          label: t('publicFiles.entryMenu.organize'),
+                          items: organize.map((id) => ({
+                            id,
+                            label: t(`publicFiles.collaboration.${id}`),
+                          })),
+                        });
+                      if (actions.includes('trash'))
+                        groups.push({
+                          id: 'trash',
+                          label: t('publicFiles.entryMenu.trash'),
+                          items: [
+                            {
+                              id: 'trash',
+                              label: t('publicFiles.collaboration.trash'),
+                              tone: 'danger',
+                            },
+                          ],
+                        });
+                      const menu = entryMenu?.entry === entry ? entryMenu : undefined;
+                      const menuLabel = t('publicFiles.entryMenu.actionsFor', { name: entry.name });
+                      const openMenu = (anchor?: MenuContextAnchor) => {
+                        if (!busy && groups.length) setEntryMenu({ entry, anchor });
+                      };
                       return (
                         <article
                           key={entry.id}
                           data-shared-entry-id={entry.id}
                           className="min-w-0 space-y-3 rounded-panel border border-border bg-surface p-4"
+                          onContextMenu={(event) => {
+                            const target = event.target;
+                            const row = event.currentTarget;
+                            if (
+                              busy ||
+                              !groups.length ||
+                              event.defaultPrevented ||
+                              !(target instanceof Element) ||
+                              !row.contains(target)
+                            )
+                              return;
+                            const active = row.ownerDocument.activeElement;
+                            const element = isEntryControl(row, active)
+                              ? active
+                              : row.querySelector<HTMLButtonElement>(
+                                  '[data-share-entry-menu] > button:not(:disabled)',
+                                );
+                            if (!element) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            element.focus({ preventScroll: true });
+                            openMenu(
+                              event.button === 2 || event.ctrlKey
+                                ? { element, point: { x: event.clientX, y: event.clientY } }
+                                : { element },
+                            );
+                          }}
+                          onKeyDownCapture={(event) => {
+                            const element = event.target;
+                            const row = event.currentTarget;
+                            if (
+                              busy ||
+                              !groups.length ||
+                              event.defaultPrevented ||
+                              event.nativeEvent.isComposing ||
+                              event.altKey ||
+                              event.ctrlKey ||
+                              event.metaKey ||
+                              (event.key !== 'ContextMenu' &&
+                                !(event.shiftKey && event.key === 'F10')) ||
+                              row.ownerDocument.activeElement !== element ||
+                              !isEntryControl(row, element)
+                            )
+                              return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openMenu({ element });
+                          }}
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             <FileGlyph kind={entry.kind} mediaType={entry.mediaType} />
-                            <span className="min-w-0 break-words font-medium">{entry.name}</span>
+                            <span className="min-w-0 flex-1 break-words font-medium">
+                              {entry.name}
+                            </span>
+                            {groups.length ? (
+                              <div
+                                className="shrink-0"
+                                data-share-entry-menu
+                                onClickCapture={(event) => {
+                                  if (!(event.target instanceof Element)) return;
+                                  const button = event.target.closest('button:not(:disabled)');
+                                  if (
+                                    button instanceof HTMLButtonElement &&
+                                    button.parentElement === event.currentTarget
+                                  )
+                                    button.focus({ preventScroll: true });
+                                }}
+                              >
+                                {busy ? (
+                                  <IconAction label={menuLabel} size="sm" disabled>
+                                    <MoreHorizontal className="size-5" aria-hidden="true" />
+                                  </IconAction>
+                                ) : (
+                                  <MenuButton
+                                    label={<MoreHorizontal className="size-5" aria-hidden="true" />}
+                                    ariaLabel={menuLabel}
+                                    triggerVariant="icon"
+                                    triggerSize="sm"
+                                    groups={groups}
+                                    isOpen={Boolean(menu)}
+                                    contextAnchor={menu?.anchor}
+                                    onOpenChange={(open) => {
+                                      if (open) openMenu();
+                                      else
+                                        setEntryMenu((current) =>
+                                          current?.entry === entry ? undefined : current,
+                                        );
+                                    }}
+                                    onAction={(id) => {
+                                      const action = actions.find((value) => value === id);
+                                      if (menu && !busy && action)
+                                        setChange({ action, entries: [entry], batch: false });
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            ) : null}
                           </div>
                           <p className="text-sm text-ink-muted">
                             {entry.kind === 'file' ? formatFileBytes(entry.sizeBytes) : ''}
@@ -649,21 +792,6 @@ export function PublicSharePage() {
                                 {t('publicFiles.download')}
                               </Action>
                             ) : null}
-                            {!protectedRoot &&
-                              (['rename', 'move', 'copy', 'trash'] as const).map((action) =>
-                                entryRights[action === 'trash' ? 'delete' : action] ? (
-                                  <Action
-                                    key={action}
-                                    variant="quiet"
-                                    disabled={busy}
-                                    onPress={() =>
-                                      setChange({ action, entries: [entry], batch: false })
-                                    }
-                                  >
-                                    {t(`publicFiles.collaboration.${action}`)}
-                                  </Action>
-                                ) : null,
-                              )}
                             {entry.kind === 'shortcut' ? (
                               <p className="text-sm text-ink-muted">
                                 {t('publicFiles.shortcutUnavailable')}

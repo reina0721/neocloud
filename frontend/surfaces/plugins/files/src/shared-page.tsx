@@ -4,7 +4,7 @@ import { Page, PageHeader, Toolbar } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
 import { SelectField } from '@neocloud/ui-adapter/form-field';
-import { MenuButton } from '@neocloud/ui-adapter/menu-button';
+import { MenuButton, type MenuContextAnchor } from '@neocloud/ui-adapter/menu-button';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
@@ -52,6 +52,12 @@ export function SharedPage() {
   const page = current?.page,
     failure = current?.failure,
     loading = !current;
+  const [menu, setMenu] = useState<{
+    page: ShortcutListing;
+    entryId: string;
+    anchor: MenuContextAnchor | undefined;
+  }>();
+  if (menu && menu.page !== page) setMenu(undefined);
   // 后退游标只来自实际读过的页。直接打开中间页时提供“第一页”，不猜测前驱。
   const [trail, setTrail] = useState<{ nav: NavigationPort; cursors: Record<string, string> }>();
   const previous = trail?.nav === nav ? trail.cursors : {};
@@ -192,63 +198,135 @@ export function SharedPage() {
                 {t('files.navigation.pageCount', { count: page.items.length })}
               </p>
               <ul className="divide-y divide-border">
-                {page.items.map(({ entry, target: status }) => (
-                  <li key={entry.id} className="flex items-center gap-3 py-2">
-                    <FileGlyph kind="shortcut" mediaType={entry.mediaType} size="small" />
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                      <h2 className="min-w-0 break-words font-semibold">{entry.name}</h2>
-                      <StatusPill
-                        tone={
-                          status.status !== 'active'
-                            ? 'neutral'
-                            : status.locked
-                              ? 'warning'
-                              : 'success'
-                        }
-                      >
-                        {t(
-                          `files.navigation.${status.status === 'active' ? (status.locked ? 'protected' : 'active') : status.status}`,
-                        )}
-                      </StatusPill>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {status.status === 'active' ? (
-                        <a
-                          className="inline-flex min-h-control-sm items-center rounded-action px-3 text-sm font-medium text-brand outline-none hover:bg-brand/8 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                          href={nav.shortcutHref(entry.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                {page.items.map(({ entry, target: status }) => {
+                  const rowMenu =
+                    menu?.page === page && menu.entryId === entry.id ? menu : undefined;
+                  const openMenu = (anchor?: MenuContextAnchor) =>
+                    setMenu({ page, entryId: entry.id, anchor });
+                  return (
+                    <li
+                      key={entry.id}
+                      className="flex items-center gap-3 py-2"
+                      onContextMenu={(event) => {
+                        const target = event.target;
+                        if (
+                          event.defaultPrevented ||
+                          !(target instanceof Element) ||
+                          !event.currentTarget.contains(target) ||
+                          target.closest('a[href]')
+                        )
+                          return;
+                        const element = event.currentTarget.querySelector<HTMLButtonElement>(
+                          'button[aria-haspopup="menu"]',
+                        );
+                        if (!element) return;
+                        event.preventDefault();
+                        element.focus({ preventScroll: true });
+                        openMenu(
+                          event.button === 2
+                            ? { element, point: { x: event.clientX, y: event.clientY } }
+                            : { element },
+                        );
+                      }}
+                    >
+                      <FileGlyph kind="shortcut" mediaType={entry.mediaType} size="small" />
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                        <h2 className="min-w-0 break-words font-semibold">{entry.name}</h2>
+                        <StatusPill
+                          tone={
+                            status.status !== 'active'
+                              ? 'neutral'
+                              : status.locked
+                                ? 'warning'
+                                : 'success'
+                          }
                         >
-                          {t('files.navigation.open')}
-                        </a>
-                      ) : null}
-                      <MenuButton
-                        label={<MoreHorizontal className="size-5" aria-hidden="true" />}
-                        ariaLabel={t('files.actionsFor', { name: entry.name })}
-                        triggerVariant="icon"
-                        triggerSize="sm"
-                        items={[
-                          ...(['rename', 'move', 'copy', 'remove'] as const).map((id) => ({
-                            id,
-                            label: t(`files.${id}`),
-                          })),
-                          { id: 'pin', label: t('files.navigation.pin') },
-                        ]}
-                        onAction={(action) => {
-                          if (action === 'pin')
-                            setPin({ targetKind: 'shortcut', targetId: entry.id });
-                          else if (
-                            action === 'rename' ||
-                            action === 'move' ||
-                            action === 'copy' ||
-                            action === 'remove'
+                          {t(
+                            `files.navigation.${status.status === 'active' ? (status.locked ? 'protected' : 'active') : status.status}`,
+                          )}
+                        </StatusPill>
+                      </div>
+                      <div
+                        className="flex shrink-0 items-center gap-1"
+                        onKeyDownCapture={(event) => {
+                          if (
+                            event.defaultPrevented ||
+                            (event.key !== 'ContextMenu' &&
+                              !(event.shiftKey && event.key === 'F10'))
                           )
-                            setTarget({ entry, action });
+                            return;
+                          const element = event.target;
+                          if (
+                            !(element instanceof HTMLElement) ||
+                            !event.currentTarget.contains(element) ||
+                            !element.matches('a[href], button[aria-haspopup="menu"]')
+                          )
+                            return;
+                          event.preventDefault();
+                          openMenu({ element });
                         }}
-                      />
-                    </div>
-                  </li>
-                ))}
+                      >
+                        {status.status === 'active' ? (
+                          <a
+                            className="inline-flex min-h-control-sm items-center rounded-action px-3 text-sm font-medium text-brand outline-none hover:bg-brand/8 focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            href={nav.shortcutHref(entry.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-keyshortcuts="Shift+F10"
+                          >
+                            {t('files.navigation.open')}
+                          </a>
+                        ) : null}
+                        <MenuButton
+                          label={<MoreHorizontal className="size-5" aria-hidden="true" />}
+                          ariaLabel={t('files.actionsFor', { name: entry.name })}
+                          triggerVariant="icon"
+                          triggerSize="sm"
+                          isOpen={!!rowMenu}
+                          contextAnchor={rowMenu?.anchor}
+                          onOpenChange={(open) => {
+                            if (open) openMenu();
+                            else
+                              setMenu((value) =>
+                                value?.page === page && value.entryId === entry.id
+                                  ? undefined
+                                  : value,
+                              );
+                          }}
+                          groups={[
+                            {
+                              id: 'organize',
+                              label: t('files.explorer.menuOrganize'),
+                              items: [
+                                ...(['rename', 'move', 'copy'] as const).map((id) => ({
+                                  id,
+                                  label: t(`files.${id}`),
+                                })),
+                                { id: 'pin', label: t('files.navigation.pin') },
+                              ],
+                            },
+                            {
+                              id: 'danger',
+                              label: t('files.explorer.menuDanger'),
+                              items: [{ id: 'remove', label: t('files.remove'), tone: 'danger' }],
+                            },
+                          ]}
+                          onAction={(action) => {
+                            if (action === 'pin')
+                              setPin({ targetKind: 'shortcut', targetId: entry.id });
+                            else if (
+                              action === 'rename' ||
+                              action === 'move' ||
+                              action === 'copy' ||
+                              action === 'remove'
+                            )
+                              setTarget({ entry, action });
+                          }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </>
           ) : (
