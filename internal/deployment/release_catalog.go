@@ -31,6 +31,19 @@ type releaseCatalog struct {
 	Assets      []catalogAsset `json:"assets"`
 }
 
+type githubCatalogRelease struct {
+	Tag         string    `json:"tag_name"`
+	PublishedAt time.Time `json:"published_at"`
+	Body        *string   `json:"body"`
+	Draft       *bool     `json:"draft"`
+	Prerelease  *bool     `json:"prerelease"`
+	Assets      []struct {
+		Name  string `json:"name"`
+		Size  int64  `json:"size"`
+		State string `json:"state"`
+	} `json:"assets"`
+}
+
 // ServeReleaseCatalog only reads public release metadata. Authorization is owned by the console HTTP binding.
 func (s *Releases) ServeReleaseCatalog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -47,12 +60,18 @@ func (s *Releases) ServeReleaseCatalog(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(catalog)
 }
 
-func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int, string) {
+func (s *Releases) readCatalogMetadata(ctx context.Context, tag string) (githubCatalogRelease, int, string) {
 	ctx, cancel := context.WithTimeout(ctx, releaseCatalogBudget)
 	defer cancel()
-	request, err := newReleaseRequest(ctx, http.MethodGet, "https://api.github.com/repos/"+repository+"/releases/latest")
+	address := "https://api.github.com/repos/" + repository + "/releases/"
+	if tag == "" {
+		address += "latest"
+	} else {
+		address += "tags/" + url.PathEscape(tag)
+	}
+	request, err := newReleaseRequest(ctx, http.MethodGet, address)
 	if err != nil {
-		return releaseCatalog{}, http.StatusBadGateway, "upstream"
+		return githubCatalogRelease{}, http.StatusBadGateway, "upstream"
 	}
 	// The public metadata endpoint has a fixed origin and does not follow redirects.
 	client := *s.http
@@ -64,31 +83,31 @@ func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int,
 	defer response.Body.Close()
 	switch {
 	case response.StatusCode == http.StatusNotFound:
-		return releaseCatalog{}, http.StatusNotFound, "no-release"
+		return githubCatalogRelease{}, http.StatusNotFound, "no-release"
 	case githubRateLimited(response):
-		return releaseCatalog{}, http.StatusTooManyRequests, "rate-limited"
+		return githubCatalogRelease{}, http.StatusTooManyRequests, "rate-limited"
 	case response.StatusCode != http.StatusOK:
-		return releaseCatalog{}, http.StatusBadGateway, "upstream"
+		return githubCatalogRelease{}, http.StatusBadGateway, "upstream"
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, releaseCatalogBytes+1))
 	if err != nil || len(data) > releaseCatalogBytes {
 		return catalogUpstreamFailure(ctx)
 	}
-	var value struct {
-		Tag         string    `json:"tag_name"`
-		PublishedAt time.Time `json:"published_at"`
-		Body        *string   `json:"body"`
-		Draft       *bool     `json:"draft"`
-		Prerelease  *bool     `json:"prerelease"`
-		Assets      []struct {
-			Name  string `json:"name"`
-			Size  int64  `json:"size"`
-			State string `json:"state"`
-		} `json:"assets"`
-	}
-	if err := json.Unmarshal(data, &value); err != nil || !versionPattern.MatchString(value.Tag) || value.PublishedAt.IsZero() ||
-		value.Draft == nil || *value.Draft || value.Prerelease == nil || *value.Prerelease || value.Assets == nil {
+	var value githubCatalogRelease
+	if err := json.Unmarshal(data, &value); err != nil || !versionPattern.MatchString(value.Tag) ||
+		value.Draft == nil || value.Prerelease == nil || value.Assets == nil || ctx.Err() != nil {
 		return catalogUpstreamFailure(ctx)
+	}
+	return value, http.StatusOK, ""
+}
+
+func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int, string) {
+	value, status, problem := s.readCatalogMetadata(ctx, "")
+	if problem != "" {
+		return releaseCatalog{}, status, problem
+	}
+	if value.PublishedAt.IsZero() || *value.Draft || *value.Prerelease {
+		return releaseCatalog{}, http.StatusBadGateway, "upstream"
 	}
 	release := releaseOrigin + "/releases"
 	tag := url.PathEscape(value.Tag)
@@ -113,7 +132,7 @@ func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int,
 	}
 	for _, item := range value.Assets {
 		if item.Size < 0 {
-			return catalogUpstreamFailure(ctx)
+			return releaseCatalog{}, http.StatusBadGateway, "upstream"
 		}
 		if item.State != "uploaded" || !catalogAssetName.MatchString(item.Name) {
 			continue
@@ -130,9 +149,9 @@ func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int,
 	return catalog, http.StatusOK, ""
 }
 
-func catalogUpstreamFailure(ctx context.Context) (releaseCatalog, int, string) {
+func catalogUpstreamFailure(ctx context.Context) (githubCatalogRelease, int, string) {
 	if ctx.Err() == context.DeadlineExceeded {
-		return releaseCatalog{}, http.StatusGatewayTimeout, "timeout"
+		return githubCatalogRelease{}, http.StatusGatewayTimeout, "timeout"
 	}
-	return releaseCatalog{}, http.StatusBadGateway, "upstream"
+	return githubCatalogRelease{}, http.StatusBadGateway, "upstream"
 }

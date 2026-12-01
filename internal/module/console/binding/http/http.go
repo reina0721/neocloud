@@ -46,6 +46,7 @@ type Handler struct {
 	navigation          NavigationOperations
 	deploymentOwner     func(context.Context, string) (bool, error)
 	releaseCatalog      http.Handler
+	releaseByTag        http.Handler
 }
 
 type Dependencies struct {
@@ -65,6 +66,7 @@ type Dependencies struct {
 	Navigation      NavigationOperations
 	DeploymentOwner func(context.Context, string) (bool, error)
 	ReleaseCatalog  http.Handler
+	ReleaseByTag    http.Handler
 }
 
 // New 显式注入当前 Generation 的 IAM 服务及原生 API，不拥有共享资源关闭权。
@@ -86,6 +88,7 @@ func New(dependencies Dependencies) (*Handler, error) {
 	h.navigation = dependencies.Navigation
 	h.deploymentOwner = dependencies.DeploymentOwner
 	h.releaseCatalog = dependencies.ReleaseCatalog
+	h.releaseByTag = dependencies.ReleaseByTag
 	h.siteOrigins = slices.Clone(dependencies.SiteOrigins)
 	for _, origin := range origins {
 		h.origins[origin] = true
@@ -93,6 +96,7 @@ func New(dependencies Dependencies) (*Handler, error) {
 	h.routes()
 	h.mux.HandleFunc("GET "+Prefix+"/deployment/owner", h.authorizeDeployment)
 	h.mux.HandleFunc("POST "+Prefix+"/deployment/owner", h.authorizeDeployment)
+	h.mux.HandleFunc("GET "+Prefix+"/deployment/release", h.serveReleasePreflight)
 	h.siteProfileRoutes()
 	h.passwordPolicyRoutes()
 	h.dataRoutes()

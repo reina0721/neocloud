@@ -11,6 +11,22 @@ func (h *Handler) authorizeDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) serveReleasePreflight(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		failure(w, http.StatusMethodNotAllowed, "method-not-allowed", "")
+		return
+	}
+	if !h.requireDeploymentOwner(w, r, current(r).Identity.AccountID) {
+		return
+	}
+	if h.releaseByTag == nil {
+		failure(w, http.StatusServiceUnavailable, "upstream", "")
+		return
+	}
+	h.releaseByTag.ServeHTTP(w, r)
+}
+
 func (h *Handler) requireDeploymentOwner(w http.ResponseWriter, r *http.Request, account string) bool {
 	if h.deploymentOwner == nil || account == "" {
 		failure(w, http.StatusForbidden, "forbidden", "")

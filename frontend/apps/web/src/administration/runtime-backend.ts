@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 import {
   RuntimeReadError,
+  nativeReleasePreviewSchema,
+  nativeReleaseTagPattern,
   nativeUpdateJobSchema,
   nativeUpdateStatusSchema,
   releaseCatalogSchema,
@@ -184,6 +186,37 @@ export function createRuntimePort(
             if (error.status === 429) throw new RuntimeReadError('rate-limited');
             if (error.status === 404) throw new RuntimeReadError('no-release');
             if (error.status === 504) throw new RuntimeReadError('timeout');
+          }
+          throw error;
+        }
+      }, signal),
+    nativeReleasePreview: (version, signal) =>
+      owned(async () => {
+        if (!nativeReleaseTagPattern.test(version)) throw new RuntimeReadError('validation');
+        const query = new URLSearchParams({ version });
+        try {
+          const preview = parse(
+            nativeReleasePreviewSchema,
+            await consoleTransport(`/deployment/release?${query}`, signal ? { signal } : {}),
+          );
+          if (preview.version !== version) throw new ApiError('protocol');
+          return preview;
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'http') {
+            const payload = error.payload;
+            const problem =
+              payload && typeof payload === 'object' && 'error' in payload ? payload.error : null;
+            const code =
+              problem && typeof problem === 'object' && 'code' in problem ? problem.code : null;
+            if (error.status === 404 && code === 'no-release')
+              throw new RuntimeReadError('no-release');
+            if (error.status === 429 && code === 'rate-limited')
+              throw new RuntimeReadError('rate-limited');
+            if (error.status === 504 && code === 'timeout') throw new RuntimeReadError('timeout');
+            if (error.status === 422 && code === 'validation')
+              throw new RuntimeReadError('validation');
+            if (error.status === 422 && code === 'unsupported-platform')
+              throw new RuntimeReadError('unsupported-platform');
           }
           throw error;
         }

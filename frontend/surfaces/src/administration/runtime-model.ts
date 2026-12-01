@@ -69,6 +69,22 @@ export const runtimeMetricsSchema = z.object({
   items: z.array(z.object({ key: z.string(), value: z.number(), unit: z.string() })),
   asOf: z.string().datetime(),
 });
+export const nativeReleaseTagPattern = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
+
+export const nativeReleasePreviewSchema = z
+  .object({
+    version: z.string().regex(nativeReleaseTagPattern),
+    prerelease: z.boolean(),
+    releaseUrl: z.url(),
+    archiveName: z.string().min(1),
+    archiveSizeBytes: z.number().int().positive().nullable(),
+    missing: z.array(z.string().min(1)),
+  })
+  .refine(
+    ({ version, releaseUrl }) =>
+      releaseUrl === `https://github.com/reina0721/neocloud/releases/tag/${version}`,
+  );
+
 export const releaseCatalogSchema = z.object({
   version: z.string().regex(/^v\d+\.\d+\.\d+$/),
   publishedAt: z.iso.datetime(),
@@ -89,6 +105,7 @@ export type RuntimeMetadata = z.infer<typeof runtimeMetadataSchema>;
 export type RuntimeDiagnostics = z.infer<typeof runtimeDiagnosticsSchema>;
 export type RuntimeMetrics = z.infer<typeof runtimeMetricsSchema>;
 export type ReleaseCatalog = z.infer<typeof releaseCatalogSchema>;
+export type NativeReleasePreview = z.infer<typeof nativeReleasePreviewSchema>;
 export type MaintenanceAccess =
   | 'gateway-unavailable'
   | 'connection-restricted'
@@ -142,6 +159,7 @@ export type RuntimePort = Readonly<{
   cancelNativeUpdate(): Promise<void>;
   build(signal?: AbortSignal): Promise<RuntimeBuild>;
   latestRelease(signal?: AbortSignal): Promise<ReleaseCatalog>;
+  nativeReleasePreview(version: string, signal?: AbortSignal): Promise<NativeReleasePreview>;
   metadata(signal?: AbortSignal): Promise<RuntimeMetadata>;
   diagnostics(signal?: AbortSignal): Promise<RuntimeDiagnostics>;
   metrics(signal?: AbortSignal): Promise<RuntimeMetrics>;
@@ -159,6 +177,8 @@ export class RuntimeReadError extends Error {
       | 'limit'
       | 'rate-limited'
       | 'no-release'
+      | 'validation'
+      | 'unsupported-platform'
       | 'unavailable',
   ) {
     super(`Runtime: ${code}`);

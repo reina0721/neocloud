@@ -66,6 +66,7 @@ export function createLazyAdministrationPort(
       probe: async (...args) => (await load()).runtime.probe(...args),
       build: async (...args) => (await load()).runtime.build(...args),
       latestRelease: async (signal) => (await load()).runtime.latestRelease(signal),
+      nativeReleasePreview: async (...args) => (await load()).runtime.nativeReleasePreview(...args),
       metadata: async (...args) => (await load()).runtime.metadata(...args),
       diagnostics: async (...args) => (await load()).runtime.diagnostics(...args),
       metrics: async (...args) => (await load()).runtime.metrics(...args),

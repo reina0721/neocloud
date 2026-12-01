@@ -111,6 +111,7 @@ type Dependencies struct {
 	Navigation      NavigationOperations
 	DeploymentOwner func(context.Context, string) (bool, error)
 	ReleaseCatalog  http.Handler
+	ReleaseByTag    http.Handler
 }
 
 func New(dependencies Dependencies) (*Handler, error) {
@@ -125,6 +126,7 @@ func New(dependencies Dependencies) (*Handler, error) {
 		Logger: dependencies.Logger, Relay: dependencies.Relay, Executor: dependencies.Executor,
 		Authenticate: dependencies.Authenticate, Todos: dependencies.Todos, Navigation: dependencies.Navigation,
 		Runtime: dependencies.Runtime, DeploymentOwner: dependencies.DeploymentOwner, ReleaseCatalog: dependencies.ReleaseCatalog,
+		ReleaseByTag: dependencies.ReleaseByTag,
 	})
 }
 func DefaultRelayPolicy() RelayPolicy { return httpbinding.DefaultRelayPolicy() }

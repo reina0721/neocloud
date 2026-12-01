@@ -9,10 +9,12 @@ import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import {
   RuntimeReadError,
+  nativeReleaseTagPattern,
   type NativeUpdateStatus,
   type RuntimePort,
 } from '../../../src/administration/runtime-model';
 import { GitHubReleaseSection } from './github-release-section';
+import { NativeReleasePreview } from './native-release-preview';
 
 type Intent = 'apply' | 'rollback' | 'cancel';
 type UpdateSubmission = Readonly<{
@@ -22,8 +24,6 @@ type UpdateSubmission = Readonly<{
 }>;
 type SubmissionReadback =
   { kind: 'matchingJob' | 'otherJob' | 'originalJob'; jobId: string } | { kind: 'unchanged' };
-
-const releaseTagPattern = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 
 export function NativeUpdateControls({
   initial,
@@ -123,7 +123,8 @@ export function NativeUpdateControls({
     cancel: !blocked && running && status.canCancel,
   };
   const targetTag = target.trim();
-  const invalidTarget = intent === 'apply' && !!targetTag && !releaseTagPattern.test(targetTag);
+  const invalidTarget =
+    intent === 'apply' && !!targetTag && !nativeReleaseTagPattern.test(targetTag);
 
   async function confirm() {
     if (!intent || !allowed[intent] || invalidTarget) return;
@@ -283,6 +284,14 @@ export function NativeUpdateControls({
                       >
                         {t('systemUpdate.native.openReleases')}
                       </a>
+                      {targetTag && !invalidTarget ? (
+                        <NativeReleasePreview
+                          key={targetTag}
+                          tag={targetTag}
+                          lookup={runtime.nativeReleasePreview}
+                          disabled={!allowed.apply}
+                        />
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
