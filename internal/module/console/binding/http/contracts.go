@@ -19,8 +19,8 @@ type IdentityAccess interface {
 	Logout(context.Context, string) error
 	ChangePassword(context.Context, string, string, string) error
 	VerifySessionPassword(context.Context, string, string) error
-	Registration(context.Context) (RegistrationSettings, error)
-	RegistrationWithRoleOptions(context.Context) (RegistrationSettings, []RegistrationRoleOption, error)
+	Registration(context.Context) (RegistrationView, error)
+	RegistrationWithRoleOptions(context.Context) (RegistrationView, []RegistrationRoleOption, error)
 	UpdateRegistration(context.Context, RegistrationSettings) error
 	CreateConsoleAccount(context.Context, string, string, string, []string, string, bool) (Account, error)
 	ListAccounts(context.Context, int, int, AccountFilter) (AccountList, error)
@@ -104,6 +104,10 @@ type RegistrationSettings struct {
 	DefaultRoleID string    `json:"defaultRoleId"`
 	Version       uint64    `json:"version"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+}
+type RegistrationView struct {
+	RegistrationSettings
+	Available bool `json:"available"`
 }
 type RegistrationRoleOption struct {
 	ID             string   `json:"id"`

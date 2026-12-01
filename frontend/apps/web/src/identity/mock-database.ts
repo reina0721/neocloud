@@ -9,7 +9,7 @@ import {
   roleSchema,
   auditRecordSchema,
   productNotificationSchema,
-  registrationSettingsSchema,
+  registrationPolicySchema,
   registrationRestrictedPermissions,
   type DirectoryUser,
   type DirectoryRole,
@@ -136,11 +136,24 @@ const databaseSchema = z
     roles: z.array(roleSchema),
     auditRecords: z.array(auditRecordSchema),
     notifications: z.array(productNotificationSchema),
-    registrationSettings: registrationSettingsSchema,
+    registrationSettings: registrationPolicySchema,
     securitySessions: z.array(storedSecuritySessionSchema),
   })
   .strict();
 export type MockDatabase = z.infer<typeof databaseSchema>;
+
+export function mockRegistrationRole({ registrationSettings, roles }: MockDatabase) {
+  if (!registrationSettings.enabled) return undefined;
+  const role = roles.find((candidate) => candidate.id === registrationSettings.defaultRoleId);
+  if (
+    role?.permissions.some((permission) =>
+      registrationRestrictedPermissions.some((restricted) => restricted === permission),
+    )
+  )
+    return undefined;
+  return role;
+}
+
 function fromIdentity(user: AuthUser): DirectoryUser {
   return {
     ...user,
@@ -343,17 +356,8 @@ export function createDatabaseAuthRepository() {
     readAccounts: async (): Promise<readonly MockAccount[]> => (await readMockDatabase()).accounts,
     saveAccount: async (account: MockAccount) => {
       await mutateMockDatabase((database) => {
-        if (!database.registrationSettings.enabled) throw new AuthError('forbidden');
-        const defaultRole = database.roles.find(
-          (role) => role.id === database.registrationSettings.defaultRoleId,
-        );
-        if (
-          !defaultRole ||
-          defaultRole.permissions.some((permission) =>
-            registrationRestrictedPermissions.some((restricted) => restricted === permission),
-          )
-        )
-          throw new AuthError('forbidden');
+        const defaultRole = mockRegistrationRole(database);
+        if (!defaultRole) throw new AuthError('forbidden');
         if (database.users.some((user) => user.email === account.user.email))
           throw new AuthError('account-exists');
         return {

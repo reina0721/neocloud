@@ -35,41 +35,61 @@ type RegistrationRoleOption struct {
 	Ineligible     RegistrationRoleReason
 }
 
-// Registration 返回服务端注册策略，调用方不能用前端配置取代它。
-func (s *Service) Registration(ctx context.Context) (repo.RegistrationSettings, error) {
-	var result repo.RegistrationSettings
-	err := s.store.Use(ctx, func(r *repo.Unit) error {
+type RegistrationView struct {
+	repo.RegistrationSettings
+	Available bool
+}
+
+// Registration 在只读事务中返回已保存的策略与当前可注册状态。
+func (s *Service) Registration(ctx context.Context) (RegistrationView, error) {
+	var result RegistrationView
+	err := s.store.WithinReadTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
 		var err error
-		result, err = r.Registration(ctx)
-		return err
+		result.RegistrationSettings, err = r.Registration(txCtx)
+		if err != nil || !result.Enabled {
+			return err
+		}
+		if err := s.registrationRole(txCtx, r, result.DefaultRoleID); err != nil {
+			var roleError *RegistrationRoleError
+			if errors.As(err, &roleError) {
+				return nil
+			}
+			return err
+		}
+		result.Available = true
+		return nil
 	})
 	return result, err
 }
 
 // RegistrationWithRoleOptions 返回设置界面所需的当前策略和角色判断。
-func (s *Service) RegistrationWithRoleOptions(ctx context.Context) (repo.RegistrationSettings, []RegistrationRoleOption, error) {
-	var settings repo.RegistrationSettings
+func (s *Service) RegistrationWithRoleOptions(ctx context.Context) (RegistrationView, []RegistrationRoleOption, error) {
+	var result RegistrationView
 	var roles []repo.RegistrationRoleRecord
-	err := s.store.Use(ctx, func(r *repo.Unit) error {
+	err := s.store.WithinReadTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
 		var err error
-		settings, err = r.Registration(ctx)
+		result.RegistrationSettings, err = r.Registration(txCtx)
 		if err != nil {
 			return err
 		}
-		roles, err = r.ListRegistrationRoles(ctx, settings.DefaultRoleID)
+		roles, err = r.ListRegistrationRoles(txCtx, result.DefaultRoleID)
 		return err
 	})
 	if err != nil {
-		return repo.RegistrationSettings{}, nil, err
+		return RegistrationView{}, nil, err
 	}
 	options := make([]RegistrationRoleOption, len(roles))
 	for i, item := range roles {
+		reason := s.registrationRoleReason(item.Role, item.PermissionKeys)
 		options[i] = RegistrationRoleOption{
 			ID: item.Role.ID, Name: item.Role.Name, PermissionKeys: item.PermissionKeys,
-			Ineligible: s.registrationRoleReason(item.Role, item.PermissionKeys),
+			Ineligible: reason,
+		}
+		if result.Enabled && item.Role.ID == result.DefaultRoleID && reason == "" {
+			result.Available = true
 		}
 	}
-	return settings, options, nil
+	return result, options, nil
 }
 
 // UpdateRegistration 仅在关闭注册时允许保留后来失效的现有角色。

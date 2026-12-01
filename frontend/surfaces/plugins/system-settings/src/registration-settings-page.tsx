@@ -136,15 +136,15 @@ function SettingsForm({
   const region = usePreferencesPort<Preferences>().getSnapshot().localeRegion;
   const port = useIdentityPort();
   const { notify } = useFeedback();
-  const { settings } = snapshot;
-  const [baseline, setBaseline] = useState(settings);
+  const [baseline, setBaseline] = useState(snapshot.settings);
   const [reloaded, setReloaded] = useState<{
     previous: RegistrationSnapshot;
     current: RegistrationSnapshot;
   } | null>(null);
-  const { catalog } = reloaded?.previous === snapshot ? reloaded.current : snapshot;
+  const { catalog, settings } = reloaded?.previous === snapshot ? reloaded.current : snapshot;
   const roleOptions = catalog.kind === 'ready' ? catalog.roleOptions : null;
-  const saved = settings.version > baseline.version ? settings : baseline;
+  const saved = settings.version >= baseline.version ? settings : baseline;
+  const registrationBlocked = saved.enabled && !saved.available;
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<IdentityError | null>(null);
   const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
@@ -316,8 +316,16 @@ function SettingsForm({
       description={t('systemSettings.description')}
       action={
         <div className="flex items-center gap-2">
-          <StatusPill tone={saved.enabled ? 'success' : 'neutral'}>
-            {t(saved.enabled ? 'systemSettings.open' : 'systemSettings.closed')}
+          <StatusPill
+            tone={registrationBlocked ? 'warning' : saved.available ? 'success' : 'neutral'}
+          >
+            {t(
+              registrationBlocked
+                ? 'systemSettings.blocked'
+                : saved.available
+                  ? 'systemSettings.open'
+                  : 'systemSettings.closed',
+            )}
           </StatusPill>
           <span className="text-xs tabular-nums text-ink-muted">
             {formatDate(
@@ -352,6 +360,11 @@ function SettingsForm({
         }}
       >
         {!allowed ? <p className="text-sm text-ink-muted">{t('systemSettings.readonly')}</p> : null}
+        {registrationBlocked ? (
+          <p role="status" className="text-sm text-ink-muted">
+            {t('systemSettings.blockedDescription')}
+          </p>
+        ) : null}
         {!confirmation ? (
           <>
             <IdentityMutationError error={policyFailure} />

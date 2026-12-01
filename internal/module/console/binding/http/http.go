@@ -331,7 +331,7 @@ func (h *Handler) routes() {
 			problem(w, err)
 			return
 		}
-		reply(w, map[string]bool{"enabled": s.Enabled})
+		reply(w, map[string]bool{"enabled": s.Available})
 	})
 	h.mux.HandleFunc("GET "+Prefix+setupPolicyPath, func(w http.ResponseWriter, r *http.Request) {
 		value, err := h.iam.SetupPolicy(r.Context())

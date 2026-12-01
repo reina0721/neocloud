@@ -61,6 +61,10 @@ export async function installProductBackend(
     version: 1,
     updatedAt: date,
   };
+  const registrationView = () => ({
+    ...registrationSettings,
+    available: registrationSettings.enabled && registrationSettings.defaultRoleId === 'viewer',
+  });
   const notifications: ProductNotification[] = [];
   const audit: AuditRecord[] = [];
   const writes: { path: string; method: string; csrf: string | undefined }[] = [];
@@ -173,12 +177,12 @@ export async function installProductBackend(
       return route.fulfill({ status: 204 });
     }
     if (path === '/auth/registration-policy')
-      return reply({ enabled: registrationSettings.enabled });
+      return reply({ enabled: registrationView().available });
     if (path === '/system/registration' && method === 'GET') {
       if (url.searchParams.get('include') !== 'roleOptions')
-        return reply({ settings: registrationSettings });
+        return reply({ settings: registrationView() });
       return reply({
-        settings: registrationSettings,
+        settings: registrationView(),
         roleOptions: [
           {
             id: 'administrator',
@@ -217,7 +221,7 @@ export async function installProductBackend(
         updatedAt: date,
       };
       record('settings.update', 'registration-policy', 'Registration policy');
-      return reply({ settings: registrationSettings });
+      return reply({ settings: registrationView() });
     }
     if (path === '/me' && method === 'GET') return reply({ user: admin });
     if (path === '/roles' && method === 'GET') {

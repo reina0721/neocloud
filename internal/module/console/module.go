@@ -39,6 +39,7 @@ type PasswordPolicyInput = httpbinding.PasswordPolicyInput
 type RegistrationRoleError = httpbinding.RegistrationRoleError
 type RegistrationRoleOption = httpbinding.RegistrationRoleOption
 type RegistrationSettings = httpbinding.RegistrationSettings
+type RegistrationView = httpbinding.RegistrationView
 type SetupPolicy = httpbinding.SetupPolicy
 type RelayPolicy = httpbinding.RelayPolicy
 type RequestDefinition = httpbinding.RequestDefinition

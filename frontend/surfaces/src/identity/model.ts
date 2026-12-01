@@ -224,7 +224,7 @@ export const roleInputSchema = z
   .strict();
 export type RoleInput = z.infer<typeof roleInputSchema>;
 export const updateRoleSchema = roleInputSchema.extend({ version: z.number().int().positive() });
-export const registrationSettingsSchema = z
+export const registrationPolicySchema = z
   .object({
     enabled: z.boolean(),
     defaultRoleId: z.union([z.literal(''), identifierSchema]),
@@ -232,7 +232,10 @@ export const registrationSettingsSchema = z
     updatedAt: z.string().datetime(),
   })
   .strict();
-export const registrationSettingsInputSchema = registrationSettingsSchema.omit({ updatedAt: true });
+export const registrationSettingsSchema = registrationPolicySchema.extend({
+  available: z.boolean().describe('Whether public registration is currently available.'),
+});
+export const registrationSettingsInputSchema = registrationPolicySchema.omit({ updatedAt: true });
 export const registrationSettingsResponseSchema = z
   .object({ settings: registrationSettingsSchema })
   .strict();

@@ -5,6 +5,8 @@ export const pluginI18nResources = {
         currentValue: '已保存状态',
         open: '开放注册',
         closed: '关闭注册',
+        blocked: '注册已暂停',
+        blockedDescription: '注册开关已开启。请恢复默认角色的注册资格，或选择其他可分配的角色。',
         updatedAt: '最后更新时间',
         nav: '系统配置',
         title: '注册策略',
@@ -112,6 +114,9 @@ export const pluginI18nResources = {
         currentValue: 'Saved state',
         open: 'Registration open',
         closed: 'Registration closed',
+        blocked: 'Registration paused',
+        blockedDescription:
+          'Registration is enabled. Restore the default role’s eligibility or select another eligible role.',
         updatedAt: 'Last updated',
         nav: 'System configuration',
         title: 'Registration policy',

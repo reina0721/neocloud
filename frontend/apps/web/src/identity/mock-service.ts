@@ -23,7 +23,12 @@ import {
   type IdentityPermission,
 } from '@neocloud/surface/identity';
 import { passwordDigest } from '../auth/mock-adapter';
-import { readMockDatabase, mutateMockDatabase, type MockDatabase } from './mock-database';
+import {
+  mockRegistrationRole,
+  readMockDatabase,
+  mutateMockDatabase,
+  type MockDatabase,
+} from './mock-database';
 
 export type IdentityOperations = Omit<
   IdentityPort,
@@ -42,6 +47,10 @@ function registrationRoleReason(
     )
   )
     return 'restricted-permissions';
+}
+
+function registrationView(database: MockDatabase) {
+  return { ...database.registrationSettings, available: Boolean(mockRegistrationRole(database)) };
 }
 
 function actor(database: MockDatabase, id: string | null, permission?: IdentityPermission) {
@@ -372,13 +381,13 @@ export function createMockIdentityService(currentUserId: () => string | null): I
     registrationSettings: async () => {
       const database = await readMockDatabase();
       actor(database, currentUserId(), 'settings.read');
-      return database.registrationSettings;
+      return registrationView(database);
     },
     registrationConfiguration: async () => {
       const database = await readMockDatabase();
       const access = actor(database, currentUserId(), 'settings.read');
       return {
-        settings: database.registrationSettings,
+        settings: registrationView(database),
         roleOptions: database.roles.map((role) => {
           const reason = registrationRoleReason(role, access.permissions);
           return {
@@ -413,15 +422,16 @@ export function createMockIdentityService(currentUserId: () => string | null): I
           version: parsed.data.version + 1,
           updatedAt: new Date().toISOString(),
         };
+        const updated = { ...database, registrationSettings: settings };
         return {
           database: recordMutation(
-            { ...database, registrationSettings: settings },
+            updated,
             access.user,
             'settings.update',
             'registration-policy',
             'Registration policy',
           ),
-          result: settings,
+          result: registrationView(updated),
         };
       });
     },

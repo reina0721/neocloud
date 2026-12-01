@@ -6,8 +6,8 @@ import { createJsonClient } from '../api/json-client';
 export async function readRegistrationAvailability(): Promise<boolean> {
   const config = readAuthConfig();
   if (config.mode === 'mock') {
-    const { readMockDatabase } = await import('../identity/mock-database');
-    return (await readMockDatabase()).registrationSettings.enabled;
+    const { mockRegistrationRole, readMockDatabase } = await import('../identity/mock-database');
+    return Boolean(mockRegistrationRole(await readMockDatabase()));
   }
   let value: unknown;
   try {

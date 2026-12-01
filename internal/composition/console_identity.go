@@ -100,14 +100,17 @@ func (port consoleIAMPort) ChangePassword(ctx context.Context, id, current, next
 	}
 	return consoleError(err)
 }
-func (port consoleIAMPort) Registration(ctx context.Context) (console.RegistrationSettings, error) {
+func (port consoleIAMPort) Registration(ctx context.Context) (console.RegistrationView, error) {
 	value, err := port.service.Registration(ctx)
-	return console.RegistrationSettings(value), consoleError(err)
+	return console.RegistrationView{
+		RegistrationSettings: console.RegistrationSettings(value.RegistrationSettings),
+		Available:            value.Available,
+	}, consoleError(err)
 }
-func (port consoleIAMPort) RegistrationWithRoleOptions(ctx context.Context) (console.RegistrationSettings, []console.RegistrationRoleOption, error) {
-	settings, roles, err := port.service.RegistrationWithRoleOptions(ctx)
+func (port consoleIAMPort) RegistrationWithRoleOptions(ctx context.Context) (console.RegistrationView, []console.RegistrationRoleOption, error) {
+	value, roles, err := port.service.RegistrationWithRoleOptions(ctx)
 	if err != nil {
-		return console.RegistrationSettings{}, nil, consoleError(err)
+		return console.RegistrationView{}, nil, consoleError(err)
 	}
 	options := make([]console.RegistrationRoleOption, len(roles))
 	for i, role := range roles {
@@ -116,7 +119,10 @@ func (port consoleIAMPort) RegistrationWithRoleOptions(ctx context.Context) (con
 			Eligible: role.Ineligible == "", Reason: string(role.Ineligible),
 		}
 	}
-	return console.RegistrationSettings(settings), options, nil
+	return console.RegistrationView{
+		RegistrationSettings: console.RegistrationSettings(value.RegistrationSettings),
+		Available:            value.Available,
+	}, options, nil
 }
 func (port consoleIAMPort) UpdateRegistration(ctx context.Context, value console.RegistrationSettings) error {
 	err := port.service.UpdateRegistration(ctx, iamrepo.RegistrationSettings(value))
