@@ -1335,10 +1335,14 @@ export function FilesPage({
         : []),
     ],
   };
-  const selectionSubmenus: readonly MenuSubmenu[] = trash
+  const selectionSecondaryActions: readonly (MenuAction | MenuSubmenu)[] = trash
     ? []
     : [
-        ...(hasSelectedShortcut ? [] : [selectionArchiveLinks]),
+        ...(hasSelectedShortcut
+          ? []
+          : selectionArchiveLinks.options.length === 1
+            ? selectionArchiveLinks.options
+            : [selectionArchiveLinks]),
         {
           id: 'selection-tags',
           label: t('files.annotations.tags'),
@@ -1362,7 +1366,7 @@ export function FilesPage({
     : fileActions.remove;
   const selectionActions = [
     ...selectionPrimaryActions,
-    ...selectionSubmenus.flatMap(({ options }) => options),
+    ...selectionSecondaryActions.flatMap((item) => ('options' in item ? item.options : [item])),
     selectionDangerAction,
   ];
   const selectionLabel = t('files.selected', { count: targets.length });
@@ -1370,7 +1374,7 @@ export function FilesPage({
     {
       id: 'selection',
       label: selectionLabel,
-      items: [...selectionPrimaryActions, ...selectionSubmenus],
+      items: [...selectionPrimaryActions, ...selectionSecondaryActions],
     },
     {
       id: 'danger',
@@ -1615,9 +1619,13 @@ export function FilesPage({
             !pasteAllowed ||
             !element ||
             event.defaultPrevented ||
-            !(target instanceof HTMLElement) ||
+            !(target instanceof Element) ||
             !event.currentTarget.contains(target) ||
-            (target !== event.currentTarget && !target.hasAttribute('data-file-background'))
+            (target !== event.currentTarget &&
+              (!event.currentTarget.contains(target.closest('[data-file-background]')) ||
+                target.closest(
+                  '[data-file-item], [role="row"], a, button, input, select, textarea, label, [contenteditable], [role="button"], [role="link"], [role^="menuitem"], h3, p',
+                )))
           )
             return;
           event.preventDefault();
