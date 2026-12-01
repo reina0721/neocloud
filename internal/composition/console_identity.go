@@ -178,10 +178,6 @@ func (port consoleIAMPort) ListRoles(ctx context.Context, offset, limit int, que
 	}
 	return console.RoleList{Items: roles, Total: value.Total}, consoleError(err)
 }
-func (port consoleIAMPort) AccountRolesSnapshot(ctx context.Context, id string) (console.AccountRoles, error) {
-	value, err := port.service.AccountRolesSnapshot(ctx, id)
-	return console.AccountRoles{RoleIDs: value.RoleIDs}, consoleError(err)
-}
 func (port consoleIAMPort) RolePermissionsSnapshot(ctx context.Context, id string) (console.RolePermissions, error) {
 	value, err := port.service.RolePermissionsSnapshot(ctx, id)
 	return console.RolePermissions{PermissionKeys: value.PermissionKeys}, consoleError(err)
@@ -192,8 +188,8 @@ func (port consoleIAMPort) UpdateConsoleProfile(ctx context.Context, id string, 
 func (port consoleIAMPort) SetAccountStatusVersion(ctx context.Context, id, status string, version uint64) error {
 	return consoleError(port.service.SetAccountStatusVersion(ctx, id, iammodel.AccountStatus(status), version))
 }
-func (port consoleIAMPort) ReplaceAccountRoles(ctx context.Context, id string, version uint64, roles []string) (uint64, error) {
-	value, err := port.service.ReplaceAccountRoles(ctx, id, version, roles)
+func (port consoleIAMPort) ReplaceAssignableAccountRoles(ctx context.Context, id string, version uint64, roles []string) (uint64, error) {
+	value, err := port.service.ReplaceAssignableAccountRoles(ctx, id, version, roles)
 	return value.EntityVersion, consoleError(err)
 }
 func (port consoleIAMPort) WriteConsoleRole(ctx context.Context, id string, version uint64, name string, keys []permission.Key) (string, error) {

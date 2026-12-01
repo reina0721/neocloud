@@ -16,7 +16,6 @@ type Account = httpbinding.Account
 type AccountDetail = httpbinding.AccountDetail
 type AccountFilter = httpbinding.AccountFilter
 type AccountList = httpbinding.AccountList
-type AccountRoles = httpbinding.AccountRoles
 type CoreRole = httpbinding.CoreRole
 type CreateTodoRequest = httpbinding.CreateTodoRequest
 type Dictionary = httpbinding.Dictionary

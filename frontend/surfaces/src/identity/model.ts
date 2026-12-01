@@ -30,11 +30,10 @@ const accountIdentifierSchema = z
   .string()
   .trim()
   .pipe(z.union([emailSchema, iamUsernameSchema]));
-export const roleIdsSchema = z
+const currentRoleIdsSchema = z
   .array(identifierSchema)
-  .min(1)
-  .max(20)
   .refine((ids) => new Set(ids).size === ids.length);
+export const roleIdsSchema = currentRoleIdsSchema.min(1).max(20);
 export const userStatusSchema = z.enum(['active', 'disabled']);
 export const userSchema = z
   .object({
@@ -42,7 +41,7 @@ export const userSchema = z
     name: accountDisplayNameSchema,
     email: accountIdentifierSchema,
     status: userStatusSchema,
-    roleIds: roleIdsSchema,
+    roleIds: currentRoleIdsSchema,
     version: z.number().int().positive(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),

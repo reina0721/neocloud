@@ -34,7 +34,9 @@ func (h *Handler) user(r *http.Request, id string) (User, error) {
 	}
 	roles := []string{}
 	for _, role := range detail.Roles {
-		roles = append(roles, role.ID)
+		if role.Active && !role.Archived {
+			roles = append(roles, role.ID)
+		}
 	}
 	a := detail.Account
 	return User{a.ID, a.DisplayName, a.Username, a.Status, roles, a.Version, a.CreatedAt, a.UpdatedAt}, nil
@@ -184,7 +186,7 @@ func (h *Handler) mutateUser(w http.ResponseWriter, r *http.Request) {
 	case "status":
 		err = h.iam.SetAccountStatusVersion(r.Context(), targetID(r), input.Status, input.Version)
 	case "roles":
-		_, err = h.iam.ReplaceAccountRoles(r.Context(), targetID(r), input.Version, input.RoleIDs)
+		_, err = h.iam.ReplaceAssignableAccountRoles(r.Context(), targetID(r), input.Version, input.RoleIDs)
 	default:
 		failure(w, 404, "not-found", "")
 		return
@@ -381,13 +383,13 @@ func (h *Handler) roleMember(w http.ResponseWriter, r *http.Request) {
 	if input.UserID == "" {
 		input.UserID = r.PathValue("userId")
 	}
-	snapshot, err := h.iam.AccountRolesSnapshot(r.Context(), input.UserID)
+	current, err := h.user(r, input.UserID)
 	if err != nil {
 		problem(w, err)
 		return
 	}
 	ids := []string{}
-	for _, id := range snapshot.RoleIDs {
+	for _, id := range current.RoleIDs {
 		if id != r.PathValue("id") {
 			ids = append(ids, id)
 		}
@@ -399,7 +401,7 @@ func (h *Handler) roleMember(w http.ResponseWriter, r *http.Request) {
 		failure(w, 422, "validation", "")
 		return
 	}
-	_, err = h.iam.ReplaceAccountRoles(r.Context(), input.UserID, input.Version, ids)
+	_, err = h.iam.ReplaceAssignableAccountRoles(r.Context(), input.UserID, input.Version, ids)
 	if err != nil {
 		problem(w, err)
 		return

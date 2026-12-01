@@ -535,6 +535,21 @@ func (unit *Unit) ListAccountRolesByAccount(ctx context.Context, id string, acti
 	return records, err
 }
 
+// ListAssignableAccountRolesByAccount 将当前可分配角色的关系与历史角色关系分开。
+func (unit *Unit) ListAssignableAccountRolesByAccount(ctx context.Context, id string, activeOnly bool) ([]AccountRoleRecord, error) {
+	var records []AccountRoleRecord
+	err := unit.useDB(ctx, func(db *gorm.DB) error {
+		query := db.Table(accountRoleTable+" AS ar").Select("ar.*").
+			Joins("JOIN "+roleTable+" AS r ON r.id = ar.role_id").
+			Where("ar.account_id = ? AND r.active = ? AND r.archived = ?", id, true, false)
+		if activeOnly {
+			query = query.Where("ar.active = ?", true)
+		}
+		return query.Find(&records).Error
+	})
+	return records, err
+}
+
 func (unit *Unit) ListAccountRolesByRole(ctx context.Context, id string) ([]AccountRoleRecord, error) {
 	var records []AccountRoleRecord
 	err := unit.useDB(ctx, func(db *gorm.DB) error {

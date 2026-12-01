@@ -27,11 +27,10 @@ type IdentityAccess interface {
 	AccountDetail(context.Context, string) (AccountDetail, error)
 	RoleDetail(context.Context, string) (RoleDetail, error)
 	ListRoles(context.Context, int, int, string) (RoleList, error)
-	AccountRolesSnapshot(context.Context, string) (AccountRoles, error)
 	RolePermissionsSnapshot(context.Context, string) (RolePermissions, error)
 	UpdateConsoleProfile(context.Context, string, uint64, string, string) error
 	SetAccountStatusVersion(context.Context, string, string, uint64) error
-	ReplaceAccountRoles(context.Context, string, uint64, []string) (uint64, error)
+	ReplaceAssignableAccountRoles(context.Context, string, uint64, []string) (uint64, error)
 	WriteConsoleRole(context.Context, string, uint64, string, []permission.Key) (string, error)
 	ListSessions(context.Context, string, int, int, string) (SessionList, error)
 	RevokeSessions(context.Context, string, []string) (int, error)
@@ -90,7 +89,6 @@ type AccountFilter struct {
 	Query, Status, RoleID, Sort string
 	Archived                    *bool
 }
-type AccountRoles struct{ RoleIDs []string }
 type RolePermissions struct{ PermissionKeys []permission.Key }
 type SetupPolicy struct {
 	MinLength         int  `json:"minLength"`

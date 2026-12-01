@@ -1827,6 +1827,15 @@ func (s *Service) RoleDetail(ctx context.Context, roleID string) (RoleDetailView
 // Session；有效变更原子更新关系、受影响账号安全状态/Session、authorization
 // revision 并发布新 evaluator。
 func (s *Service) ReplaceAccountRoles(ctx context.Context, accountID string, expectedVersion uint64, roleIDs []string) (AssignmentResult, error) {
+	return s.replaceAccountRoles(ctx, accountID, expectedVersion, roleIDs, false)
+}
+
+// ReplaceAssignableAccountRoles 更新当前可分配角色，保留已有不可分配角色的关系记录。
+func (s *Service) ReplaceAssignableAccountRoles(ctx context.Context, accountID string, expectedVersion uint64, roleIDs []string) (AssignmentResult, error) {
+	return s.replaceAccountRoles(ctx, accountID, expectedVersion, roleIDs, true)
+}
+
+func (s *Service) replaceAccountRoles(ctx context.Context, accountID string, expectedVersion uint64, roleIDs []string, assignableOnly bool) (AssignmentResult, error) {
 	var result AssignmentResult
 	err := s.authorizeMutation(ctx, func(txCtx context.Context, r *repo.Unit) (bool, error) {
 		account, err := accountByID(txCtx, r, accountID)
@@ -1862,7 +1871,11 @@ func (s *Service) ReplaceAccountRoles(ctx context.Context, accountID string, exp
 				return false, repo.ErrNotFound
 			}
 		}
-		existing, err := r.ListAccountRolesByAccount(txCtx, accountID, true)
+		listRoles := r.ListAccountRolesByAccount
+		if assignableOnly {
+			listRoles = r.ListAssignableAccountRolesByAccount
+		}
+		existing, err := listRoles(txCtx, accountID, true)
 		if err != nil {
 			return false, err
 		}
@@ -1880,7 +1893,7 @@ func (s *Service) ReplaceAccountRoles(ctx context.Context, accountID string, exp
 			return false, nil
 		}
 		now := s.clock.Now().UTC()
-		all, err := r.ListAccountRolesByAccount(txCtx, accountID, false)
+		all, err := listRoles(txCtx, accountID, false)
 		if err != nil {
 			return false, err
 		}
