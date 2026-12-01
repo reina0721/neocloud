@@ -18,6 +18,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -61,6 +62,7 @@ import {
   useFiles,
   useTransferSnapshot,
 } from '../../../src/files/runtime';
+import { decodeFileFilters } from '../../../src/files/search';
 import { transferMatches } from '../../../src/files/transfers';
 import { visibleDirectoryLocation } from '../../../src/files/directory-tree';
 import {
@@ -187,6 +189,18 @@ export function FileWorkspace({
   const showMobileSearch =
     isFiles || isTransfers || pathname === port.destinationHref('connections');
   const isTrash = isFiles && query.trash === 'true';
+  const searchScope = useMemo(() => {
+    if (isTrash) return 'trash';
+    if (!isFiles || !query.filter) return undefined;
+    try {
+      return decodeFileFilters(query.filter).scope;
+    } catch (error) {
+      if (!(error instanceof FilesError)) throw error;
+      return undefined;
+    }
+  }, [isFiles, isTrash, query.filter]);
+  const scopedSearchLabel =
+    searchScope && searchScope !== 'all' ? t(`files.explorer.searchIn.${searchScope}`) : undefined;
   useEffect(() => () => creationRequest.current?.abort(), [desktopNavigation, isTrash, port]);
   const collapsed = sidebarSettings.collapsed;
   const directoryParent =
@@ -648,8 +662,8 @@ export function FileWorkspace({
                   >
                     <SearchBox
                       presentation="bar"
-                      label={t('files.search')}
-                      placeholder={t('files.searchPlaceholder')}
+                      label={scopedSearchLabel ?? t('files.search')}
+                      placeholder={scopedSearchLabel ?? t('files.searchPlaceholder')}
                       submitLabel={t('files.search')}
                       value={search}
                       onValueChange={(nextValue) => {

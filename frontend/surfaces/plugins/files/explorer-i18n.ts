@@ -18,6 +18,11 @@ export const zhExplorer = {
   scopeFolder: '当前目录',
   scopeTree: '当前目录及子目录',
   scopeTrash: '回收站',
+  searchIn: {
+    folder: '搜索当前目录',
+    tree: '搜索当前目录及子目录',
+    trash: '搜索回收站',
+  },
   invert: '反选本页',
   none: '取消选择',
   selection: '选择操作',
@@ -79,6 +84,11 @@ export const enExplorer = {
   scopeFolder: 'Current folder',
   scopeTree: 'Current folder and descendants',
   scopeTrash: 'Trash',
+  searchIn: {
+    folder: 'Search this folder',
+    tree: 'Search this folder and subfolders',
+    trash: 'Search trash',
+  },
   invert: 'Invert this page',
   none: 'Clear selection',
   selection: 'Selection actions',
