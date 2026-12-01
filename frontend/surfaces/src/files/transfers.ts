@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { UploadCandidate, FileEntry } from './model';
 
 export const maxTransferQueueEntries = 500;
+export const transferReplacementVersionChanged = 'replacement-version-changed';
 
 export const transferSchema = z.object({
   id: z.string().uuid(),

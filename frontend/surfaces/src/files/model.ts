@@ -16,6 +16,7 @@ import type {
   ShareUpdate,
 } from './sharing';
 import type { VersionsPort } from './versions';
+import type { transferReplacementVersionChanged } from './transfers';
 import type { FilePreferenceSnapshot } from './preferences';
 import type { FileSidebarPreferences } from './sidebar-preferences';
 import type { BackgroundTaskListing, BackgroundTaskQuery } from './background-tasks';
@@ -76,6 +77,7 @@ export type FilesErrorCode =
   | 'timeout'
   | 'metadata-limited'
   | 'history-full'
+  | typeof transferReplacementVersionChanged
   | 'clipboard-unavailable'
   | 'unavailable'
   | 'unauthenticated'

@@ -12,6 +12,7 @@ import { formatFileBytes } from '../../../src/files/format';
 import {
   transferMatches,
   transferNeedsAttention,
+  transferReplacementVersionChanged,
   type TransferFilter,
   type TransferItem,
 } from '../../../src/files/transfers';
@@ -122,7 +123,8 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
     }
   }
   function failureText(code: string) {
-    if (code === 'filename-restricted') return t('files.errors.filename-restricted');
+    if (code === 'filename-restricted' || code === transferReplacementVersionChanged)
+      return t(`files.errors.${code}`);
     if (['staging', 'checksum', 'destination', 'storage'].includes(code))
       return t(`files.transferFailure.${code}`);
     return t(
@@ -245,6 +247,8 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                 : 0;
           const active = ['waiting', 'hashing', 'uploading', 'publishing'].includes(item.phase);
           const finished = ['completed', 'canceled', 'expired'].includes(item.phase);
+          const replacementChanged =
+            item.replacementId && item.failure === transferReplacementVersionChanged;
           return (
             <li key={item.id} className="min-w-0 space-y-3 py-4" data-transfer-id={item.id}>
               <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
@@ -293,7 +297,8 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                 ) : null}
                 <span className="min-w-0 break-words">
                   {t('files.transferDestination')}{' '}
-                  {item.destinationAvailable ? (
+                  {item.destinationAvailable ||
+                  (replacementChanged && !finished && !item.serverId) ? (
                     <button
                       type="button"
                       className="text-brand underline"
@@ -301,7 +306,11 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                         files.openFolder(item.parentId);
                       }}
                     >
-                      {item.destinationPath === '/' ? t('files.nav') : item.destinationPath}
+                      {!item.serverId
+                        ? t('files.transferOpenOriginalFolder')
+                        : item.destinationPath === '/'
+                          ? t('files.nav')
+                          : item.destinationPath}
                     </button>
                   ) : (
                     t(
@@ -312,7 +321,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                   )}
                 </span>
               </div>
-              {item.failure ? (
+              {item.failure && !(replacementChanged && finished) ? (
                 <p role="alert" className="text-sm text-danger">
                   {failureText(item.failure)}
                 </p>
@@ -322,7 +331,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
               !item.replacementId ? (
                 <p className="text-xs text-ink-muted">{t('files.transferRenameSourceHint')}</p>
               ) : null}
-              {item.phase === 'needs-source' ? (
+              {item.phase === 'needs-source' && !replacementChanged ? (
                 <p className="text-xs text-ink-muted">{t('files.transferResumeHint')}</p>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -339,6 +348,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                   </Action>
                 ) : null}
                 {item.source === 'tus' &&
+                !replacementChanged &&
                 ['paused', 'failed', 'attention'].includes(item.phase) &&
                 (item.hasSource || item.confirmedBytes === item.sizeBytes) ? (
                   <Action
@@ -355,7 +365,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                     )}
                   </Action>
                 ) : null}
-                {item.source === 'tus' && !finished && !active ? (
+                {item.source === 'tus' && !replacementChanged && !finished && !active ? (
                   <Action
                     size="sm"
                     variant="secondary"

@@ -22,6 +22,7 @@ import {
   directLinkIssueSchema,
   directLinkPageSchema,
   directLinkTokenPattern,
+  transferReplacementVersionChanged,
   type FileListing,
   type FileEntry,
   type FilesErrorCode,
@@ -156,6 +157,14 @@ export function createFilesRuntime(
           code = 'filename-restricted';
         else if (error.status === 422 && payload?.includes('files_unsupported'))
           code = 'unsupported';
+        else if (
+          error.status === 409 &&
+          typeof error.payload === 'object' &&
+          error.payload !== null &&
+          'code' in error.payload &&
+          error.payload.code === 'files_transfer_replacement_version_changed'
+        )
+          code = transferReplacementVersionChanged;
         else if (error.status === 409)
           code = payload?.includes('files_history_full')
             ? 'history-full'

@@ -166,6 +166,8 @@ func (h *Handler) Present(ctx context.Context, err error) error {
 		status, code = 422, "files_invalid"
 	case errors.Is(err, model.ErrFilenameRestricted):
 		status, code = 422, "files_filename_restricted"
+	case errors.Is(err, service.ErrTransferReplacementVersionChanged):
+		status, code = 409, "files_transfer_replacement_version_changed"
 	case errors.Is(err, model.ErrConflict):
 		status, code = 409, "files_conflict"
 	case errors.Is(err, model.ErrQuota):

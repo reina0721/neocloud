@@ -63,6 +63,7 @@ const zh = {
   transferSpeed: '{{speed}}/秒',
   transferETA: '约剩 {{seconds}} 秒',
   transferDestination: '目标：',
+  transferOpenOriginalFolder: '打开原目标目录',
   transferUnavailableDestination: '原目录已不可用',
   transferPreparingDestination: '正在确认目录',
   pause: '暂停',
@@ -246,6 +247,8 @@ const zh = {
   errors: {
     'write-locked': '文件正被外部客户端占用，请等待到期或到连接与挂载中解除文件锁。',
     'filename-restricted': '文件名或扩展名不符合当前存储策略。',
+    'replacement-version-changed':
+      '目标文件已有更新。请取消此任务，打开或刷新目标目录，再从文件菜单的「详情与版本」选择「上传新版本」。',
     locked: '分享访问凭据无效。',
     checksum: '源文件内容不一致，请重新选择正确的文件。',
     expired: '暂存已到期，请重新上传。',
@@ -320,6 +323,7 @@ const en: typeof zh = {
   transferSpeed: '{{speed}}/s',
   transferETA: 'About {{seconds}} seconds remaining',
   transferDestination: 'Destination:',
+  transferOpenOriginalFolder: 'Open original destination folder',
   transferUnavailableDestination: 'Original folder unavailable',
   transferPreparingDestination: 'Checking destination',
   pause: 'Pause',
@@ -518,6 +522,8 @@ const en: typeof zh = {
   root: 'Root',
   errors: {
     'filename-restricted': 'The file name or extension is blocked by the current storage policy.',
+    'replacement-version-changed':
+      'The destination file has a newer version. Cancel this task, open or refresh the destination folder, then choose Details & versions → Upload new version from the file menu.',
     'write-locked':
       'This file is locked by an external client. Wait for expiry or release it in Connections and mounts.',
     locked: 'The share access grant is invalid.',

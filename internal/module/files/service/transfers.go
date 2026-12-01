@@ -17,17 +17,19 @@ import (
 )
 
 const (
-	transferFailureStaging     = "staging"
-	transferFailureChecksum    = "checksum"
-	transferFailureDestination = "destination"
-	transferFailureQuota       = "quota"
-	transferFailureStorage     = "storage"
-	transferMIMESniffBytes     = 512
+	transferFailureStaging            = "staging"
+	transferFailureChecksum           = "checksum"
+	transferFailureDestination        = "destination"
+	transferFailureReplacementVersion = "replacement-version-changed"
+	transferFailureQuota              = "quota"
+	transferFailureStorage            = "storage"
+	transferMIMESniffBytes            = 512
 )
 
 var (
-	ErrTransferExpired  = errors.New("transfer expired")
-	ErrTransferChecksum = errors.New("transfer checksum mismatch")
+	ErrTransferExpired                   = errors.New("transfer expired")
+	ErrTransferChecksum                  = errors.New("transfer checksum mismatch")
+	ErrTransferReplacementVersionChanged = fmt.Errorf("transfer replacement version changed: %w", model.ErrConflict)
 )
 
 // TransferContent 是发布阶段消费的有界存储能力，不暴露共享资源关闭权。
@@ -146,6 +148,20 @@ func (s *Transfers) Create(ctx context.Context, owner string, input TransferRequ
 	return s.createAuthorized(ctx, owner, input, nil)
 }
 
+func transferReplacement(entries []model.Entry, id, parent, name string, revision int64, source model.TransferSource) (model.Entry, error) {
+	entry, ok := model.Find(entries, id)
+	if !ok || !model.Visible(entries, entry) || entry.Kind != model.File || entry.ParentID != parent || entry.NormalizedName != name {
+		return model.Entry{}, model.ErrConflict
+	}
+	if entry.ContentRevision > revision && source == model.TransferSourceTus {
+		return model.Entry{}, ErrTransferReplacementVersionChanged
+	}
+	if entry.ContentRevision != revision {
+		return model.Entry{}, model.ErrConflict
+	}
+	return entry, nil
+}
+
 func (s *Transfers) createAuthorized(ctx context.Context, owner string, input TransferRequest, share *sharePublication) (TransferSummary, error) {
 	source := model.TransferSourceTus
 	changeTransfer := func(apply func(TransferSnapshot) (model.Transfer, *model.Entry, error)) (model.Transfer, error) {
@@ -218,9 +234,9 @@ func (s *Transfers) createAuthorized(ctx context.Context, owner string, input Tr
 		used := model.Used(snapshot.Entries)
 		reserved := input.SizeBytes
 		if input.ExpectedEntryID != "" {
-			original, exists := model.Find(snapshot.Entries, input.ExpectedEntryID)
-			if !exists || !model.Visible(snapshot.Entries, original) || original.Kind != model.File || original.ContentRevision != input.ExpectedContentRevision || original.ParentID != input.ParentID || original.NormalizedName != normalized {
-				return model.Transfer{}, nil, model.ErrConflict
+			original, err := transferReplacement(snapshot.Entries, input.ExpectedEntryID, input.ParentID, normalized, input.ExpectedContentRevision, source)
+			if err != nil {
+				return model.Transfer{}, nil, err
 			}
 			prepared, err := s.files.prepareReplacement(snapshot.Entries, original, snapshot.HistoryPreferences)
 			if err != nil {
@@ -645,6 +661,9 @@ func (s *Transfers) commitAuthorized(ctx context.Context, owner, id string, sour
 		if transfer.Terminal() || transfer.State == model.TransferPreparing {
 			return model.ErrConflict
 		}
+		if transfer.FailureCode == transferFailureReplacementVersion {
+			return ErrTransferReplacementVersionChanged
+		}
 		if transfer.Source == model.TransferSourceWebDAV {
 			if err := s.connections.AuthorizePublication(ctx, transfer.ConnectionID, transfer.ConnectionRevision); err != nil {
 				return err
@@ -786,9 +805,9 @@ func (s *Transfers) commitAuthorized(ctx context.Context, owner, id string, sour
 			used := model.Used(snapshot.Entries)
 			var original *model.Entry
 			if current.ExpectedEntryID != "" {
-				entry, ok := model.Find(snapshot.Entries, current.ExpectedEntryID)
-				if !ok || !model.Visible(snapshot.Entries, entry) || entry.Kind != model.File || entry.ContentRevision != current.ExpectedContentRevision || entry.ParentID != current.ParentID || entry.NormalizedName != current.NormalizedName {
-					return model.Transfer{}, nil, model.ErrConflict
+				entry, err := transferReplacement(snapshot.Entries, current.ExpectedEntryID, current.ParentID, current.NormalizedName, current.ExpectedContentRevision, current.Source)
+				if err != nil {
+					return model.Transfer{}, nil, err
 				}
 				if entry.SizeBytes < 0 || entry.SizeBytes > used {
 					return model.Transfer{}, nil, fmt.Errorf("file replacement quota invariant")
@@ -830,7 +849,10 @@ func (s *Transfers) commitAuthorized(ctx context.Context, owner, id string, sour
 				return err
 			}
 			code := transferFailureDestination
-			if errors.Is(err, model.ErrQuota) {
+			switch {
+			case errors.Is(err, ErrTransferReplacementVersionChanged):
+				code = transferFailureReplacementVersion
+			case errors.Is(err, model.ErrQuota):
 				code = transferFailureQuota
 			}
 			return errors.Join(err, s.recordFailure(ctx, owner, id, code, true))

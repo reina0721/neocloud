@@ -5,6 +5,7 @@ import {
   transferSchema,
   transferListingSchema,
   maxTransferQueueEntries,
+  transferReplacementVersionChanged,
   type ServerTransfer,
   type TransferItem,
   type TransferPhase,
@@ -38,6 +39,7 @@ const pendingSchema = z
           contentRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
         })
         .optional(),
+      replacementVersionChanged: z.literal(true).optional(),
     }),
   )
   .max(maxTransferQueueEntries);
@@ -98,6 +100,11 @@ function terminal(phase: TransferPhase) {
   return phase === 'completed' || phase === 'canceled' || phase === 'expired';
 }
 
+function assertReplacementVersionCurrent(item: Managed) {
+  if (item.view.failure === transferReplacementVersionChanged)
+    throw new FilesError(transferReplacementVersionChanged);
+}
+
 /** createTransferRuntime 拥有 File/XHR 和队列，Surface 只接收不可变的语义快照。 */
 export function createTransferRuntime(deps: Dependencies) {
   const account = deps.owner();
@@ -133,6 +140,9 @@ export function createTransferRuntime(deps: Dependencies) {
             sizeBytes: item.view.sizeBytes,
             parentId: item.rootParentId,
             ...(item.replacement ? { replacement: item.replacement } : {}),
+            ...(item.view.failure === transferReplacementVersionChanged
+              ? { replacementVersionChanged: true }
+              : {}),
             ...(item.targetParentId ? { targetParentId: item.targetParentId } : {}),
             ...(item.candidate.relativePath ? { relativePath: item.candidate.relativePath } : {}),
           });
@@ -206,6 +216,11 @@ export function createTransferRuntime(deps: Dependencies) {
   }
   function merge(item: Managed, server: ServerTransfer) {
     const completedBefore = item.view.phase === 'completed';
+    const serverPhase = phaseFor(server, !!item.source);
+    const replacementChanged =
+      !terminal(serverPhase) &&
+      (item.view.failure === transferReplacementVersionChanged ||
+        server.failureCode === transferReplacementVersionChanged);
     item.server = server;
     item.replacement = server.expectedEntryId
       ? { entryId: server.expectedEntryId, contentRevision: server.expectedContentRevision }
@@ -225,8 +240,8 @@ export function createTransferRuntime(deps: Dependencies) {
       confirmedBytes: Math.max(item.view.confirmedBytes, server.offsetBytes),
       expiresAt: server.expiresAt,
       entryId: server.entryId,
-      failure: server.failureCode,
-      phase: item.task ? item.view.phase : phaseFor(server, !!item.source),
+      failure: replacementChanged ? transferReplacementVersionChanged : server.failureCode,
+      phase: replacementChanged ? 'attention' : item.task ? item.view.phase : serverPhase,
     };
     if (server.state === 'completed') {
       item.view = {
@@ -287,7 +302,11 @@ export function createTransferRuntime(deps: Dependencies) {
                   : item.server?.state === 'attention'
                     ? 'attention'
                     : 'failed',
-              failure: controller.signal.aborted ? '' : item.server?.failureCode || code,
+              failure: controller.signal.aborted
+                ? ''
+                : code === transferReplacementVersionChanged
+                  ? code
+                  : item.server?.failureCode || code,
               hasSource: !!item.source,
               bytesPerSecond: 0,
               remainingSeconds: null,
@@ -442,6 +461,7 @@ export function createTransferRuntime(deps: Dependencies) {
     }
     if (item.server.state === 'expired' || item.server.state === 'canceled')
       throw new FilesError('missing');
+    assertReplacementVersionCurrent(item);
     if (item.server.offsetBytes < item.server.sizeBytes) {
       if (!item.source) throw new FilesError('missing');
       if (item.server.state === 'paused') await control(item, 'resume', signal);
@@ -469,12 +489,26 @@ export function createTransferRuntime(deps: Dependencies) {
     } catch (error) {
       if (!signal.aborted && epoch === startedEpoch) {
         assertOwner();
-        const server = transferSchema.parse(
-          await deps.call(`/transfers/${encodeURIComponent(item.server.id)}`),
-        );
-        merge(item, server);
-        emit(true);
-        if (server.state === 'completed') return;
+        try {
+          const server = transferSchema.parse(
+            await deps.call(`/transfers/${encodeURIComponent(item.server.id)}`, { signal }),
+          );
+          assertOwner();
+          merge(item, server);
+          emit(true);
+          if (server.state === 'completed') return;
+          if (
+            errorCode(error) === transferReplacementVersionChanged &&
+            (server.state === 'canceled' || server.state === 'expired')
+          ) {
+            update(item, { phase: server.state, failure: '' }, true);
+            return;
+          }
+        } catch (readError) {
+          // 已确证的版本变化不应被后续读取故障掩盖。
+          if (errorCode(error) !== transferReplacementVersionChanged || signal.aborted)
+            throw readError;
+        }
       }
       throw error;
     }
@@ -536,6 +570,7 @@ export function createTransferRuntime(deps: Dependencies) {
     item.controller?.abort();
     await item.task;
     assertOwner();
+    if (item.view.failure === transferReplacementVersionChanged) return;
     if (item.server) {
       try {
         await control(item, 'pause');
@@ -545,6 +580,7 @@ export function createTransferRuntime(deps: Dependencies) {
         );
         merge(item, current);
         emit(true);
+        if (current.failureCode === transferReplacementVersionChanged) return;
         if (current.state !== 'completed') {
           update(item, { failure: errorCode(error), bytesPerSecond: 0, remainingSeconds: null });
           throw error;
@@ -564,6 +600,7 @@ export function createTransferRuntime(deps: Dependencies) {
     if (item.server?.source === 'webdav') throw new FilesError('unsupported');
     if (item.task) return;
     if (!limits) await refresh();
+    assertReplacementVersionCurrent(item);
     if (!canRun(item)) {
       update(item, { phase: 'needs-source', failure: '' });
       return;
@@ -664,9 +701,11 @@ export function createTransferRuntime(deps: Dependencies) {
       const item = find(id);
       if (item.server?.source === 'webdav') throw new FilesError('unsupported');
       if (item.task || terminal(item.view.phase)) throw new FilesError('conflict');
+      assertReplacementVersionCurrent(item);
       const source = await deps.chooseSource();
       assertOwner();
       if (!source) return;
+      assertReplacementVersionCurrent(item);
       if (source.size !== item.view.sizeBytes) throw new FilesError('conflict');
       item.source = source;
       item.sha = undefined;
@@ -733,8 +772,15 @@ export function createTransferRuntime(deps: Dependencies) {
               );
               item.targetParentId = descriptor.targetParentId;
               item.replacement = descriptor.replacement;
-              if (descriptor.replacement)
+              if (descriptor.replacement) {
                 item.view = { ...item.view, replacementId: descriptor.replacement.entryId };
+                if (descriptor.replacementVersionChanged)
+                  item.view = {
+                    ...item.view,
+                    phase: 'failed',
+                    failure: transferReplacementVersionChanged,
+                  };
+              }
               items.set(item.view.id, item);
             }
         } catch {

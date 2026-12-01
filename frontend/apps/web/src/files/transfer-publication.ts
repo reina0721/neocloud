@@ -1,7 +1,13 @@
-import { FilesError, type FilesErrorCode, type TransfersPort } from '@neocloud/surface/files';
+import {
+  FilesError,
+  transferReplacementVersionChanged,
+  type FilesErrorCode,
+  type TransfersPort,
+} from '@neocloud/surface/files';
 
 function publicationFailure(failure: string | undefined): FilesErrorCode {
   switch (failure) {
+    case transferReplacementVersionChanged:
     case 'destination':
     case 'conflict':
       return 'conflict';
