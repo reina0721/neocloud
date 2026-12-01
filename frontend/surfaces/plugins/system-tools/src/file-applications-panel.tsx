@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, SelectField, TextAreaField } from '@neocloud/ui-adapter/form-field';
@@ -14,12 +21,18 @@ import {
   type FileApplicationDefault,
   type FileApplicationID,
   type FileApplicationItem,
-  type FileApplicationView,
   type WebFileApplication,
 } from '../../../src/files/file-applications';
 import { FilesError } from '../../../src/files/model';
 import { useFiles } from '../../../src/files/runtime';
 import { CatalogFailure } from './catalog-failure';
+import {
+  fileApplicationsEditor,
+  hasApplicationDraft,
+  lostApplicationAccess,
+  type FileApplicationsEditor,
+  type FileApplicationsEditorState,
+} from './file-applications-editor';
 import { useCatalogRequest } from './use-catalog-request';
 import { FileCreationMappingsDialog } from './file-creation-mappings-dialog';
 import { WebFileApplicationDialog } from './web-file-application-dialog';
@@ -162,31 +175,27 @@ function WebOriginStatus({ application, labels }: { application: string; labels:
 }
 
 function FileApplicationsForm({
-  initial,
-  onAccessLost,
+  editor,
+  setEditor,
+  refresh,
   chinese,
 }: {
-  initial: FileApplicationView;
-  onAccessLost: () => void;
+  editor: FileApplicationsEditor;
+  setEditor: Dispatch<SetStateAction<FileApplicationsEditor | undefined>>;
+  refresh: () => void;
   chinese: boolean;
 }) {
-  const files = useFiles();
   const { t } = useFrontendTranslation();
   const labels = chinese ? zh : en;
-  const [view, setView] = useState(initial);
-  const [items, setItems] = useState(initial.items);
-  const [webApps, setWebApps] = useState(initial.webApps);
+  const { files, view, items, webApps, defaults, removedDefaults, saved } = editor;
+  const saving = Boolean(editor.saving);
+  const conflict = editor.error === 'conflict';
+  const error = conflict ? labels.conflict : editor.error ? t(`files.errors.${editor.error}`) : '';
   const [webEdit, setWebEdit] = useState<WebFileApplication | 'new'>();
   const [wopiImport, setWOPIImport] = useState<WebFileApplication | 'new'>();
-  const [defaults, setDefaults] = useState(initial.defaults);
   const [extension, setExtension] = useState('');
   const [extensionEdit, setExtensionEdit] = useState<{ id: FileApplicationID; value: string }>();
   const [mappingID, setMappingID] = useState<FileApplicationID>();
-  const [removedDefaults, setRemovedDefaults] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState('');
-  const [conflict, setConflict] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
   const [reloadError, setReloadError] = useState<'reloadFailed' | 'revisionStillStale'>();
@@ -197,10 +206,7 @@ function FileApplicationsForm({
   const editedItem = items.find((item) => item.id === extensionEdit?.id);
   const mappingItem = items.find((item) => item.id === mappingID);
   const parsedExtensions = extensionEdit && parseFileApplicationExtensions(extensionEdit.value);
-  const modified =
-    JSON.stringify(items) !== JSON.stringify(view.items) ||
-    JSON.stringify(webApps) !== JSON.stringify(view.webApps) ||
-    JSON.stringify(defaults) !== JSON.stringify(view.defaults);
+  const modified = hasApplicationDraft(editor);
   const applications = [...items, ...webApps];
   const enabledFor = (suffix: string) =>
     applications.filter((item) => item.enabled && item.extensions.includes(suffix));
@@ -215,6 +221,10 @@ function FileApplicationsForm({
     label: labels[value],
   }));
 
+  function updateEditor(patch: Partial<FileApplicationsEditor>) {
+    setEditor((current) => (current === editor ? { ...current, ...patch } : current));
+  }
+
   function changeItem(item: FileApplicationItem) {
     const mappings = item.customNewFiles
       ? item.newFiles
@@ -224,8 +234,7 @@ function FileApplicationsForm({
       newFiles: mappings.filter((mapping) => item.extensions.includes(mapping.extension)),
     };
     const next = items.map((candidate) => (candidate.id === item.id ? item : candidate));
-    setItems(next);
-    reconcileDefaults([...next, ...webApps]);
+    updateEditor({ items: next, ...reconcileDefaults([...next, ...webApps]) });
   }
 
   function reconcileDefaults(next: typeof applications) {
@@ -236,16 +245,15 @@ function FileApplicationsForm({
         associated.some((candidate) => candidate.id === rule.app && candidate.enabled)
       );
     });
-    if (valid.length !== defaults.length) {
-      setDefaults(valid);
-      setRemovedDefaults(true);
-    }
-    setSaved(false);
+    return {
+      defaults: valid,
+      removedDefaults: removedDefaults || valid.length !== defaults.length,
+      saved: false,
+    };
   }
 
   function changeWebApps(next: WebFileApplication[]) {
-    setWebApps(next);
-    reconcileDefaults([...items, ...next]);
+    updateEditor({ webApps: next, ...reconcileDefaults([...items, ...next]) });
   }
 
   function applyWebApp(app: WebFileApplication) {
@@ -257,16 +265,7 @@ function FileApplicationsForm({
   }
 
   function changeDefaults(next: FileApplicationDefault[]) {
-    setDefaults(next);
-    setSaved(false);
-  }
-
-  function replaceView(next: FileApplicationView) {
-    setView(next);
-    setItems(next.items);
-    setWebApps(next.webApps);
-    setDefaults(next.defaults);
-    setRemovedDefaults(false);
+    updateEditor({ defaults: next, saved: false });
   }
 
   async function reload() {
@@ -278,21 +277,21 @@ function FileApplicationsForm({
     try {
       const latest = await files.readFileApplications(request.signal);
       if (request.signal.aborted) return;
-      if (latest.revision < view.revision || (conflict && latest.revision === view.revision)) {
-        if (!latest.canSave && view.canSave) setView({ ...view, canSave: false });
+      if (
+        latest.canSave &&
+        (latest.revision < view.revision || (conflict && latest.revision === view.revision))
+      ) {
         setReloadError('revisionStillStale');
         return;
       }
-      replaceView(latest);
+      updateEditor(fileApplicationsEditor(files, latest));
       setExtension('');
-      setConflict(false);
-      setError('');
-      setSaved(false);
     } catch (cause) {
       if (request.signal.aborted) return;
-      if (cause instanceof FilesError && ['unauthenticated', 'forbidden'].includes(cause.code))
-        onAccessLost();
-      else setReloadError('reloadFailed');
+      if (lostApplicationAccess(cause)) {
+        setEditor((current) => (current === editor ? undefined : current));
+        refresh();
+      } else setReloadError('reloadFailed');
     } finally {
       if (readRequest.current === request) readRequest.current = null;
       if (!request.signal.aborted) setReloading(false);
@@ -307,43 +306,54 @@ function FileApplicationsForm({
 
   async function save() {
     if (locked || readRequest.current || !modified) return;
-    setSaving(true);
-    setSaved(false);
-    setError('');
+    const pending = files.saveFileApplications({
+      revision: view.revision,
+      apps: items.flatMap(
+        ({ id, enabled, platform, customExtensions, extensions, customNewFiles, newFiles }) =>
+          enabled && platform === 'all' && !customExtensions && !customNewFiles
+            ? []
+            : [
+                {
+                  id,
+                  enabled,
+                  platform,
+                  ...(customExtensions ? { extensions } : {}),
+                  ...(customNewFiles ? { newFiles } : {}),
+                },
+              ],
+      ),
+      defaults,
+      webApps: webApps.map((app) => {
+        const input = { ...app };
+        delete input.origin;
+        delete input.editExtensions;
+        return input;
+      }),
+    });
+    updateEditor({ saving: { request: pending }, saved: false, error: undefined });
+    setReloadError(undefined);
     try {
-      const next = await files.saveFileApplications({
-        revision: view.revision,
-        apps: items.flatMap(
-          ({ id, enabled, platform, customExtensions, extensions, customNewFiles, newFiles }) =>
-            enabled && platform === 'all' && !customExtensions && !customNewFiles
-              ? []
-              : [
-                  {
-                    id,
-                    enabled,
-                    platform,
-                    ...(customExtensions ? { extensions } : {}),
-                    ...(customNewFiles ? { newFiles } : {}),
-                  },
-                ],
-        ),
-        defaults,
-        webApps: webApps.map((app) => {
-          const input = { ...app };
-          delete input.origin;
-          delete input.editExtensions;
-          return input;
-        }),
+      const next = await pending;
+      setEditor((current) => {
+        if (current?.saving?.request !== pending) return current;
+        const observed = current.saving.observed;
+        return observed && observed.revision > next.revision
+          ? fileApplicationsEditor(files, observed)
+          : { ...fileApplicationsEditor(files, next), saved: true };
       });
-      replaceView(next);
-      setReloadError(undefined);
-      setSaved(true);
     } catch (cause) {
-      const code = cause instanceof FilesError ? cause.code : 'unavailable';
-      setConflict(code === 'conflict');
-      setError(code === 'conflict' ? labels.conflict : t(`files.errors.${code}`));
-    } finally {
-      setSaving(false);
+      const error = cause instanceof FilesError ? cause.code : 'unavailable';
+      if (error === 'unauthenticated') {
+        setEditor((current) => (current?.saving?.request === pending ? undefined : current));
+        refresh();
+      } else {
+        setEditor((current) =>
+          current?.saving?.request === pending
+            ? { ...current, saving: undefined, error: current.saving.observed ? 'conflict' : error }
+            : current,
+        );
+        if (error === 'forbidden') refresh();
+      }
     }
   }
 
@@ -673,10 +683,13 @@ function FileApplicationsForm({
           variant="secondary"
           disabled={locked}
           onPress={() => {
-            setItems(view.builtInItems);
-            changeDefaults(view.builtInDefaults);
-            setRemovedDefaults(false);
-            setError('');
+            updateEditor({
+              items: view.builtInItems,
+              defaults: view.builtInDefaults,
+              removedDefaults: false,
+              saved: false,
+              error: undefined,
+            });
           }}
         >
           {labels.reset}
@@ -765,19 +778,16 @@ function FileApplicationsForm({
   );
 }
 
-export function FileApplicationsPanel() {
-  const files = useFiles();
+export function FileApplicationsPanel({ state }: Readonly<{ state: FileApplicationsEditorState }>) {
   const { locale, t } = useFrontendTranslation();
-  const request = useCatalogRequest(
-    useCallback((signal) => files.readFileApplications(signal), [files]),
-  );
-  if (!request.result) return <p role="status">{t('administration.loading')}</p>;
-  if ('error' in request.result)
-    return <CatalogFailure error={request.result.error} retry={request.refresh} />;
+  const { editor, result, setEditor, refresh } = state;
+  if (result && 'error' in result) return <CatalogFailure error={result.error} retry={refresh} />;
+  if (!result || !editor) return <p role="status">{t('administration.loading')}</p>;
   return (
     <FileApplicationsForm
-      initial={request.result.value}
-      onAccessLost={request.refresh}
+      editor={editor}
+      setEditor={setEditor}
+      refresh={refresh}
       chinese={locale.startsWith('zh')}
     />
   );

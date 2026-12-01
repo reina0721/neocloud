@@ -15,6 +15,7 @@ import type {
 import { FilesError } from '../../../src/files/model';
 import { useFiles } from '../../../src/files/runtime';
 import { CatalogFailure } from './catalog-failure';
+import { useFileApplicationsEditor } from './file-applications-editor';
 import { FileApplicationsPanel } from './file-applications-panel';
 import { FileIconRulesPanel } from './file-icon-rules-panel';
 import { PropertyDefinitionsPanel } from './property-definitions-panel';
@@ -436,6 +437,8 @@ export function FilesystemSettingsPage() {
   const state = useCatalogRequest(
     useCallback((signal) => files.readFilesystemSettings(signal), [files]),
   );
+  const [selectedTab, setSelectedTab] = useState('parameters');
+  const applications = useFileApplicationsEditor(selectedTab === 'file-applications');
   // 标签页会卸载面板。草稿属于当前文件系统页面，按已读快照隔离。
   const [retained, setRetained] = useState<{
     initial: FilesystemSettings;
@@ -451,8 +454,8 @@ export function FilesystemSettingsPage() {
   useRegisterDirtySource({
     pageId: 'system-tools.filesystem-settings',
     message: () => t('identityProduct.unsaved'),
-    isDirty: () => Boolean(editor && hasDraftChanges(editor)),
-    isSubmitting: () => saving,
+    isDirty: () => Boolean(editor && hasDraftChanges(editor)) || applications.dirty,
+    isSubmitting: () => saving || applications.saving,
   });
   const parameters = (
     <div className="min-w-0 space-y-4">
@@ -487,6 +490,11 @@ export function FilesystemSettingsPage() {
       />
       <TabsView
         label={title}
+        selectedId={selectedTab}
+        onSelectionChange={(tab) => {
+          if (tab === 'file-applications' && selectedTab !== tab) applications.refresh();
+          setSelectedTab(tab);
+        }}
         items={[
           {
             id: 'parameters',
@@ -501,7 +509,7 @@ export function FilesystemSettingsPage() {
           {
             id: 'file-applications',
             label: chinese ? '文件浏览应用' : 'File applications',
-            content: <FileApplicationsPanel />,
+            content: <FileApplicationsPanel state={applications} />,
           },
           {
             id: 'properties',
