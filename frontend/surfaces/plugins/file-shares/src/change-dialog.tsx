@@ -10,7 +10,7 @@ import {
   type SharedItemAction,
   type SharedBatchResult,
 } from '../../../src/files/model';
-import { PublicFolderPicker } from './folder-picker';
+import { PublicFolderPicker, type PublicFolderRead } from './folder-picker';
 
 export type PublicChange = Readonly<{
   action: SharedItemAction;
@@ -35,9 +35,12 @@ export function PublicChangeDialog({
   const [name, setName] = useState(
       change.action === 'rename' ? (change.entries[0]?.name ?? '') : '',
     ),
-    [destination, setDestination] = useState(parent || root.id),
+    [destination, setDestination] = useState({ parent: parent || root.id, page: 1 }),
     [failure, setFailure] = useState('');
-  const [destinationAllowed, setDestinationAllowed] = useState(false);
+  const [destinationReady, setDestinationReady] = useState<PublicFolderRead>();
+  const needsDestination = change.action === 'move' || change.action === 'copy';
+  const destinationAllowed =
+    destinationReady?.request === destination && destinationReady.port === port;
   const title = t(`publicFiles.collaboration.${change.action}`);
   return (
     <DialogSurface
@@ -55,27 +58,25 @@ export function PublicChangeDialog({
       cancelLabel={t('publicFiles.collaboration.cancel')}
       confirmLabel={t('publicFiles.collaboration.confirm')}
       confirmDisabled={
-        (change.action === 'rename' && !name.trim()) ||
-        ((change.action === 'move' || change.action === 'copy') && !destinationAllowed)
+        (change.action === 'rename' && !name.trim()) || (needsDestination && !destinationAllowed)
       }
       failureMessage={failure}
       onConfirm={async () => {
         try {
+          if (needsDestination && !destinationAllowed) throw new FilesError('invalid');
           let result: SharedBatchResult;
           if (change.batch && change.action !== 'rename')
             result = await port.batch(
               change.entries,
               change.action,
-              change.action === 'trash' ? '' : destination,
+              change.action === 'trash' ? '' : destination.parent,
             );
           else {
             const original = change.entries[0];
             if (!original) throw new FilesError('invalid');
             const entry = await port.changeItem(original, change.action, {
               ...(change.action === 'rename' || change.action === 'copy' ? { name } : {}),
-              ...(change.action === 'move' || change.action === 'copy'
-                ? { parentId: destination }
-                : {}),
+              ...(needsDestination ? { parentId: destination.parent } : {}),
             });
             result = { items: [{ id: original.id, entry, errorCode: '' }] };
           }
@@ -106,12 +107,12 @@ export function PublicChangeDialog({
             onChange={(event) => setName(event.target.value)}
           />
         ) : null}
-        {change.action === 'move' || change.action === 'copy' ? (
+        {needsDestination ? (
           <PublicFolderPicker
             root={root}
-            value={destination}
-            onChange={setDestination}
-            onAllowedChange={setDestinationAllowed}
+            request={destination}
+            onRequestChange={setDestination}
+            onReady={setDestinationReady}
           />
         ) : null}
       </div>

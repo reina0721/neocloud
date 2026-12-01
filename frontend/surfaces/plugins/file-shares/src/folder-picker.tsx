@@ -1,55 +1,75 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { usePublicFiles } from '../../../src/files/runtime';
-import { FilesError, type PublicFileListing, type PublicFileEntry } from '../../../src/files/model';
+import {
+  FilesError,
+  type FilesErrorCode,
+  type PublicFileEntry,
+  type PublicFileListing,
+  type PublicFilesPort,
+} from '../../../src/files/model';
 import { initialPublicQuery } from './public-entry';
+
+type PublicFolderRequest = Readonly<{ parent: string; page: number }>;
+export type PublicFolderRead = Readonly<{ request: PublicFolderRequest; port: PublicFilesPort }>;
 
 export function PublicFolderPicker({
   root,
-  value,
-  onChange,
-  onAllowedChange,
+  request,
+  onRequestChange,
+  onReady,
 }: Readonly<{
   root: PublicFileEntry;
-  value: string;
-  onChange(id: string): void;
-  onAllowedChange(allowed: boolean): void;
+  request: PublicFolderRequest;
+  onRequestChange(next: PublicFolderRequest): void;
+  onReady(read: PublicFolderRead | undefined): void;
 }>) {
   const port = usePublicFiles(),
     { t } = useFrontendTranslation();
-  const [listing, setListing] = useState<PublicFileListing>(),
-    [failure, setFailure] = useState(''),
-    [revision, setRevision] = useState(0),
-    [page, setPage] = useState(1);
+  const [settled, setSettled] = useState<
+    PublicFolderRead & ({ listing: PublicFileListing } | { failure: FilesErrorCode })
+  >();
+  const pending = useRef<AbortController>(null);
+  const result = settled?.request === request && settled.port === port ? settled : undefined;
+  const listing = result && 'listing' in result ? result.listing : undefined;
+  const failure = result && 'failure' in result ? result.failure : undefined;
+  const { parent, page } = request;
   useEffect(() => {
     const controller = new AbortController();
-    onAllowedChange(false);
+    pending.current = controller;
+    onReady(undefined);
     void port
-      .destinationEntries({ ...initialPublicQuery, parent: value, page }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          setListing(result);
-          onAllowedChange(result.permissions.create);
-          setFailure('');
-        }
+      .destinationEntries({ ...initialPublicQuery, ...request }, controller.signal)
+      .then((listing) => {
+        if (controller.signal.aborted) return;
+        if (listing.breadcrumbs.at(-1)?.id !== request.parent || listing.page !== request.page)
+          throw new FilesError('unavailable');
+        setSettled({ request, port, listing });
+        if (listing.permissions.create) onReady({ request, port });
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setListing(undefined);
-          setFailure(
-            t(`publicFiles.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-          );
-        }
+        if (controller.signal.aborted) return;
+        setSettled({
+          request,
+          port,
+          failure: error instanceof FilesError ? error.code : 'unavailable',
+        });
       });
-    return () => controller.abort();
-  }, [port, value, page, revision, t, onAllowedChange]);
-  const browse = (id: string) => {
-    setListing(undefined);
-    setPage(1);
-    onChange(id);
-  };
+    return () => {
+      controller.abort();
+      if (pending.current === controller) pending.current = null;
+    };
+  }, [port, request, onReady]);
+
+  function read(next: PublicFolderRequest) {
+    pending.current?.abort();
+    onRequestChange(next);
+  }
+  function browse(id: string) {
+    if (id !== parent || page !== 1) read({ parent: id, page: 1 });
+  }
   return (
     <div className="space-y-3">
       <p className="text-sm font-semibold">{t('publicFiles.collaboration.destination')}</p>
@@ -67,7 +87,7 @@ export function PublicFolderPicker({
       </nav>
       {failure ? (
         <p role="alert" className="text-danger">
-          {failure}
+          {t(`publicFiles.errors.${failure}`)}
         </p>
       ) : null}
       {!listing && !failure ? (
@@ -90,24 +110,18 @@ export function PublicFolderPicker({
         <Action
           variant="quiet"
           disabled={page === 1}
-          onPress={() => {
-            setListing(undefined);
-            setPage((value) => value - 1);
-          }}
+          onPress={() => read({ parent, page: page - 1 })}
         >
           {t('publicFiles.collaboration.previous')}
         </Action>
         <Action
           variant="quiet"
           disabled={!listing || page * listing.pageSize >= listing.total}
-          onPress={() => {
-            setListing(undefined);
-            setPage((value) => value + 1);
-          }}
+          onPress={() => read({ parent, page: page + 1 })}
         >
           {t('publicFiles.collaboration.next')}
         </Action>
-        <Action variant="quiet" onPress={() => setRevision((value) => value + 1)}>
+        <Action variant="quiet" onPress={() => read({ parent, page })}>
           {t('publicFiles.collaboration.refreshFolders')}
         </Action>
       </div>
