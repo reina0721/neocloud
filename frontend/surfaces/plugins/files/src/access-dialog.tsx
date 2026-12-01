@@ -316,6 +316,15 @@ export function FileAccessDialog({
                     <div role="status" className="space-y-2">
                       <p className="text-sm font-semibold">{t('files.access.effective')}</p>
                       {rights(effective.permissions)}
+                      {effective.discoverable !== undefined ? (
+                        <p className="text-sm">
+                          {t(
+                            effective.discoverable
+                              ? 'files.access.visibleInShare'
+                              : 'files.access.hiddenInShare',
+                          )}
+                        </p>
+                      ) : null}
                       <p className="text-sm">
                         {effective.source
                           ? t('files.access.fromEntry', { name: effective.source.name })

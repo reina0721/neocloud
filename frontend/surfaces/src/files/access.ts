@@ -34,6 +34,7 @@ export const effectiveFileAccessSchema = z.object({
     'default',
   ]),
   source: accessSourceSchema.nullable(),
+  discoverable: z.boolean().optional(),
 });
 export type EffectiveFileAccess = z.infer<typeof effectiveFileAccessSchema>;
 export type FileAccessPort = Readonly<{

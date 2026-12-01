@@ -54,9 +54,10 @@ type FileAccessUpdate struct {
 
 // EffectiveFileAccess 是实际分享与可信身份下已保存策略的计算结果。
 type EffectiveFileAccess struct {
-	Permissions SharePermissions   `json:"permissions"`
-	Reason      model.AccessReason `json:"reason"`
-	Source      *AccessSource      `json:"source"`
+	Permissions  SharePermissions   `json:"permissions"`
+	Reason       model.AccessReason `json:"reason"`
+	Source       *AccessSource      `json:"source"`
+	Discoverable *bool              `json:"discoverable,omitempty" doc:"Whether the selected viewer can find this share descendant in directory listings and search. Omitted for the share root."`
 }
 
 func accessAncestors(entries []model.Entry, id string) ([]model.Entry, error) {
@@ -211,11 +212,22 @@ func (s *Sharing) PreviewAccess(ctx context.Context, owner, id, shareID, account
 			return EffectiveFileAccess{}, err
 		}
 	}
-	decision, err := model.EffectiveAccess(entries, share, id, viewer)
+	resolver, err := model.NewShareAccessResolver(entries, share, viewer)
+	if err != nil {
+		return EffectiveFileAccess{}, err
+	}
+	decision, err := resolver.Decision(id)
 	if err != nil {
 		return EffectiveFileAccess{}, err
 	}
 	result := EffectiveFileAccess{Permissions: sharePermissions(decision.Permissions), Reason: decision.Reason}
+	if id != share.RootID {
+		discoverable, err := resolver.Discoverable(id)
+		if err != nil {
+			return EffectiveFileAccess{}, err
+		}
+		result.Discoverable = &discoverable
+	}
 	if decision.SourceEntryID != "" {
 		entry, _ := model.Find(entries, decision.SourceEntryID)
 		result.Source = &AccessSource{ID: entry.ID, Name: entry.Name}

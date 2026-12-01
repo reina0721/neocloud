@@ -2484,6 +2484,9 @@ components:
     EffectiveAccessBody:
       additionalProperties: false
       properties:
+        discoverable:
+          description: Whether the selected viewer can find this share descendant in directory listings and search. Omitted for the share root.
+          type: boolean
         permissions:
           $ref: "#/components/schemas/SharePermissions"
         reason:
