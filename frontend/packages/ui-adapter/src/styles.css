@@ -239,8 +239,8 @@
       background-color: color-mix(in srgb, var(--color-ink) 5%, var(--color-surface-muted));
     }
     .ui-search-bar .MuiFilledInput-root:has(input:focus-visible) {
-      outline: var(--spacing-focus-ring-width) solid var(--color-focus-ring);
-      outline-offset: var(--spacing-focus-ring-offset);
+      outline: var(--spacing-focus-ring-width) solid var(--color-ink-muted);
+      outline-offset: calc(-1 * var(--spacing-focus-ring-width));
     }
     .ui-search-bar .MuiFilledInput-input {
       min-width: 0;
@@ -253,6 +253,9 @@
     @media (forced-colors: active) {
       .ui-search-bar .MuiFilledInput-root {
         border: 1px solid CanvasText;
+      }
+      .ui-search-bar .MuiFilledInput-root:has(input:focus-visible) {
+        outline-color: Highlight;
       }
     }
     .ui-search-field input[data-search-clear]::-webkit-search-cancel-button {
