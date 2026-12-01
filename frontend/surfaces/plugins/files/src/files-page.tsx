@@ -95,6 +95,7 @@ import { ActiveFilterChips } from './active-filter-chips';
 import { FileItem, FileListHeader, type FileSelectionGesture } from './file-item';
 import { FileCategoryMenu } from './file-categories';
 import { CursorFilePagination, NumberedFilePagination } from './file-pagination';
+import { OwnFolderPicker } from './own-folder-picker';
 import { PinDialog } from './pinned-links';
 import { directLinkBatchLimit } from '../../../src/files/direct-links';
 import { SaveShortcutDialog, ShortcutActionDialog } from './shortcut-dialogs';
@@ -218,7 +219,12 @@ export function FilesPage({
   const [navigating, setNavigating] = useState(false);
   const [failure, setFailure] = useState<{
     message: string;
-    recovery?: 'clear-filters' | 'list-view' | 'return-to-files';
+    recovery?:
+      | 'clear-filters'
+      | 'clear-invalid-query'
+      | 'first-page'
+      | 'list-view'
+      | 'return-to-files';
   }>();
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useWorkspaceRevision();
@@ -281,7 +287,10 @@ export function FilesPage({
     dialog?.mode === 'move' || dialog?.mode === 'restore' || dialog?.mode === 'copy';
   const [name, setName] = useState('');
   const [destination, setDestination] = useState('');
-  const [folders, setFolders] = useState<FileListing>();
+  const [destinationListing, setDestinationListing] = useState<FileListing>();
+  const destinationReady =
+    destinationListing !== undefined &&
+    (destinationListing.breadcrumbs.at(-1)?.id ?? '') === destination;
   const [dialogFailure, setDialogFailure] = useState('');
   const [detail, setDetail] = useState<FileEntry>();
   const [versionEntry, setVersionEntry] = useState<FileEntry>();
@@ -425,7 +434,10 @@ export function FilesPage({
     setFocusedEntry('');
     if (queryInvalid) {
       setListingSnapshot(undefined);
-      setFailure({ message: t('files.discovery.invalidLink') });
+      setFailure({
+        message: t('files.discovery.invalidLink'),
+        recovery: 'clear-invalid-query',
+      });
       setLoading(false);
       setNavigating(false);
       return () => controller.abort();
@@ -460,17 +472,17 @@ export function FilesPage({
               ),
               recovery: hasFilters ? 'clear-filters' : 'list-view',
             });
-          } else {
+          } else if (
+            listQuery.cursor &&
+            error instanceof FilesError &&
+            (error.code === 'invalid' || error.code === 'conflict')
+          ) {
             setFailure({
-              message:
-                cursor &&
-                error instanceof FilesError &&
-                ['invalid', 'conflict'].includes(error.code)
-                  ? chinese
-                    ? '此翻页位置已失效，请从第一页重新浏览。'
-                    : 'This page position has expired. Start again from the first page.'
-                  : errorText(error),
+              message: t('files.discovery.cursorExpired'),
+              recovery: 'first-page',
             });
+          } else {
+            setFailure({ message: errorText(error) });
           }
         }
       })
@@ -484,34 +496,14 @@ export function FilesPage({
   }, [
     port,
     listQuery,
-    cursor,
     cursorWaitingForPreferences,
     queryInvalid,
     hasFilters,
     gallery,
     revision,
     errorText,
-    chinese,
     t,
   ]);
-  useEffect(() => {
-    if (!destinationDialogOpen) return;
-    const controller = new AbortController();
-    setFolders(undefined);
-    port
-      .list(
-        { parent: destination, category: '', search: '', trash: false, sort: 'name', desc: false },
-        controller.signal,
-      )
-      .then((value) => {
-        if (!controller.signal.aborted) setFolders(value);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setDialogFailure(errorText(error));
-      });
-    return () => controller.abort();
-  }, [port, destinationDialogOpen, destination, errorText]);
-
   const clipboard = useSyncExternalStore(
     port.clipboard.subscribe,
     port.clipboard.getSnapshot,
@@ -638,12 +630,14 @@ export function FilesPage({
         : '';
       setName(mode === 'rename' ? (source?.name ?? '') : mode === 'copy' ? copyName : '');
       setDestination('');
+      setDestinationListing(undefined);
       setDialog({ mode, targets });
     },
     [t, createInWorkspace],
   );
   async function confirmDialog() {
     if (!dialog) return;
+    if (destinationDialogOpen && !destinationReady) throw new FilesError('unavailable');
     setDialogFailure('');
     try {
       {
@@ -1583,6 +1577,20 @@ export function FilesPage({
       setSelected(checked ? visibleItems.map((entry) => entry.id) : []);
     },
   };
+  const recoveryAction = {
+    'clear-filters': { label: 'files.clearFileFilters', run: clearFilters },
+    'clear-invalid-query': {
+      label: 'files.discovery.clear',
+      run: () => navigate({ parent, category, trash: trash ? 'true' : '' }),
+    },
+    'first-page': { label: 'files.discovery.firstPage', run: firstPage },
+    'list-view': {
+      label: 'files.discovery.useList',
+      run: () => applyPreferences({ ...preferences, view: 'list' }),
+    },
+    'return-to-files': { label: 'files.discovery.returnToFiles', run: () => navigate({}) },
+    retry: { label: 'files.retry', run: reload },
+  }[failure?.recovery ?? 'retry'];
   return (
     <>
       <div
@@ -1951,18 +1959,6 @@ export function FilesPage({
             })
           }
         />
-        {cursor && failure && !failure.recovery && !loading ? (
-          <Action variant="secondary" onPress={firstPage}>
-            {t('files.discovery.firstPage')}
-          </Action>
-        ) : queryInvalid ? (
-          <Action
-            variant="secondary"
-            onPress={() => navigate({ parent, category, trash: trash ? 'true' : '' })}
-          >
-            {t('files.discovery.clear')}
-          </Action>
-        ) : null}
         {!preferenceSnapshot && !preferenceFailure ? (
           <p role="status" className="text-sm text-ink-muted">
             {t('files.preferences.loading')}
@@ -2058,24 +2054,8 @@ export function FilesPage({
                 icon={<Cloud />}
                 title={t('files.error')}
                 description={failure.message}
-                actionLabel={t(
-                  failure.recovery === 'return-to-files'
-                    ? 'files.discovery.returnToFiles'
-                    : failure.recovery === 'clear-filters'
-                      ? 'files.clearFileFilters'
-                      : failure.recovery === 'list-view'
-                        ? 'files.discovery.useList'
-                        : 'files.retry',
-                )}
-                onAction={
-                  failure.recovery === 'return-to-files'
-                    ? () => navigate({})
-                    : failure.recovery === 'clear-filters'
-                      ? clearFilters
-                      : failure.recovery === 'list-view'
-                        ? () => applyPreferences({ ...preferences, view: 'list' })
-                        : reload
-                }
+                actionLabel={t(recoveryAction.label)}
+                onAction={recoveryAction.run}
               />
             ) : !listing?.items.length ? (
               <div data-file-empty data-file-background className="grid place-items-center py-2">
@@ -2355,10 +2335,8 @@ export function FilesPage({
             dialog.mode === 'rename'
               ? !name.trim()
               : dialog.mode === 'copy'
-                ? !folders || !name.trim()
-                : dialog.mode === 'move' || dialog.mode === 'restore'
-                  ? !folders
-                  : false
+                ? !destinationReady || !name.trim()
+                : destinationDialogOpen && !destinationReady
           }
         >
           {dialog.mode === 'copy' ? (
@@ -2374,31 +2352,15 @@ export function FilesPage({
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
-          ) : dialog.mode === 'move' || dialog.mode === 'restore' || dialog.mode === 'copy' ? (
-            <div className="space-y-3">
-              <Action variant="secondary" onPress={() => setDestination('')}>
-                {t('files.nav')}
-              </Action>
-              <p className="break-words text-sm">
-                {t('files.currentDestination')}: /
-                {folders?.breadcrumbs.map((entry) => entry.name).join('/')}
-              </p>
-              {!folders ? (
-                <p role="status">{t('files.loading')}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {folders.items
-                    .filter((entry) => entry.kind === 'folder')
-                    .map((entry) => (
-                      <li key={entry.id}>
-                        <Action variant="quiet" onPress={() => setDestination(entry.id)}>
-                          {entry.name}
-                        </Action>
-                      </li>
-                    ))}
-                </ul>
-              )}
-            </div>
+          ) : destinationDialogOpen ? (
+            <OwnFolderPicker
+              value={destination}
+              onChange={(next) => {
+                setDestination(next);
+                setDialogFailure('');
+              }}
+              onListing={setDestinationListing}
+            />
           ) : (
             <ul className="space-y-2 text-sm">
               {dialog.targets.map((entry) => (

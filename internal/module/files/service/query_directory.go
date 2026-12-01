@@ -15,6 +15,7 @@ type DirectoryQuery struct {
 	ParentID     string
 	Trash        bool
 	AllTrash     bool
+	FoldersOnly  bool
 	Sort         SortKey
 	Desc         bool
 	FoldersFirst bool
@@ -33,9 +34,14 @@ type DirectoryPage struct {
 	Offset    int
 }
 
+func (q Query) listsOnlyFolders() bool {
+	return q.Scope == ScopeFolder && !q.Trash && len(q.Kinds) == 1 && q.Kinds[0] == model.Folder
+}
+
 func (q Query) isDirectoryListing() bool {
 	return (q.Scope == ScopeFolder || q.Trash && q.Scope == ScopeAll) &&
-		q.Search == "" && q.Category == "" && len(q.Keywords) == 0 && len(q.Kinds) == 0 &&
+		q.Search == "" && q.Category == "" && len(q.Keywords) == 0 &&
+		(len(q.Kinds) == 0 || q.listsOnlyFolders()) &&
 		len(q.Extensions) == 0 && len(q.Tags) == 0 && q.Property == nil &&
 		q.MinBytes == nil && q.MaxBytes == nil && q.CreatedFrom == nil && q.CreatedTo == nil &&
 		q.ModifiedFrom == nil && q.ModifiedTo == nil
@@ -44,7 +50,8 @@ func (q Query) isDirectoryListing() bool {
 func (s *Service) listDirectory(ctx context.Context, owner string, q Query) (Listing, error) {
 	directory := DirectoryQuery{
 		ParentID: q.ParentID, Trash: q.Trash, AllTrash: q.Trash && q.Scope == ScopeAll,
-		Sort: q.Sort, Desc: q.Desc, FoldersFirst: q.FoldersFirst, PageSize: q.PageSize,
+		FoldersOnly: q.listsOnlyFolders(),
+		Sort:        q.Sort, Desc: q.Desc, FoldersFirst: q.FoldersFirst, PageSize: q.PageSize,
 		Offset: (max(1, q.Page) - 1) * q.PageSize,
 	}
 	var direction cursorDirection

@@ -38,6 +38,7 @@ export const zhDiscovery = {
   clear: '清除全部条件',
   invalid: '搜索条件无效，请检查关键词、大小或日期范围。',
   invalidLink: '链接中的搜索条件或页码无效。请清除条件后重新搜索。',
+  cursorExpired: '此翻页位置已失效，请从第一页重新浏览。',
   apply: '搜索',
   viewOptions: '视图选项',
   viewHint: '可保存在本机或同步到服务器，并记住各目录视图。画廊使用服务器的每屏预算。',
@@ -103,6 +104,7 @@ export const enDiscovery = {
   clear: 'Clear all conditions',
   invalid: 'Invalid search conditions. Check keywords, sizes and dates.',
   invalidLink: 'Invalid search conditions or page in this link. Clear conditions and search again.',
+  cursorExpired: 'This page position has expired. Start again from the first page.',
   apply: 'Search',
   viewOptions: 'View options',
   viewHint:

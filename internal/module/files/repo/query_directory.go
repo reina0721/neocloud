@@ -29,6 +29,9 @@ func (r *Repository) ReadDirectory(ctx context.Context, owner string, query serv
 		} else {
 			base = base.Where("trashed_at IS NULL")
 		}
+		if query.FoldersOnly {
+			base = base.Where("kind = ?", model.Folder)
+		}
 		id := directoryBinaryColumn(db.Dialector.Name(), "id")
 		orderBy := directoryOrderBy(db.Dialector.Name(), query.Sort, query.Desc, query.FoldersFirst, id)
 		var total int64

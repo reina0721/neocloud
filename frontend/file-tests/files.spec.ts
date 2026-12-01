@@ -45,8 +45,14 @@ test('多选部分失败逐项呈现，键盘选择和已成功移动的结果�
   await expect(firstCheckbox).toBeChecked();
   await page.getByRole('checkbox', { name: `选择 ${second}`, exact: true }).press('Space');
   await page.getByRole('button', { name: '移动', exact: true }).first().click();
-  await page.getByRole('dialog').getByRole('button', { name: fixture.name, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: first, exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: `进入 ${fixture.name}`, exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: `进入 ${first}`, exact: true })
+    .click();
   await page.getByRole('dialog').getByRole('button', { name: '确认', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('1 项未完成');
   await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
