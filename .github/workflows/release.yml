@@ -1,6 +1,7 @@
 name: Release
 
 on:
+  create:
   workflow_dispatch:
     inputs:
       scope:
@@ -22,9 +23,77 @@ permissions:
   contents: read
 
 jobs:
+  demo-source:
+    name: Select an explicitly requested Demo release
+    if: >-
+      ${{ github.repository == 'reina0721/neocloud' &&
+          ((github.event_name == 'create' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+           (github.event_name == 'workflow_dispatch' && inputs.scope == 'demo')) }}
+    runs-on: ubuntu-24.04
+    outputs:
+      baseline: ${{ steps.select.outputs.baseline }}
+      baseline_commit: ${{ steps.select.outputs.baseline_commit }}
+      tag_object: ${{ steps.select.outputs.tag_object }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Read the Demo baseline from the dispatch or annotated tag
+        id: select
+        shell: bash
+        env:
+          INPUT_BASELINE: ${{ inputs.baseline }}
+          INPUT_BASELINE_COMMIT: ${{ inputs.baseline_commit }}
+        run: |
+          stable='^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+          if [[ "$GITHUB_REF" != "refs/tags/$GITHUB_REF_NAME" || ! "$GITHUB_REF_NAME" =~ $stable ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+              printf '标签不是数字版本 vX.Y.Z，跳过 Demo 发布。\n'
+              exit 0
+            fi
+            printf 'Demo 发布需要数字版本标签 vX.Y.Z。\n' >&2
+            exit 1
+          fi
+          tag_type="$(git cat-file -t "$GITHUB_REF")"
+          if [[ "$tag_type" != tag ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+              printf '未推送 annotated tag，跳过 Demo 发布。\n'
+              exit 0
+            fi
+            printf 'Demo 发布需要 annotated tag。\n' >&2
+            exit 1
+          fi
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          tag_object="$(git rev-parse "$GITHUB_REF")"
+          if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+            annotation="$(git for-each-ref --format='%(contents)' "$GITHUB_REF")"
+            mapfile -t baselines < <(awk '/^[[:blank:]]*NeoCloud-Demo-Baseline([[:blank:]:]|$)/' <<< "$annotation")
+            mapfile -t baseline_commits < <(awk '/^[[:blank:]]*NeoCloud-Demo-Baseline-Commit([[:blank:]:]|$)/' <<< "$annotation")
+            if ((${#baselines[@]} == 0 && ${#baseline_commits[@]} == 0)); then
+              printf '标签未声明 Demo 基线，跳过发布。\n'
+              exit 0
+            fi
+            if ((${#baselines[@]} != 1 || ${#baseline_commits[@]} != 1)); then
+              printf 'Demo 标签必须各声明一次版本和完整提交。\n' >&2
+              exit 1
+            fi
+            baseline="${baselines[0]#NeoCloud-Demo-Baseline: }"
+            baseline_commit="${baseline_commits[0]#NeoCloud-Demo-Baseline-Commit: }"
+          else
+            baseline=$INPUT_BASELINE
+            baseline_commit=$INPUT_BASELINE_COMMIT
+          fi
+          if [[ ! "$baseline" =~ $stable || ! "$baseline_commit" =~ ^[0-9a-f]{40}$ ]]; then
+            printf 'Demo 基线必须提供 vX.Y.Z 标签和 40 位小写提交 SHA。\n' >&2
+            exit 1
+          fi
+          printf 'baseline=%s\nbaseline_commit=%s\ntag_object=%s\n' \
+            "$baseline" "$baseline_commit" "$tag_object" >> "$GITHUB_OUTPUT"
+
   demo:
     name: Sign and publish the Linux amd64 Demo package
-    if: github.repository == 'reina0721/neocloud' && inputs.scope == 'demo'
+    needs: demo-source
+    if: needs.demo-source.outputs.baseline != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
@@ -38,8 +107,9 @@ jobs:
       run:
         shell: bash
     env:
-      DEMO_BASELINE: ${{ inputs.baseline }}
-      DEMO_BASELINE_COMMIT: ${{ inputs.baseline_commit }}
+      DEMO_BASELINE: ${{ needs.demo-source.outputs.baseline }}
+      DEMO_BASELINE_COMMIT: ${{ needs.demo-source.outputs.baseline_commit }}
+      DEMO_TAG_OBJECT: ${{ needs.demo-source.outputs.tag_object }}
       DEMO_RELEASE_DIR: ${{ runner.temp }}/demo-release
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -56,7 +126,7 @@ jobs:
           target="refs/tags/$GITHUB_REF_NAME"
           baseline="refs/tags/$DEMO_BASELINE"
           test "$(git cat-file -t "$target")" = tag
-          tag_object="$(git rev-parse "$target")"
+          test "$(git rev-parse "$target")" = "$DEMO_TAG_OBJECT"
           test "$(git cat-file -t "$baseline")" = tag
           test "$(git rev-parse "$target^{commit}")" = "$GITHUB_SHA"
           test "$(git rev-parse "$baseline^{commit}")" = "$DEMO_BASELINE_COMMIT"
@@ -77,7 +147,7 @@ jobs:
             [[ "$version" != "$GITHUB_REF_NAME" ]]
             test "$(printf '%s\n' "$version" "$GITHUB_REF_NAME" | sort -V | tail -n1)" = "$GITHUB_REF_NAME"
           done
-          printf 'DEMO_TAG_OBJECT=%s\nGENERAL_LATEST=%s\n' "$tag_object" "$latest" >> "$GITHUB_ENV"
+          printf 'GENERAL_LATEST=%s\n' "$latest" >> "$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
@@ -177,7 +247,7 @@ jobs:
 
   release:
     name: Verify source and build standalone release archives
-    if: github.repository == 'reina0721/neocloud' && inputs.scope == 'full'
+    if: github.repository == 'reina0721/neocloud' && github.event_name == 'workflow_dispatch' && inputs.scope == 'full'
     runs-on: ubuntu-latest
     environment: release
     permissions:

@@ -96,15 +96,31 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
 
 test("正式 tag 先验证源码，再构建和检查实际附件", async () => {
   const workflow = await readWorkflow("release");
-  assert.deepEqual(triggers(workflow), ["workflow_dispatch"]);
+  assert.deepEqual(triggers(workflow), ["create", "workflow_dispatch"]);
   assert.match(workflow, /options:\n          - demo\n          - full\n        default: demo/);
 
+  const demoSource = /^  demo-source:\n([\s\S]+?)(?=^  demo:\n)/m.exec(workflow)?.[1];
   const demo = /^  demo:\n([\s\S]+?)(?=^  release:\n)/m.exec(workflow)?.[1];
   const release = /^  release:\n([\s\S]+)$/m.exec(workflow)?.[1];
+  assert.ok(demoSource, "缺少 Demo 发布入口验证");
   assert.ok(demo, "缺少 Linux amd64 Demo 发布任务");
   assert.ok(release, "缺少全平台发布任务");
-  assert.match(demo, /^    if: github\.repository == 'reina0721\/neocloud' && inputs\.scope == 'demo'$/m);
-  assert.match(release, /^    if: github\.repository == 'reina0721\/neocloud' && inputs\.scope == 'full'$/m);
+  assert.match(
+    demoSource,
+    /github\.event_name == 'create' && github\.ref_type == 'tag' && startsWith\(github\.ref_name, 'v'\)/,
+  );
+  assert.match(demoSource, /github\.event_name == 'workflow_dispatch' && inputs\.scope == 'demo'/);
+  assert.match(demoSource, /git cat-file -t "\$GITHUB_REF"/);
+  assert.match(demoSource, /git for-each-ref --format='%\(contents\)' "\$GITHUB_REF"/);
+  assert.match(demoSource, /NeoCloud-Demo-Baseline: [\s\S]+NeoCloud-Demo-Baseline-Commit: /);
+  assert.match(demoSource, /标签未声明 Demo 基线，跳过发布。\\n'\s+exit 0/);
+  assert.doesNotMatch(demoSource, /build-managed-go-release|sign-blob|gh release/);
+  assert.match(demo, /^    needs: demo-source\n    if: needs\.demo-source\.outputs\.baseline != ''$/m);
+  assert.match(demo, /test "\$\(git rev-parse "\$target"\)" = "\$DEMO_TAG_OBJECT"/);
+  assert.match(
+    release,
+    /^    if: github\.repository == 'reina0721\/neocloud' && github\.event_name == 'workflow_dispatch' && inputs\.scope == 'full'$/m,
+  );
   assert.match(demo, /test "\$\(git rev-parse "\$baseline\^\{commit\}"\)" = "\$DEMO_BASELINE_COMMIT"/);
   assert.match(demo, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$DEMO_BASELINE"/);
   assert.match(demo, /build-managed-go-release\.mjs[\s\S]+--os linux --arch amd64[^\n]+--web-dir/);
