@@ -190,6 +190,10 @@ export function FilesPage({
 }: Props) {
   const filterKey = encodeFileFilters(filters);
   const hasFilters = Boolean(search || category || filterKey);
+  const searchesAllFiles =
+    filters.scope === 'all' ||
+    (!filters.scope &&
+      Boolean(search || category || filters.keywords || filters.tagFilter || filters.property));
   const reportAction = useFileActionFeedback(
     JSON.stringify([parent, category, trash, search, filterKey, page, cursor]),
   );
@@ -963,11 +967,27 @@ export function FilesPage({
     label: t('files.refresh'),
     icon: <RefreshCw className="size-4" />,
   };
+  const folderBreadcrumbs =
+    !trash &&
+    !category &&
+    !queryInvalid &&
+    !loading &&
+    !navigating &&
+    !failure &&
+    listing &&
+    (listing.breadcrumbs.at(-1)?.id ?? '') === parent &&
+    (parent || !searchesAllFiles)
+      ? listing.breadcrumbs
+      : undefined;
   const folderActions = [
     ...(pasteAllowed && clipboard.entries.length ? [pasteAction] : []),
-    { id: 'pin-folder', label: t('files.navigation.pin'), icon: <Pin className="size-4" /> },
+    ...(folderBreadcrumbs
+      ? [{ id: 'pin-folder', label: t('files.navigation.pin'), icon: <Pin className="size-4" /> }]
+      : []),
     { id: 'save-shortcut', label: t('files.navigation.save'), icon: <Link2 className="size-4" /> },
-    { id: 'copy-path', label: t('files.explorer.copyPath'), icon: <Copy className="size-4" /> },
+    ...(folderBreadcrumbs
+      ? [{ id: 'copy-path', label: t('files.explorer.copyPath'), icon: <Copy className="size-4" /> }]
+      : []),
     {
       id: 'version-retention',
       label: t('files.retention.title'),
@@ -1017,9 +1037,9 @@ export function FilesPage({
   ];
   function runFolderAction(action: string) {
     if (action === 'version-retention') setHistorySettingsOpen(true);
-    else if (action === 'copy-path')
+    else if (action === 'copy-path' && folderBreadcrumbs)
       void port.annotations
-        .copyText('/' + (listing?.breadcrumbs.map((entry) => entry.name).join('/') ?? ''))
+        .copyText('/' + folderBreadcrumbs.map((entry) => entry.name).join('/'))
         .then(() => setNotice(t('files.explorer.pathCopied')))
         .catch((error) => setNotice(errorText(error)));
     else if (action === 'select-all') setSelected([...visibleIds]);
@@ -1027,7 +1047,8 @@ export function FilesPage({
     else if (action === 'select-invert')
       setSelected(visibleIds.filter((id) => !selectedIds.has(id)));
     else if (action === 'save-shortcut') setSaveShortcut(true);
-    else if (action === 'pin-folder') setPinTarget({ targetKind: 'folder', targetId: parent });
+    else if (action === 'pin-folder' && folderBreadcrumbs)
+      setPinTarget({ targetKind: 'folder', targetId: parent });
   }
 
   function changeSort(sort: string) {
@@ -1840,13 +1861,7 @@ export function FilesPage({
                 ? t('files.explorer.scopeTrash')
                 : filters.scope === 'tree'
                   ? t('files.explorer.scopeTree')
-                  : filters.scope === 'all' ||
-                      (!filters.scope &&
-                        (search ||
-                          category ||
-                          filters.keywords ||
-                          filters.tagFilter ||
-                          filters.property))
+                  : searchesAllFiles
                     ? t('files.explorer.scopeAll')
                     : t('files.explorer.scopeFolder'),
             })}
