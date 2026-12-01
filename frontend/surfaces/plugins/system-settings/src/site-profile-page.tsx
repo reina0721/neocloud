@@ -13,7 +13,7 @@ import { FormActions } from '@neocloud/surface-foundation/form-actions';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextAreaField, TextField } from '@neocloud/ui-adapter/form-field';
 import { useFeedback } from '@neocloud/ui-adapter/feedback-context';
-import { useProductAccess } from '@neocloud/surface/identity/runtime';
+import { useIdentityPort, useProductAccess } from '@neocloud/surface/identity/runtime';
 import {
   siteProfileSchema,
   SiteProfileError,
@@ -344,27 +344,71 @@ function AuthorizedSiteProfile({
   );
 }
 
+function SiteProfileAccess({
+  accountId,
+  admin,
+  access,
+}: Readonly<{
+  accountId: string;
+  admin: SiteProfileAdmin;
+  access: ReturnType<typeof useProductAccess>;
+}>) {
+  const { t } = useFrontendTranslation();
+  const label = (key: string) => t('systemSettings.site.' + key);
+  const failure = access.error?.code ?? '';
+  const denied = ['unauthenticated', 'forbidden', 'not-found'].includes(failure);
+  const retryable = ['network', 'timeout', 'unavailable', 'persistence'].includes(failure);
+  const checking = access.loading || retryable;
+  const current =
+    access.data?.user.id === accountId && access.data.permissions.includes('settings.read')
+      ? access.data.permissions.includes('settings.update')
+        ? 'write'
+        : 'read'
+      : null;
+  // 上次确认的权限只用于保留当前账号表单，复查期间始终暂停修改。
+  const [lastPermission, setLastPermission] = useState(current);
+  if (!checking && lastPermission !== current) setLastPermission(current);
+  const permission = checking ? lastPermission : current;
+
+  return (
+    <>
+      {access.error && !denied ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert">{label(permission ? 'accessDraftRetained' : 'accessUnavailable')}</p>
+          <Action variant="secondary" onPress={access.reload}>
+            {t('identityProduct.retry')}
+          </Action>
+        </div>
+      ) : access.loading ? (
+        <p role="status">{permission ? label('checkingAccess') : t('administration.loading')}</p>
+      ) : !permission ? (
+        <p role="alert">{label('forbidden')}</p>
+      ) : null}
+      {permission ? (
+        <AuthorizedSiteProfile
+          admin={admin}
+          canWrite={permission === 'write'}
+          checkingAccess={checking}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function SiteProfilePage() {
   const { t } = useFrontendTranslation();
   const { admin } = useSiteProfile();
-  const access = useProductAccess({ retainDuringRefresh: true });
-  const allowed = access.data?.permissions.includes('settings.read') ? access.data : null;
+  const access = useProductAccess();
+  const accountId = useIdentityPort().currentUserId();
   const label = (key: string) => t('systemSettings.site.' + key);
   return (
     <Page>
       <PageHeader title={label('page')} description={label('intro')} />
       <SettingsSections active="site" />
-      {!admin || (!access.loading && !allowed) ? (
-        <p role="status">{label(access.error || !admin ? 'unavailable' : 'forbidden')}</p>
-      ) : allowed ? (
-        <AuthorizedSiteProfile
-          key={allowed.user.id}
-          admin={admin}
-          canWrite={allowed.permissions.includes('settings.update')}
-          checkingAccess={access.loading}
-        />
+      {admin && accountId ? (
+        <SiteProfileAccess key={accountId} accountId={accountId} admin={admin} access={access} />
       ) : (
-        <p role="status">{t('administration.loading')}</p>
+        <p role="status">{label(admin ? 'forbidden' : 'unavailable')}</p>
       )}
     </Page>
   );

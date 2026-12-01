@@ -95,6 +95,10 @@ export const pluginI18nResources = {
           conflict: '站点信息已被更新。请读取最新版本后再编辑。',
           forbidden: '当前账号没有访问或修改站点信息的权限。',
           unavailable: '暂时无法读取或保存站点信息。',
+          checkingAccess: '正在重新核对站点设置权限。',
+          accessUnavailable: '暂时无法核对站点设置权限，可以重试。',
+          accessDraftRetained:
+            '暂时无法核对站点设置权限。当前表单已保留，确认权限前不能编辑或保存。',
           readonly: '当前账号可以查看站点信息。',
           reload: '读取最新设置',
           replaceDraft: '读取最新设置并替换草稿',
@@ -225,6 +229,10 @@ export const pluginI18nResources = {
           conflict: 'Site information has changed. Read the latest settings before editing again.',
           forbidden: 'This account cannot access or change site information.',
           unavailable: 'Site information could not be read or saved.',
+          checkingAccess: 'Checking access to site settings.',
+          accessUnavailable: 'Could not check access to site settings. Try again.',
+          accessDraftRetained:
+            'Could not check access to site settings. Your form is still here. Editing and saving are paused until access is confirmed.',
           readonly: 'This account can view site information.',
           reload: 'Read latest settings',
           replaceDraft: 'Load the latest settings and replace the draft',
