@@ -6,7 +6,6 @@ import { Action } from '@neocloud/ui-adapter/action';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
 import { SelectField } from '@neocloud/ui-adapter/form-field';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
-import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import {
   lazy,
@@ -29,6 +28,7 @@ import {
 import { useFiles } from '../../../src/files/runtime';
 import { ShareDetailDrawer, ShareSettingsDialog } from './share-settings-dialog';
 import { ShareListItem, type ShareListAction, type ShareListFeedback } from './share-list-item';
+import { ShareStateConfirmation, type ShareStateCommand } from './share-state-confirmation';
 import { readShareCatalogQuery, shareCatalogHref } from './share-catalog-query';
 import { FileLink } from './file-link';
 import { useSearchDraft } from './use-search-draft';
@@ -64,12 +64,7 @@ export function MySharesPage() {
   const [directLinks, setDirectLinks] = useState(false);
   const [editing, setEditing] = useState<FileShare>(),
     [detail, setDetail] = useState<FileShare>();
-  const [confirmation, setConfirmation] = useState<{
-    kind: 'revoke' | 'state';
-    share: FileShare;
-    enabled: boolean;
-  }>();
-  const [confirmationFailure, setConfirmationFailure] = useState('');
+  const [confirmation, setConfirmation] = useState<ShareStateCommand>();
   const errorText = (error: unknown) =>
     t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
   const cancelOpening = useCallback(() => {
@@ -163,19 +158,14 @@ export function MySharesPage() {
         });
       return;
     }
-    setConfirmationFailure('');
-    setConfirmation({
-      kind: action === 'revoke' ? 'revoke' : 'state',
-      share,
-      enabled: action === 'resume',
-    });
+    setConfirmation(
+      action === 'revoke'
+        ? { kind: 'revoke', share }
+        : { kind: 'state', share, enabled: action === 'resume' },
+    );
   };
   const hasFilters = Boolean(query.search || query.state);
   const outOfRange = Boolean(listing?.total && !listing.items.length && query.page > 1);
-  const confirmationLabel =
-    confirmation?.kind === 'revoke'
-      ? t('files.revokeShare')
-      : t(confirmation?.enabled ? 'files.collaboration.resume' : 'files.collaboration.pause');
   return (
     <>
       {directLinks ? (
@@ -372,39 +362,16 @@ export function MySharesPage() {
         ) : null}
         {detail ? <ShareDetailDrawer share={detail} onClose={() => setDetail(undefined)} /> : null}
         {confirmation ? (
-          <ConfirmDialog
-            triggerLabel={confirmationLabel}
-            title={confirmationLabel}
-            description={t(
-              confirmation.kind === 'revoke'
-                ? 'files.collaboration.revokeHint'
-                : confirmation.enabled
-                  ? 'files.collaboration.resumeHint'
-                  : 'files.collaboration.pauseHint',
-            )}
-            impact={confirmation.share.title || confirmation.share.name}
-            tone={confirmation.kind === 'revoke' ? 'danger' : 'primary'}
-            cancelLabel={t('files.cancel')}
-            confirmLabel={
-              confirmation.kind === 'revoke'
-                ? t('files.revokeShare')
-                : t('files.collaboration.confirm')
-            }
-            failureMessage={confirmationFailure}
-            isOpen
-            onOpenChange={(open) => {
-              if (!open) setConfirmation(undefined);
+          <ShareStateConfirmation
+            key={confirmation.share.id}
+            command={confirmation}
+            onClose={(refreshNeeded) => {
+              setConfirmation(undefined);
+              if (refreshNeeded) refresh();
             }}
-            onConfirm={async () => {
-              try {
-                if (confirmation.kind === 'revoke') await port.revokeShare(confirmation.share.id);
-                else await port.setShareEnabled(confirmation.share, confirmation.enabled);
-                setConfirmation(undefined);
-                refresh();
-              } catch (error) {
-                setConfirmationFailure(errorText(error));
-                throw error;
-              }
+            onSettled={() => {
+              setConfirmation(undefined);
+              refresh();
             }}
           />
         ) : null}
