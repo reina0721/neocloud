@@ -71,6 +71,8 @@ npx --yes pnpm@10.22.0 codegen:contracts:check
 
 WebDAV 管理使用 `/api/v1/files/connections`（列表/创建）和 `/{connectionId}`（读取/CAS修改）、`/state`、`/rotate`。一次性密码不进入列表。独立协议入口为 `/dav/{connectionId}/...`，支持 OPTIONS、PROPFIND、受保护属性的 PROPPATCH、GET/HEAD、PUT、MKCOL、COPY、MOVE 和 DELETE，使用独立 Basic 凭据及当前 IAM 权限。该协议不属于 OpenAPI 标准方法清单，不计入原生操作清单；LOCK/UNLOCK不可用。实际客户端地址由管理响应的 endpointOrigin/endpointPath 提供，限制见[文件管理](../docs/operations/file-management.md)。
 
+创建连接支持绝对时间 `expiresAt` 或相对时长 `expiresAfter`（例如 `24h`，也可用 `maximum` 采用实例上限），二者互斥。省略两者使用实例默认期限。连接列表的 `expiryPolicy` 返回当前默认值和上限，单位为秒并保留小数；原有整数秒字段继续提供。
+
 `GET /api/v1/files` 在同一 operation 承载高级搜索：重复的 `keywords`、`extensions`、`kinds` 参数，`scope`、`match`、`caseSensitive`、字节/时间上下界、`foldersFirst`、`page` 和 `pageSize`。数组不按逗号拆分，字节零值区别于缺失；时间为包含起点、不含终点。返回 `total` 与生效分页及预算。未指定 `pageSize` 或显式 0 保留有界非分页读取，普通网页显式请求 50/100/200；范围、排序和日期语义见[文件管理](../docs/operations/file-management.md)。
 
 本人文件工作区请求可带 `pagination=auto` 或 `pagination=numbered`，两者均按活动设置收紧正数 `pageSize`。自动模式在搜索及筛选时使用游标，并在其他列表读取活动分页模式。结果有 `cursorPage` 时，可带其 `next` 或 `previous` 重发同一查询，省略页码或保留 `page=1`。不存在的方向不会返回游标。锚点失效或作用域变化返回 409，客户端可省略游标重新开始。省略 `pagination` 时沿用原契约。
