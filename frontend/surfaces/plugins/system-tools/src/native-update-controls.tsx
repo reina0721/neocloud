@@ -262,16 +262,28 @@ export function NativeUpdateControls({
                   {accessNotice}
                   {statusStale ? <p role="status">{t('systemUpdate.native.statusStale')}</p> : null}
                   {intent === 'apply' ? (
-                    <TextField
-                      label={t('systemUpdate.native.targetTag')}
-                      hint={t('systemUpdate.native.targetHint')}
-                      {...(invalidTarget ? { error: t('systemUpdate.native.targetInvalid') } : {})}
-                      value={target}
-                      maxLength={30}
-                      autoComplete="off"
-                      disabled={submitting || checkingAccess}
-                      onChange={(event) => setTarget(event.target.value)}
-                    />
+                    <div className="space-y-2">
+                      <TextField
+                        label={t('systemUpdate.native.targetTag')}
+                        hint={t('systemUpdate.native.targetHint')}
+                        {...(invalidTarget
+                          ? { error: t('systemUpdate.native.targetInvalid') }
+                          : {})}
+                        value={target}
+                        maxLength={30}
+                        autoComplete="off"
+                        disabled={submitting || checkingAccess}
+                        onChange={(event) => setTarget(event.target.value)}
+                      />
+                      <a
+                        className="inline-block font-medium text-brand underline"
+                        href="https://github.com/reina0721/neocloud/releases"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {t('systemUpdate.native.openReleases')}
+                      </a>
+                    </div>
                   ) : null}
                 </div>
               }

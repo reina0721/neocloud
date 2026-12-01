@@ -49,6 +49,7 @@ export const systemUpdateMessages = {
           checkLocalStatus: '可查看本机更新状态了解错误详情。',
           targetTag: '发布标签（选填）',
           targetHint: '留空时自动查找兼容正式版。指定演示包时，填写发布提供的版本标签。',
+          openReleases: '查看发布与演示包',
           targetInvalid: '请使用 vX.Y.Z 格式的发布标签。',
           statusStale: '暂时无法读取最新进度。当前显示上次确认的状态，页面会自动重试。',
           failureStages: {
@@ -160,6 +161,7 @@ export const systemUpdateMessages = {
           targetTag: 'Release tag (optional)',
           targetHint:
             'Leave blank to find a compatible stable release automatically. For a demo package, enter its release tag.',
+          openReleases: 'View releases and demo packages',
           targetInvalid: 'Enter a release tag in the vX.Y.Z format.',
           statusStale:
             'The latest progress is temporarily unavailable. The last confirmed status is shown while this page retries.',
