@@ -96,7 +96,8 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
 
 test("正式 tag 先验证源码，再构建和检查实际附件", async () => {
   const workflow = await readWorkflow("release");
-  assert.deepEqual(triggers(workflow), ["create", "workflow_dispatch"]);
+  assert.deepEqual(triggers(workflow), ["push", "workflow_dispatch"]);
+  assert.match(workflow, /^  push:\n    tags:\n      - "v\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+"$/m);
   assert.match(workflow, /options:\n          - demo\n          - full\n        default: demo/);
 
   const demoSource = /^  demo-source:\n([\s\S]+?)(?=^  demo:\n)/m.exec(workflow)?.[1];
@@ -107,7 +108,7 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.ok(release, "缺少全平台发布任务");
   assert.match(
     demoSource,
-    /github\.event_name == 'create' && github\.ref_type == 'tag' && startsWith\(github\.ref_name, 'v'\)/,
+    /github\.event_name == 'push' && github\.ref_type == 'tag' && !github\.event\.deleted/,
   );
   assert.match(demoSource, /github\.event_name == 'workflow_dispatch' && inputs\.scope == 'demo'/);
   assert.match(demoSource, /git cat-file -t "\$GITHUB_REF"/);

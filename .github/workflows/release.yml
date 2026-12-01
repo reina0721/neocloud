@@ -1,7 +1,9 @@
 name: Release
 
 on:
-  create:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       scope:
@@ -27,7 +29,7 @@ jobs:
     name: Select an explicitly requested Demo release
     if: >-
       ${{ github.repository == 'reina0721/neocloud' &&
-          ((github.event_name == 'create' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+          ((github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted) ||
            (github.event_name == 'workflow_dispatch' && inputs.scope == 'demo')) }}
     runs-on: ubuntu-24.04
     outputs:
@@ -47,7 +49,7 @@ jobs:
         run: |
           stable='^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
           if [[ "$GITHUB_REF" != "refs/tags/$GITHUB_REF_NAME" || ! "$GITHUB_REF_NAME" =~ $stable ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
               printf '标签不是数字版本 vX.Y.Z，跳过 Demo 发布。\n'
               exit 0
             fi
@@ -56,7 +58,7 @@ jobs:
           fi
           tag_type="$(git cat-file -t "$GITHUB_REF")"
           if [[ "$tag_type" != tag ]]; then
-            if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
               printf '未推送 annotated tag，跳过 Demo 发布。\n'
               exit 0
             fi
@@ -65,7 +67,7 @@ jobs:
           fi
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           tag_object="$(git rev-parse "$GITHUB_REF")"
-          if [[ "$GITHUB_EVENT_NAME" == create ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             annotation="$(git for-each-ref --format='%(contents)' "$GITHUB_REF")"
             mapfile -t baselines < <(awk '/^[[:blank:]]*NeoCloud-Demo-Baseline([[:blank:]:]|$)/' <<< "$annotation")
             mapfile -t baseline_commits < <(awk '/^[[:blank:]]*NeoCloud-Demo-Baseline-Commit([[:blank:]:]|$)/' <<< "$annotation")
