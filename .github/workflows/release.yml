@@ -56,6 +56,7 @@ jobs:
           target="refs/tags/$GITHUB_REF_NAME"
           baseline="refs/tags/$DEMO_BASELINE"
           test "$(git cat-file -t "$target")" = tag
+          tag_object="$(git rev-parse "$target")"
           test "$(git cat-file -t "$baseline")" = tag
           test "$(git rev-parse "$target^{commit}")" = "$GITHUB_SHA"
           test "$(git rev-parse "$baseline^{commit}")" = "$DEMO_BASELINE_COMMIT"
@@ -76,7 +77,7 @@ jobs:
             [[ "$version" != "$GITHUB_REF_NAME" ]]
             test "$(printf '%s\n' "$version" "$GITHUB_REF_NAME" | sort -V | tail -n1)" = "$GITHUB_REF_NAME"
           done
-          printf 'GENERAL_LATEST=%s\n' "$latest" >> "$GITHUB_ENV"
+          printf 'DEMO_TAG_OBJECT=%s\nGENERAL_LATEST=%s\n' "$tag_object" "$latest" >> "$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
@@ -122,16 +123,31 @@ jobs:
         run: |
           archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
           files=("$archive" "$archive.spdx.json" checksums.txt checksums.txt.sigstore.json)
+          notes="仅用于从 $DEMO_BASELINE（$DEMO_BASELINE_COMMIT）更新现有 Linux amd64 托管 Demo。请指定目标标签。"
+          verify_demo_tag() {
+            local refs tag_object commit
+            if ! refs="$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")"; then
+              printf '无法读取目标发布标签的远端引用。\n' >&2
+              return 1
+            fi
+            tag_object="$(awk -v ref="$GITHUB_REF" '$2 == ref { print $1 }' <<< "$refs")"
+            commit="$(awk -v ref="$GITHUB_REF^{}" '$2 == ref { print $1 }' <<< "$refs")"
+            if [[ "$tag_object" != "$DEMO_TAG_OBJECT" || "$commit" != "$GITHUB_SHA" ]]; then
+              printf '目标发布标签或提交已变化，已停止发布。\n' >&2
+              return 1
+            fi
+          }
           release_rows() {
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
               jq -c --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)]'
           }
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          verify_demo_tag
           matches="$(release_rows)"
           if jq -e 'length == 0' <<< "$matches" >/dev/null; then
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --latest=false \
               --title "NeoCloud $GITHUB_REF_NAME · Linux amd64 Demo" \
-              --notes "仅用于从 $DEMO_BASELINE（$DEMO_BASELINE_COMMIT）更新现有 Linux amd64 托管 Demo。请指定目标标签。"
+              --notes "$notes"
           fi
           release_rows | jq -e --arg archive "$archive" '
             length == 1 and (.[0] | .draft == true and .prerelease == true and
@@ -149,9 +165,12 @@ jobs:
             ' <<< "$matches" >/dev/null
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          verify_demo_tag
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false --notes "$notes"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" |
-            jq -e --arg tag "$GITHUB_REF_NAME" '.tag_name == $tag and .draft == false and .prerelease == true' >/dev/null
+            jq -e --arg tag "$GITHUB_REF_NAME" --arg notes "$notes" '
+              .tag_name == $tag and .draft == false and .prerelease == true and .body == $notes
+            ' >/dev/null
           test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
           printf 'Demo：%s (%s) → %s (%s)\n通用最新版本：%s\n' \
             "$DEMO_BASELINE" "$DEMO_BASELINE_COMMIT" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GENERAL_LATEST" >> "$GITHUB_STEP_SUMMARY"
