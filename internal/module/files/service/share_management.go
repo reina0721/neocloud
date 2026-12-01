@@ -30,12 +30,13 @@ type ShareAccountAuthority interface {
 }
 
 type ShareCreate struct {
-	Audience    *ShareAudience    `json:"audience,omitempty"`
-	RootID      string            `json:"rootId" minLength:"36" maxLength:"36"`
-	Password    string            `json:"password,omitempty" maxLength:"128"`
-	ExpiresAt   *time.Time        `json:"expiresAt,omitempty"`
-	Title       string            `json:"title,omitempty" maxLength:"255"`
-	Permissions *SharePermissions `json:"permissions,omitempty"`
+	Audience     *ShareAudience    `json:"audience,omitempty"`
+	RootID       string            `json:"rootId" minLength:"36" maxLength:"36"`
+	Password     string            `json:"password,omitempty" maxLength:"128"`
+	ExpiresAt    *time.Time        `json:"expiresAt,omitempty"`
+	ExpiresAfter *string           `json:"expiresAfter,omitempty" maxLength:"32"`
+	Title        string            `json:"title,omitempty" maxLength:"255"`
+	Permissions  *SharePermissions `json:"permissions,omitempty"`
 }
 
 type SharePasswordAction string
@@ -50,7 +51,8 @@ type ShareUpdate struct {
 	Audience       ShareAudience       `json:"audience"`
 	Revision       int64               `json:"revision" minimum:"1" maximum:"9007199254740990"`
 	Title          string              `json:"title" maxLength:"255"`
-	ExpiresAt      time.Time           `json:"expiresAt"`
+	ExpiresAt      *time.Time          `json:"expiresAt,omitempty"`
+	ExpiresAfter   *string             `json:"expiresAfter,omitempty" maxLength:"32"`
 	Permissions    SharePermissions    `json:"permissions"`
 	PasswordAction SharePasswordAction `json:"passwordAction" enum:"keep,set,remove"`
 	Password       string              `json:"password" maxLength:"128"`
@@ -194,7 +196,9 @@ func (s *Sharing) Update(ctx context.Context, owner, id string, input ShareUpdat
 	if err := input.Audience.model().Validate(); err != nil {
 		return ShareSummary{}, err
 	}
-	expiry := input.ExpiresAt.UTC()
+	if (input.ExpiresAt == nil) == (input.ExpiresAfter == nil) {
+		return ShareSummary{}, model.ErrInvalid
+	}
 	var hash string
 	switch input.PasswordAction {
 	case SharePasswordKeep, SharePasswordRemove:
@@ -214,13 +218,27 @@ func (s *Sharing) Update(ctx context.Context, owner, id string, input ShareUpdat
 		if share.RevokedAt != nil || share.Revision != input.Revision {
 			return share, model.ErrConflict
 		}
-		// 过期链接仍可维护标题或密码；只有修改有效期时才要求新的未来时间。
-		if !expiry.Equal(share.ExpiresAt) && (!expiry.After(now) || expiry.After(now.Add(s.policy.MaxAge))) {
-			return share, model.ErrInvalid
+		var expiry time.Time
+		var relativeAge time.Duration
+		if input.ExpiresAfter != nil {
+			var err error
+			relativeAge, err = s.policy.relativeExpiryAge(*input.ExpiresAfter)
+			if err != nil {
+				return share, err
+			}
+		} else {
+			expiry = input.ExpiresAt.UTC()
+			// 过期链接仍可维护标题或密码；只有修改有效期时才要求新的未来时间。
+			if !expiry.Equal(share.ExpiresAt) && (!expiry.After(now) || expiry.After(now.Add(s.policy.MaxAge))) {
+				return share, model.ErrInvalid
+			}
 		}
 		audience := input.Audience.model()
 		if err := s.validateAudienceTargets(ctx, audience, share.Audience); err != nil {
 			return share, err
+		}
+		if relativeAge > 0 {
+			expiry = s.files.clock.Now().UTC().Add(relativeAge)
 		}
 		share.Audience = audience
 		share.Title, share.Permissions, share.ExpiresAt = input.Title, input.Permissions.permissionSet(), expiry

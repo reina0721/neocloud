@@ -33,6 +33,21 @@ type SharePolicy struct {
 	DownloadLimit  int
 }
 
+type ShareExpiryPolicy struct {
+	MaxAgeSeconds float64 `json:"maxAgeSeconds"`
+}
+
+func (p SharePolicy) relativeExpiryAge(value string) (time.Duration, error) {
+	if value == "maximum" {
+		return p.MaxAge, nil
+	}
+	age, err := time.ParseDuration(value)
+	if err != nil || age <= 0 || age > p.MaxAge {
+		return 0, model.ErrInvalid
+	}
+	return age, nil
+}
+
 func DefaultSharePolicy() SharePolicy {
 	return SharePolicy{ActiveLimit: DefaultShareActiveLimit, BatchEntries: DefaultShareBatchEntries, MaxAge: DefaultShareMaxAge, GrantTTL: DefaultShareGrantTTL, AttemptWindow: DefaultShareAttemptWindow, AttemptLimit: DefaultShareAttemptLimit, KDFConcurrency: DefaultShareKDFConcurrency, DownloadTTL: DefaultShareDownloadTTL, DownloadLimit: DefaultShareDownloadLimit}
 }
@@ -87,6 +102,10 @@ func NewSharing(files *Service, store ShareRepository, shared SharedFileReposito
 		return nil, err
 	}
 	return &Sharing{files: files, store: store, shared: shared, accounts: accounts, passwords: passwords, policy: policy, slots: make(chan struct{}, policy.KDFConcurrency)}, nil
+}
+
+func (s *Sharing) ExpiryPolicy() ShareExpiryPolicy {
+	return ShareExpiryPolicy{MaxAgeSeconds: s.policy.MaxAge.Seconds()}
 }
 
 func (s *Sharing) acquireKDF(ctx context.Context) (func(), error) {
@@ -216,7 +235,17 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 	}
 	now := s.files.clock.Now().UTC()
 	expiry := now.Add(s.policy.MaxAge)
-	if input.ExpiresAt != nil {
+	var relativeAge time.Duration
+	if input.ExpiresAfter != nil {
+		if input.ExpiresAt != nil {
+			return ShareSummary{}, model.ErrInvalid
+		}
+		var err error
+		relativeAge, err = s.policy.relativeExpiryAge(*input.ExpiresAfter)
+		if err != nil {
+			return ShareSummary{}, err
+		}
+	} else if input.ExpiresAt != nil {
 		expiry = input.ExpiresAt.UTC()
 	}
 	if !expiry.After(now) || expiry.After(now.Add(s.policy.MaxAge)) {
@@ -244,7 +273,11 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 	}
 	var creationEntries []model.Entry
 	share, err := s.store.CreateShare(ctx, owner, s.policy.ActiveLimit, s.files.policy.SearchTreeEntries, now, func(entries []model.Entry) (model.Share, error) {
-		if !expiry.After(s.files.clock.Now()) {
+		writeTime := s.files.clock.Now().UTC()
+		if relativeAge > 0 {
+			expiry = writeTime.Add(relativeAge)
+		}
+		if !expiry.After(writeTime) {
 			return model.Share{}, model.ErrInvalid
 		}
 		root, found := model.Find(entries, input.RootID)

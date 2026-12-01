@@ -15,6 +15,7 @@ import {
   markdownImageMaxBytes,
   markdownImagePath,
   fileShareSchema,
+  shareExpiryPolicySchema,
   shareListingSchema,
   trashPurgePreviewSchema,
   trashRetentionSchema,
@@ -437,6 +438,8 @@ export function createFilesRuntime(
       ),
     createShare: async (input) =>
       fileShareSchema.parse(await call('/shares', { method: 'POST', body: input })),
+    readShareExpiryPolicy: async (signal) =>
+      shareExpiryPolicySchema.parse(await call('/shares/policy', signal ? { signal } : {})),
     updateShare: async (share, input) =>
       fileShareSchema.parse(
         await call('/shares/' + encodeURIComponent(share.id), {

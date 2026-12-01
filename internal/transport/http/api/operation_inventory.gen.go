@@ -129,6 +129,7 @@ const (
 	OperationFilesSettingsSave              OperationID = "files.settings.save"
 	OperationFilesSharesCreate              OperationID = "files.shares.create"
 	OperationFilesSharesList                OperationID = "files.shares.list"
+	OperationFilesSharesPolicy              OperationID = "files.shares.policy"
 	OperationFilesSharesRead                OperationID = "files.shares.read"
 	OperationFilesSharesRevoke              OperationID = "files.shares.revoke"
 	OperationFilesSharesState               OperationID = "files.shares.state"
@@ -359,6 +360,7 @@ var operationInventory = [...]Operation{
 	{ID: OperationFilesSettingsSave, Method: "PUT", Path: "/api/v1/files/settings", Policy: "protected", Scope: "files:settings:write", Action: "files.settings.save"},
 	{ID: OperationFilesSharesCreate, Method: "POST", Path: "/api/v1/files/shares", Policy: "protected", Scope: "files:write", Action: "files.shares.create"},
 	{ID: OperationFilesSharesList, Method: "GET", Path: "/api/v1/files/shares", Policy: "protected", Scope: "files:read", Action: "files.shares.list"},
+	{ID: OperationFilesSharesPolicy, Method: "GET", Path: "/api/v1/files/shares/policy", Policy: "protected", Scope: "files:write", Action: "files.shares.policy"},
 	{ID: OperationFilesSharesRead, Method: "GET", Path: "/api/v1/files/shares/{shareId}", Policy: "protected", Scope: "files:read", Action: "files.shares.read"},
 	{ID: OperationFilesSharesRevoke, Method: "POST", Path: "/api/v1/files/shares/{shareId}/revoke", Policy: "protected", Scope: "files:write", Action: "files.shares.revoke"},
 	{ID: OperationFilesSharesState, Method: "PUT", Path: "/api/v1/files/shares/{shareId}/state", Policy: "protected", Scope: "files:write", Action: "files.shares.state"},

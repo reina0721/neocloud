@@ -1,9 +1,11 @@
 'use client';
-import { resolveShareExpiry, type ShareExpiryDraft } from './share-expiry';
+import { resolveShareExpiry, shareExpiryPresetHours, type ShareExpiryDraft } from './share-expiry';
+import type { useShareExpiryPolicy } from './use-share-expiry-policy';
 import { wallTimeInstant } from '@neocloud/i18n/temporal';
 import { useFileTime } from './use-file-time';
 import { useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
+import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, SelectField, TextField } from '@neocloud/ui-adapter/form-field';
 import { DatePickerField } from '@neocloud/ui-adapter/date-picker-field';
 import {
@@ -14,6 +16,7 @@ import {
   sharePermissionsValid,
   type SharePermissions,
 } from '../../../src/files/sharing';
+import { FilesError } from '../../../src/files/model';
 
 export function SharePermissionFields({
   value,
@@ -124,32 +127,74 @@ export function ShareExpiryFields({
   value,
   onChange,
   current,
+  policy,
 }: Readonly<{
   value: ShareExpiryDraft;
   onChange(value: ShareExpiryDraft): void;
   current?: string;
+  policy: ReturnType<typeof useShareExpiryPolicy>;
 }>) {
-  const { t } = useFrontendTranslation();
+  const { t, locale } = useFrontendTranslation();
   const time = useFileTime();
   const resolved = resolveShareExpiry(value, current);
+  const absolute = resolved.ok ? resolved.value?.expiresAt : undefined;
   const ambiguity = value.mode === 'custom' ? wallTimeInstant(value, 'reject') : undefined;
+  const maxAge = policy.maxAgeSeconds;
+  const options = [
+    current
+      ? { value: 'keep', label: t('files.collaboration.keepExpiry') }
+      : { value: 'default', label: t('files.defaultShareValidity') },
+  ];
+  let maximumLabel;
+  if (maxAge !== undefined) {
+    const presets = shareExpiryPresetHours.filter((hours) => hours * 3600 <= maxAge);
+    options.push(
+      ...presets.map((hours) => ({
+        value: String(hours),
+        label: t('files.validityHours', { count: hours }),
+      })),
+    );
+    const duration =
+      maxAge % 3600 === 0
+        ? t('files.validityHours', { count: maxAge / 3600 })
+        : maxAge % 60 === 0
+          ? t('files.collaboration.expiryMinutes', { count: maxAge / 60 })
+          : t('files.collaboration.expirySeconds', {
+              value: new Intl.NumberFormat(locale, { maximumFractionDigits: 9 }).format(maxAge),
+            });
+    maximumLabel = t('files.collaboration.expiryMaximum', { duration });
+    if (value.mode === 'maximum' || !presets.some((hours) => hours * 3600 === maxAge))
+      options.push({ value: 'maximum', label: maximumLabel });
+    options.push({ value: 'custom', label: t('files.collaboration.customExpiry') });
+  }
   return (
     <section className="space-y-3">
       <SelectField
         label={t('files.shareValidity')}
-        value={value.mode}
-        options={[
-          current
-            ? { value: 'keep', label: t('files.collaboration.keepExpiry') }
-            : { value: 'default', label: t('files.defaultShareValidity') },
-          ...[1, 24, 168, 720].map((hours) => ({
-            value: String(hours),
-            label: t('files.validityHours', { count: hours }),
-          })),
-          { value: 'custom', label: t('files.collaboration.customExpiry') },
-        ]}
+        value={options.some((option) => option.value === value.mode) ? value.mode : ''}
+        options={options}
+        placeholder={t('files.shareValidity')}
         onValueChange={(mode) => onChange({ ...value, mode: mode as ShareExpiryDraft['mode'] })}
       />
+      {policy.current?.state === 'failed' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-danger">
+            {t('files.collaboration.expiryPolicyUnavailable', {
+              reason: t(
+                `files.errors.${policy.current.error instanceof FilesError ? policy.current.error.code : 'unavailable'}`,
+                { defaultValue: t('files.errors.unavailable') },
+              ),
+            })}
+          </p>
+          <Action variant="secondary" size="sm" onPress={policy.retry}>
+            {t('files.retry')}
+          </Action>
+        </div>
+      ) : !policy.current ? (
+        <p role="status" className="text-sm text-ink-muted">
+          {t('files.collaboration.expiryPolicyLoading')}
+        </p>
+      ) : null}
       {value.mode === 'custom' ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <DatePickerField
@@ -173,6 +218,7 @@ export function ShareExpiryFields({
           <p className="text-xs text-ink-muted">
             {t('files.time.inputZone', { zone: value.timeZone })}
           </p>
+          {maximumLabel ? <p className="text-xs text-ink-muted">{maximumLabel}</p> : null}
           {ambiguity && !ambiguity.ok && ambiguity.code === 'overlap' ? (
             <SelectField
               label={t('files.time.occurrence')}
@@ -192,11 +238,11 @@ export function ShareExpiryFields({
             <p role="alert" className="text-sm text-danger">
               {t('files.time.' + resolved.code)}
             </p>
-          ) : resolved.value ? (
+          ) : absolute ? (
             <p role="status" className="break-words text-xs text-ink-muted">
               {t('files.time.preview', {
-                value: time.full(resolved.value),
-                instant: resolved.value,
+                value: time.full(absolute),
+                instant: absolute,
               })}
             </p>
           ) : null}

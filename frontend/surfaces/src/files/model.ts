@@ -7,7 +7,14 @@ import { annotationLimitsSchema, annotationSummarySchema } from './annotation-va
 import type { AnnotationsPort } from './annotations';
 import type { FileClipboardPort } from './clipboard';
 import type { FileFilters } from './search';
-import type { FileShare, ShareCreate, ShareListing, ShareQuery, ShareUpdate } from './sharing';
+import type {
+  FileShare,
+  ShareCreate,
+  ShareExpiryPolicy,
+  ShareListing,
+  ShareQuery,
+  ShareUpdate,
+} from './sharing';
 import type { VersionsPort } from './versions';
 import type { FilePreferenceSnapshot } from './preferences';
 import type { FileSidebarPreferences } from './sidebar-preferences';
@@ -300,6 +307,7 @@ export type FilesPort = Readonly<{
   updateShare(share: FileShare, input: ShareUpdate): Promise<FileShare>;
   setShareEnabled(share: FileShare, enabled: boolean): Promise<FileShare>;
   createShare(input: ShareCreate): Promise<FileShare>;
+  readShareExpiryPolicy(signal?: AbortSignal): Promise<ShareExpiryPolicy>;
   revokeShare(id: string): Promise<FileShare>;
   issueDirectLinks(ids: readonly string[], signal: AbortSignal): Promise<DirectLinkResult[]>;
   listDirectLinks(page: number, signal: AbortSignal): Promise<DirectLinkPage>;

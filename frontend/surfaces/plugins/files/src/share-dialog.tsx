@@ -12,7 +12,8 @@ import { useFiles } from '../../../src/files/runtime';
 import { FilesError, type FileEntry, type FileShare } from '../../../src/files/model';
 
 import { SharePermissionFields, ShareExpiryFields } from './share-settings-fields';
-import { initialShareExpiry, resolveShareExpiry } from './share-expiry';
+import { initialShareExpiry, resolveShareExpiry, shareExpiryAvailable } from './share-expiry';
+import { useShareExpiryPolicy } from './use-share-expiry-policy';
 import { useFileTime } from './use-file-time';
 import {
   readOnlySharePermissions,
@@ -35,6 +36,8 @@ export function ShareDialog({
   const [audience, setAudience] = useState(initialShareAudience);
   const [password, setPassword] = useState('');
   const [expiry, setExpiry] = useState(() => initialShareExpiry(time.region.timeZone));
+  const expiryPolicy = useShareExpiryPolicy();
+  const expiryAvailable = shareExpiryAvailable(expiry.mode, expiryPolicy.maxAgeSeconds);
   const [title, setTitle] = useState('');
   const [permissions, setPermissions] = useState<SharePermissions>({ ...readOnlySharePermissions });
   const [created, setCreated] = useState<FileShare>();
@@ -89,6 +92,7 @@ export function ShareDialog({
             disabled={
               busy ||
               creationUncertain ||
+              !expiryAvailable ||
               !sharePermissionsValid(permissions) ||
               !shareAudienceValid(audience)
             }
@@ -165,7 +169,7 @@ export function ShareDialog({
           aria-busy={busy || undefined}
           onSubmit={(event) => {
             event.preventDefault();
-            if (submission.current) return;
+            if (submission.current || !expiryAvailable) return;
             setFailure('');
             const resolved = resolveShareExpiry(expiry);
             if (!resolved.ok) {
@@ -174,7 +178,6 @@ export function ShareDialog({
             }
             submission.current = 'pending';
             setBusy(true);
-            const expiresAt = resolved.value;
             void port
               .createShare({
                 rootId: entry.id,
@@ -182,7 +185,7 @@ export function ShareDialog({
                 password,
                 title,
                 permissions,
-                ...(expiresAt ? { expiresAt } : {}),
+                ...resolved.value,
               })
               .then((value) => {
                 setCreated(value);
@@ -223,6 +226,7 @@ export function ShareDialog({
             />
             <ShareExpiryFields
               value={expiry}
+              policy={expiryPolicy}
               onChange={(value) => {
                 setExpiry(value);
                 setFailure('');

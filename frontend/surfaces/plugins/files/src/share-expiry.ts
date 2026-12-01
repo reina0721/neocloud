@@ -4,9 +4,11 @@ import {
   type TimeOccurrence,
   type WallTimeResult,
 } from '@neocloud/i18n/temporal';
+import type { ShareExpiryChange } from '../../../src/files/sharing';
 
+export const shareExpiryPresetHours = [1, 24, 168, 720] as const;
 export type ShareExpiryDraft = Readonly<{
-  mode: 'default' | 'keep' | '1' | '24' | '168' | '720' | 'custom';
+  mode: 'default' | 'keep' | `${(typeof shareExpiryPresetHours)[number]}` | 'maximum' | 'custom';
   day: string;
   clock: string;
   timeZone: string;
@@ -24,17 +26,25 @@ export function initialShareExpiry(timeZone: string, current?: string): ShareExp
   };
 }
 export type ShareExpiryResult =
-  Readonly<{ ok: true; value: string | undefined }> | Exclude<WallTimeResult, { ok: true }>;
+  | Readonly<{ ok: true; value: ShareExpiryChange | undefined }>
+  | Exclude<WallTimeResult, { ok: true }>;
+
+export function shareExpiryAvailable(mode: ShareExpiryDraft['mode'], maxAgeSeconds?: number) {
+  if (mode === 'default' || mode === 'keep') return true;
+  if (maxAgeSeconds === undefined) return false;
+  return mode === 'custom' || mode === 'maximum' || Number(mode) * 3600 <= maxAgeSeconds;
+}
+
 export function resolveShareExpiry(draft: ShareExpiryDraft, current?: string): ShareExpiryResult {
   if (draft.mode === 'default') return { ok: true, value: undefined };
   if (draft.mode === 'keep')
-    return current ? { ok: true, value: current } : { ok: false, code: 'invalid' };
+    return current ? { ok: true, value: { expiresAt: current } } : { ok: false, code: 'invalid' };
   if (draft.mode === 'custom') {
     const result = wallTimeInstant(draft, draft.occurrence);
-    return result.ok ? { ok: true, value: result.instant } : result;
+    return result.ok ? { ok: true, value: { expiresAt: result.instant } } : result;
   }
   return {
     ok: true,
-    value: new Date(Date.now() + Number(draft.mode) * millisecondsPerHour).toISOString(),
+    value: { expiresAfter: draft.mode === 'maximum' ? 'maximum' : draft.mode + 'h' },
   };
 }

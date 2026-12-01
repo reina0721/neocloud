@@ -23,16 +23,17 @@ func (body shareAudienceBody) service() service.ShareAudience {
 }
 
 type shareCreateBody struct {
-	RootID      string                    `json:"rootId" minLength:"36" maxLength:"36"`
-	Password    string                    `json:"password,omitempty" maxLength:"128"`
-	ExpiresAt   *time.Time                `json:"expiresAt,omitempty"`
-	Title       string                    `json:"title,omitempty" maxLength:"255"`
-	Permissions *service.SharePermissions `json:"permissions,omitempty"`
-	Audience    *shareAudienceBody        `json:"audience,omitempty"`
+	RootID       string                    `json:"rootId" minLength:"36" maxLength:"36"`
+	Password     string                    `json:"password,omitempty" maxLength:"128"`
+	ExpiresAt    *time.Time                `json:"expiresAt,omitempty"`
+	ExpiresAfter *string                   `json:"expiresAfter,omitempty" maxLength:"32" doc:"Relative duration such as 24h, or maximum. Excludes expiresAt."`
+	Title        string                    `json:"title,omitempty" maxLength:"255"`
+	Permissions  *service.SharePermissions `json:"permissions,omitempty"`
+	Audience     *shareAudienceBody        `json:"audience,omitempty"`
 }
 
 func (body shareCreateBody) service() service.ShareCreate {
-	value := service.ShareCreate{RootID: body.RootID, Password: body.Password, ExpiresAt: body.ExpiresAt, Title: body.Title, Permissions: body.Permissions}
+	value := service.ShareCreate{RootID: body.RootID, Password: body.Password, ExpiresAt: body.ExpiresAt, ExpiresAfter: body.ExpiresAfter, Title: body.Title, Permissions: body.Permissions}
 	if body.Audience != nil {
 		audience := body.Audience.service()
 		value.Audience = &audience
@@ -43,7 +44,8 @@ func (body shareCreateBody) service() service.ShareCreate {
 type shareUpdateBody struct {
 	Revision       int64                       `json:"revision" minimum:"1" maximum:"9007199254740990"`
 	Title          string                      `json:"title" maxLength:"255"`
-	ExpiresAt      time.Time                   `json:"expiresAt"`
+	ExpiresAt      *time.Time                  `json:"expiresAt,omitempty"`
+	ExpiresAfter   *string                     `json:"expiresAfter,omitempty" maxLength:"32" doc:"Relative duration such as 24h, or maximum. Excludes expiresAt."`
 	Permissions    service.SharePermissions    `json:"permissions"`
 	Audience       shareAudienceBody           `json:"audience"`
 	PasswordAction service.SharePasswordAction `json:"passwordAction" enum:"keep,set,remove"`
@@ -51,7 +53,7 @@ type shareUpdateBody struct {
 }
 
 func (body shareUpdateBody) service() service.ShareUpdate {
-	return service.ShareUpdate{Revision: body.Revision, Title: body.Title, ExpiresAt: body.ExpiresAt, Permissions: body.Permissions, Audience: body.Audience.service(), PasswordAction: body.PasswordAction, Password: body.Password}
+	return service.ShareUpdate{Revision: body.Revision, Title: body.Title, ExpiresAt: body.ExpiresAt, ExpiresAfter: body.ExpiresAfter, Permissions: body.Permissions, Audience: body.Audience.service(), PasswordAction: body.PasswordAction, Password: body.Password}
 }
 
 type shareSummaryBody struct {

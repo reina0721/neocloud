@@ -21,6 +21,7 @@ type sharePathInput struct {
 }
 type sharesOutput struct{ Body shareListingBody }
 type shareOutput struct{ Body shareSummaryBody }
+type shareExpiryPolicyOutput struct{ Body service.ShareExpiryPolicy }
 type publicShareInput struct {
 	Token string `path:"token" minLength:"43" maxLength:"43"`
 	Grant string `header:"X-Share-Grant" maxLength:"43"`
@@ -80,6 +81,12 @@ func registerSharing(api huma.API, h *handler.Handler, operation func(string, st
 	registerShareManagement(api, h, private)
 	registerSharedFiles(api, h)
 	registerSharedTransfers(api, h)
+	huma.Register(api, private("files.shares.policy", http.MethodGet, "/shares/policy", "files:write", false), func(ctx context.Context, _ *struct{}) (*shareExpiryPolicyOutput, error) {
+		if _, err := h.Owner(ctx); err != nil {
+			return nil, h.Present(ctx, err)
+		}
+		return &shareExpiryPolicyOutput{Body: h.Sharing.ExpiryPolicy()}, nil
+	})
 	huma.Register(api, private("files.shares.list", http.MethodGet, "/shares", "files:read", false), func(ctx context.Context, input *shareListInput) (*sharesOutput, error) {
 		owner, err := h.Owner(ctx)
 		if err != nil {

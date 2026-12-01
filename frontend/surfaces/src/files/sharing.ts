@@ -145,22 +145,27 @@ export const fileShareSchema = z.object({
   status: z.enum(['active', 'expired', 'revoked', 'unavailable', 'paused', 'limited']),
 });
 export type FileShare = z.infer<typeof fileShareSchema>;
+export const shareExpiryPolicySchema = z.object({ maxAgeSeconds: z.number().positive() });
+export type ShareExpiryPolicy = z.infer<typeof shareExpiryPolicySchema>;
+export type ShareExpiryChange = Readonly<
+  { expiresAt: string; expiresAfter?: never } | { expiresAt?: never; expiresAfter: string }
+>;
 export type ShareCreate = Readonly<{
   audience?: ShareAudience;
   rootId: string;
   password: string;
-  expiresAt?: string;
   title: string;
   permissions: SharePermissions;
-}>;
+}> &
+  (ShareExpiryChange | Readonly<{ expiresAt?: never; expiresAfter?: never }>);
 export type ShareUpdate = Readonly<{
   audience: ShareAudience;
   title: string;
-  expiresAt: string;
   permissions: SharePermissions;
   passwordAction: 'keep' | 'set' | 'remove';
   password: string;
-}>;
+}> &
+  ShareExpiryChange;
 export type ShareQuery = Readonly<{
   search: string;
   state: '' | 'active' | 'paused' | 'expired' | 'revoked';

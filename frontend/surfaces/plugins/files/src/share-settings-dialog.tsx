@@ -15,7 +15,8 @@ import {
   type SharePermissions,
 } from '../../../src/files/sharing';
 import { ShareExpiryFields, SharePermissionFields } from './share-settings-fields';
-import { initialShareExpiry, resolveShareExpiry } from './share-expiry';
+import { initialShareExpiry, resolveShareExpiry, shareExpiryAvailable } from './share-expiry';
+import { useShareExpiryPolicy } from './use-share-expiry-policy';
 
 const ShareAudienceFields = lazy(() =>
   import('./audience-fields').then((module) => ({ default: module.ShareAudienceChoiceFields })),
@@ -33,6 +34,8 @@ export function ShareSettingsDialog({
     [title, setTitle] = useState(share.title),
     [permissions, setPermissions] = useState<SharePermissions>(share.permissions),
     [expiry, setExpiry] = useState(() => initialShareExpiry(time.region.timeZone, share.expiresAt));
+  const expiryPolicy = useShareExpiryPolicy();
+  const expiryAvailable = shareExpiryAvailable(expiry.mode, expiryPolicy.maxAgeSeconds);
   const [passwordAction, setPasswordAction] = useState<'keep' | 'set' | 'remove'>('keep'),
     [password, setPassword] = useState(''),
     [failure, setFailure] = useState(''),
@@ -76,7 +79,8 @@ export function ShareSettingsDialog({
   };
 
   const save = async () => {
-    if (readRequest.current || current.status === 'revoked') throw new FilesError('canceled');
+    if (readRequest.current || current.status === 'revoked' || !expiryAvailable)
+      throw new FilesError('canceled');
     const resolved = resolveShareExpiry(expiry, current.expiresAt);
     if (!resolved.ok) {
       setFailure(t('files.time.' + resolved.code));
@@ -87,13 +91,12 @@ export function ShareSettingsDialog({
     setReadFailure('');
     setNotice('');
     try {
-      const expiresAt = resolved.value;
-      if (!expiresAt) throw new FilesError('invalid');
+      if (!resolved.value) throw new FilesError('invalid');
       await port.updateShare(current, {
         audience,
         title,
         permissions,
-        expiresAt,
+        ...resolved.value,
         passwordAction,
         password,
       });
@@ -122,6 +125,7 @@ export function ShareSettingsDialog({
       confirmDisabled={
         reading ||
         current.status === 'revoked' ||
+        !expiryAvailable ||
         !sharePermissionsValid(permissions) ||
         !shareAudienceValid(audience)
       }
@@ -151,7 +155,12 @@ export function ShareSettingsDialog({
               rootKind={current.kind === 'file' ? 'file' : 'folder'}
             />
           </Suspense>
-          <ShareExpiryFields value={expiry} onChange={setExpiry} current={current.expiresAt} />
+          <ShareExpiryFields
+            value={expiry}
+            onChange={setExpiry}
+            current={current.expiresAt}
+            policy={expiryPolicy}
+          />
           <SelectField
             label={t('files.collaboration.passwordAction')}
             value={passwordAction}

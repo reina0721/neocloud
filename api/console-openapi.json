@@ -5766,6 +5766,41 @@
         ]
       }
     },
+    "/api/console/v1/native/files/shares/policy": {
+      "get": {
+        "operationId": "files.shares.policy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareExpiryPolicy"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "webuiSession": []
+          }
+        ],
+        "tags": [
+          "Files"
+        ]
+      }
+    },
     "/api/console/v1/native/files/shares/{shareId}": {
       "get": {
         "operationId": "files.shares.read",
@@ -39752,6 +39787,11 @@
           "audience": {
             "$ref": "#/components/schemas/ShareAudienceBody"
           },
+          "expiresAfter": {
+            "description": "Relative duration such as 24h, or maximum. Excludes expiresAt.",
+            "maxLength": 32,
+            "type": "string"
+          },
           "expiresAt": {
             "format": "date-time",
             "type": "string"
@@ -39775,6 +39815,19 @@
         },
         "required": [
           "rootId"
+        ],
+        "type": "object"
+      },
+      "ShareExpiryPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "maxAgeSeconds": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "maxAgeSeconds"
         ],
         "type": "object"
       },
@@ -39958,6 +40011,11 @@
           "audience": {
             "$ref": "#/components/schemas/ShareAudienceBody"
           },
+          "expiresAfter": {
+            "description": "Relative duration such as 24h, or maximum. Excludes expiresAt.",
+            "maxLength": 32,
+            "type": "string"
+          },
           "expiresAt": {
             "format": "date-time",
             "type": "string"
@@ -39991,7 +40049,6 @@
         "required": [
           "revision",
           "title",
-          "expiresAt",
           "permissions",
           "audience",
           "passwordAction",
