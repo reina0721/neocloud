@@ -11,13 +11,18 @@ export const fileSearchLimits = {
   encodedFilterBytes: 4096,
   maxPage: 10000,
 } as const;
+
+export function fileSearchWordTooLong(value: string): boolean {
+  return [...value].length > fileSearchLimits.wordRunes;
+}
+
 const keyword = z
   .string()
   .trim()
   .min(1)
   .refine(
     (value) =>
-      [...value].length <= fileSearchLimits.wordRunes &&
+      !fileSearchWordTooLong(value) &&
       ![...value].some((character) => {
         const code = character.codePointAt(0)!;
         return code < 32 || (code >= 127 && code <= 159);

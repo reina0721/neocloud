@@ -18,6 +18,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -62,7 +63,11 @@ import {
   useFiles,
   useTransferSnapshot,
 } from '../../../src/files/runtime';
-import { decodeFileFilters } from '../../../src/files/search';
+import {
+  decodeFileFilters,
+  fileSearchLimits,
+  fileSearchWordTooLong,
+} from '../../../src/files/search';
 import { transferMatches, transferNeedsAttention } from '../../../src/files/transfers';
 import { visibleDirectoryLocation } from '../../../src/files/directory-tree';
 import {
@@ -234,6 +239,11 @@ export function FileWorkspace({
     scope,
     isFiles ? (query.search ?? '') : '',
   );
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchErrorId = useId();
+  const [invalidSearchScope, setInvalidSearchScope] = useState<string>();
+  const searchTooLong = invalidSearchScope === scope;
+  if (invalidSearchScope !== undefined && !searchTooLong) setInvalidSearchScope(undefined);
   useEffect(() => {
     const controller = new AbortController();
     void port
@@ -666,12 +676,19 @@ export function FileWorkspace({
                     onKeyDownCapture={(event) => {
                       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                         event.preventDefault();
+                        setInvalidSearchScope(undefined);
                         resetSearch();
                         port.focusFiles();
                       }
                     }}
                     onSubmit={(event) => {
                       event.preventDefault();
+                      if (fileSearchWordTooLong(search)) {
+                        setInvalidSearchScope(scope);
+                        searchInput.current?.focus({ preventScroll: true });
+                        return;
+                      }
+                      setInvalidSearchScope(undefined);
                       resetSearch();
                       port.navigate('files', searchQuery(search));
                     }}
@@ -682,7 +699,11 @@ export function FileWorkspace({
                       placeholder={scopedSearchLabel ?? t('files.searchPlaceholder')}
                       submitLabel={t('files.search')}
                       value={search}
+                      inputRef={searchInput}
+                      {...(searchTooLong ? { invalid: true, describedBy: searchErrorId } : {})}
                       onValueChange={(nextValue) => {
+                        if (searchTooLong && !fileSearchWordTooLong(nextValue))
+                          setInvalidSearchScope(undefined);
                         if (!nextValue && isFiles && query.search) {
                           resetSearch();
                           port.navigate('files', searchQuery(''));
@@ -759,6 +780,15 @@ export function FileWorkspace({
               }
               account={<FileAccountTools />}
             />
+            {searchTooLong && (showMobileSearch || desktopNavigation) ? (
+              <p
+                id={searchErrorId}
+                role="alert"
+                className="bg-surface px-3 py-1 text-xs text-danger md:px-6"
+              >
+                {t('files.discovery.searchTooLong', { limit: fileSearchLimits.wordRunes })}
+              </p>
+            ) : null}
           </div>
           {sidebarNotice ? (
             <p role="status" className="px-4 py-2 text-sm">

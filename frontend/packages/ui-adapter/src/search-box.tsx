@@ -16,6 +16,8 @@ export type SearchBoxProps = Readonly<{
   value?: string;
   maxLength?: number;
   disabled?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
   inputRef?: Ref<HTMLInputElement>;
   onValueChange?: (value: string) => void;
 }>;
@@ -44,6 +46,8 @@ export function SearchBox({
   value,
   maxLength,
   disabled = false,
+  invalid,
+  describedBy,
   inputRef,
   onValueChange,
 }: SearchBoxProps) {
@@ -56,6 +60,8 @@ export function SearchBox({
   const bar = presentation === 'bar';
   const inputAttributes = {
     'aria-label': label,
+    'aria-invalid': invalid,
+    'aria-describedby': describedBy,
     'data-search-clear': value ? '' : undefined,
     enterKeyHint: submitLabel ? ('search' as const) : undefined,
     maxLength,

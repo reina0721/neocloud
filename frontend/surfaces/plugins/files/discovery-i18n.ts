@@ -4,6 +4,7 @@ export const zhDiscovery = {
   galleryBudgetExceeded: '目录条目过多，无法一次载入图库。请切换到列表继续浏览。',
   useList: '切换到列表',
   tooLong: '条件过长，请减少关键词后再搜索。',
+  searchTooLong: '搜索词最多 {{limit}} 个字符，请缩短后重试。',
   folderActions: '当前目录操作',
   advanced: '高级搜索',
   advancedHint: '组合自有文件的名称、类型、大小和日期条件。取消不会改变当前结果。',
@@ -69,6 +70,7 @@ export const enDiscovery = {
     'This folder has too many items to load in the gallery. Switch to list view to keep browsing.',
   useList: 'Switch to list',
   tooLong: 'Search conditions are too long. Reduce the keywords and try again.',
+  searchTooLong: 'Shorten your search to {{limit}} characters or fewer and try again.',
   folderActions: 'Current folder actions',
   advanced: 'Advanced search',
   advancedHint:
