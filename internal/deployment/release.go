@@ -43,7 +43,7 @@ func NewReleases() *Releases {
 
 // LatestVersion 只读取正式版标签，沿用在线安装入口的 GitHub 跳转契约。
 func (s *Releases) LatestVersion(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, releaseOrigin+"/releases/latest", nil)
+	req, err := newReleaseRequest(ctx, http.MethodHead, releaseOrigin+"/releases/latest")
 	if err != nil {
 		return "", err
 	}
@@ -57,7 +57,7 @@ func (s *Releases) LatestVersion(ctx context.Context) (string, error) {
 	switch res.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 	default:
-		return "", fmt.Errorf("正式版标签查询失败，HTTP %d", res.StatusCode)
+		return "", releaseHTTPError("正式版标签", res)
 	}
 	location, err := res.Location()
 	if err != nil || len(res.Header.Values("Location")) != 1 {
@@ -79,7 +79,7 @@ func (s *Releases) Latest(ctx context.Context) (Release, error) {
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 	}
-	resp, err := s.get(ctx, "https://api.github.com/repos/"+repository+"/releases/latest")
+	resp, err := s.get(ctx, "https://api.github.com/repos/"+repository+"/releases/latest", "发布说明")
 	if err != nil {
 		return Release{}, err
 	}
@@ -91,8 +91,34 @@ func (s *Releases) Latest(ctx context.Context) (Release, error) {
 	return Release{Version: value.Tag, Notes: value.Body, URL: releaseOrigin + "/releases/tag/" + value.Tag}, nil
 }
 
-func (s *Releases) get(ctx context.Context, address string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+func newReleaseRequest(ctx context.Context, method, address string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, address, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "NeoCloud-Release")
+	if req.URL.Host == "api.github.com" {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	}
+	return req, nil
+}
+
+// Keep paths, redirected URLs and raw upstream headers out of status reports.
+func releaseHTTPError(resource string, response *http.Response) error {
+	if githubRateLimited(response) {
+		return fmt.Errorf("%s请求失败，HTTP %d（GitHub 请求受限）", resource, response.StatusCode)
+	}
+	return fmt.Errorf("%s请求失败，HTTP %d", resource, response.StatusCode)
+}
+
+func githubRateLimited(response *http.Response) bool {
+	return response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden &&
+		(response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != ""))
+}
+
+func (s *Releases) get(ctx context.Context, address, resource string) (io.ReadCloser, error) {
+	req, err := newReleaseRequest(ctx, http.MethodGet, address)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +127,7 @@ func (s *Releases) get(ctx context.Context, address string) (io.ReadCloser, erro
 		return nil, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, errors.Join(fmt.Errorf("正式产物请求失败，HTTP %d", response.StatusCode), response.Body.Close())
+		return nil, errors.Join(releaseHTTPError(resource, response), response.Body.Close())
 	}
 	return response.Body, nil
 }
@@ -283,7 +309,14 @@ func releaseCosign() string {
 
 func (s *Releases) download(ctx context.Context, dir, version, asset string, limit int64) error {
 	remote := releaseOrigin + "/releases/download/" + url.PathEscape(version) + "/" + url.PathEscape(asset)
-	body, err := s.get(ctx, remote)
+	resource := "发布归档"
+	switch asset {
+	case offlineChecksums:
+		resource = "校验清单"
+	case offlineBundle:
+		resource = "签名附件"
+	}
+	body, err := s.get(ctx, remote, resource)
 	if err != nil {
 		return err
 	}

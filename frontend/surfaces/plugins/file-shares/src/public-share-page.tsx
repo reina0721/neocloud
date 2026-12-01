@@ -684,6 +684,7 @@ export function PublicSharePage() {
                 <PublicUploadDialog
                   parent={parent}
                   limit={limits.batchEntries}
+                  onRecheckAccess={refresh}
                   onClose={() => {
                     setUploading(false);
                     if (uploadSaved.current) refresh();

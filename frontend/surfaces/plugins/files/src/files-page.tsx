@@ -1831,7 +1831,10 @@ export function FilesPage({
           }
         />
         {listing && !loading && !navigating ? (
-          <p role="status" className="sr-only">
+          <p
+            role="status"
+            className={search || filterKey ? 'text-xs text-ink-muted md:sr-only' : 'sr-only'}
+          >
             {t('files.explorer.results', {
               count: listing.total,
               scope: trash

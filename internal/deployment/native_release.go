@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -125,6 +126,27 @@ func (s *Releases) NativeCandidates(ctx context.Context, current string) ([]stri
 	return s.NativeCandidatesFor(ctx, current, NativeGo)
 }
 
+// NativeUpdateCandidatesFor uses the public latest pointer for adjacent patch
+// updates. Older instances still need the platform-filtered release history to
+// find their closest compatible successor. Staging authenticates either source.
+func (s *Releases) NativeUpdateCandidatesFor(ctx context.Context, current string, profile NativeProfile) ([]string, error) {
+	if _, err := nativeAssetNameFor(current, runtime.GOOS, runtime.GOARCH, profile); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	latest, err := s.LatestVersion(ctx)
+	if err != nil || latest == current {
+		return nil, err
+	}
+	lastDot := strings.LastIndexByte(current, '.')
+	patch, _ := strconv.Atoi(current[lastDot+1:]) // current is already a bounded stable tag.
+	if latest == current[:lastDot+1]+strconv.Itoa(patch+1) {
+		return []string{latest}, nil
+	}
+	return s.NativeCandidatesFor(ctx, current, profile)
+}
+
 // NativeCandidatesFor discovers newer stable releases for one package profile.
 func (s *Releases) NativeCandidatesFor(ctx context.Context, current string, profile NativeProfile) ([]string, error) {
 	if _, err := nativeAssetNameFor(current, runtime.GOOS, runtime.GOARCH, profile); err != nil {
@@ -176,7 +198,7 @@ type nativeReleaseSummary struct {
 }
 
 func (s *Releases) readNativeReleasePage(ctx context.Context, address string) ([]nativeReleaseSummary, error) {
-	response, err := s.get(ctx, address)
+	response, err := s.get(ctx, address, "正式版列表")
 	if err != nil {
 		return nil, err
 	}

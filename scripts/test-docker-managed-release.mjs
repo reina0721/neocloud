@@ -564,9 +564,22 @@ function publicJobEvidence(job) {
 
 function classifyHostJobResult(result) {
   if (typeof result !== "string") return { category: "unclassified" };
-  const status = /^正式产物请求失败，HTTP ([45]\d{2})\r?$/m.exec(result);
+  const requests = {
+    正式版标签: "latest-tag",
+    正式版列表: "release-list",
+    发布说明: "release-notes",
+    校验清单: "checksums",
+    签名附件: "signature",
+    发布归档: "archive",
+    正式产物: "unknown",
+  };
+  const status = /^(正式版标签|正式版列表|发布说明|校验清单|签名附件|发布归档|正式产物)请求失败，HTTP ([1-5]\d{2})(（GitHub 请求受限）)?\r?$/m.exec(result);
   if (status)
-    return { category: "release-http", httpStatus: Number(status[1]) };
+    return {
+      category: status[3] ? "release-rate-limit" : "release-http",
+      request: requests[status[1]],
+      httpStatus: Number(status[2]),
+    };
   if (/^初始化 Sigstore 原生升级信任失败:/m.test(result))
     return { category: "trust-initialization" };
   if (/^正式(?:产物离线|发布)签名验证失败:/m.test(result))

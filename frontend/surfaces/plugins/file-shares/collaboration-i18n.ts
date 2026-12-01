@@ -67,6 +67,8 @@ export const zhPublicCollaboration = {
   previewUnavailable: '此类型暂不支持安全预览。',
   startUpload: '开始上传',
   cancelUpload: '取消上传',
+  recheckUploadAccess: '检查分享访问权限',
+  uploadAccessStopped: '上传已停止。已保存的文件会保留。检查访问权限后，请重新选择要上传的文件。',
   removeUpload: '移除候选',
   uploadDone: '文件已保存。',
   uploadStopped: '已停止本次上传；临时候选会清理，失败会保留待办。',
@@ -154,6 +156,9 @@ export const enPublicCollaboration = {
   previewUnavailable: 'Safe preview is not supported for this type.',
   startUpload: 'Start upload',
   cancelUpload: 'Cancel upload',
+  recheckUploadAccess: 'Check share access',
+  uploadAccessStopped:
+    'The upload queue has stopped. Saved files are kept. Check access, then select the files you still want to upload.',
   removeUpload: 'Remove candidate',
   uploadDone: 'Files saved.',
   uploadStopped:

@@ -23,12 +23,20 @@ export function PublicUploadDialog({
   limit,
   onClose,
   onSaved,
-}: Readonly<{ parent: string; limit: number; onClose(): void; onSaved(): void }>) {
+  onRecheckAccess,
+}: Readonly<{
+  parent: string;
+  limit: number;
+  onClose(): void;
+  onSaved(): void;
+  onRecheckAccess(): void;
+}>) {
   const port = usePublicFiles(),
     { t } = useFrontendTranslation();
   const [rows, setRows] = useState<readonly UploadRow[]>([]),
     [busy, setBusy] = useState(false),
     [choosing, setChoosing] = useState(false),
+    [requiresAccessCheck, setRequiresAccessCheck] = useState(false),
     [failure, setFailure] = useState('');
   const controller = useRef<AbortController | undefined>(undefined),
     sources = useRef<readonly PublicUploadCandidate[]>([]),
@@ -61,7 +69,7 @@ export function PublicUploadDialog({
     }
   };
   const start = async () => {
-    if (controller.current) return;
+    if (controller.current || requiresAccessCheck) return;
     const run = new AbortController();
     controller.current = run;
     setBusy(true);
@@ -92,12 +100,19 @@ export function PublicUploadDialog({
             onSaved();
           }
         } catch (error) {
+          const code = error instanceof FilesError ? error.code : 'unavailable';
           if (mounted.current)
             setRows((value) =>
               value.map((item) =>
-                item.candidate.id === id ? { ...item, error: errorText(error) } : item,
+                item.candidate.id === id
+                  ? { ...item, error: t(`publicFiles.errors.${code}`) }
+                  : item,
               ),
             );
+          if (code === 'locked' || code === 'forbidden' || code === 'unauthenticated') {
+            if (mounted.current) setRequiresAccessCheck(true);
+            break;
+          }
         } finally {
           if (!mounted.current) port.releaseUpload(id);
         }
@@ -132,21 +147,31 @@ export function PublicUploadDialog({
             {failure}
           </p>
         ) : null}
+        {requiresAccessCheck ? (
+          <p role="status" className="text-sm">
+            {t('publicFiles.collaboration.uploadAccessStopped')}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Action
             variant="secondary"
-            disabled={busy || rows.length >= limit}
+            disabled={busy || requiresAccessCheck || rows.length >= limit}
             loading={choosing}
             onPress={() => void choose()}
           >
             {t('publicFiles.collaboration.chooseMore')}
           </Action>
           <Action
-            disabled={busy || choosing || !rows.some((row) => !row.done)}
+            disabled={busy || choosing || requiresAccessCheck || !rows.some((row) => !row.done)}
             onPress={() => void start()}
           >
             {t('publicFiles.collaboration.startUpload')}
           </Action>
+          {requiresAccessCheck ? (
+            <Action variant="secondary" disabled={busy} onPress={onRecheckAccess}>
+              {t('publicFiles.collaboration.recheckUploadAccess')}
+            </Action>
+          ) : null}
           {busy ? (
             <Action variant="secondary" onPress={() => controller.current?.abort()}>
               {t('publicFiles.collaboration.cancelUpload')}

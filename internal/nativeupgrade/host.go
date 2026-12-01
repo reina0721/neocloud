@@ -39,7 +39,7 @@ type gitHubReleases struct {
 }
 
 func (source gitHubReleases) NativeCandidates(ctx context.Context, current string) ([]string, error) {
-	return source.Releases.NativeCandidatesFor(ctx, current, source.profile)
+	return source.Releases.NativeUpdateCandidatesFor(ctx, current, source.profile)
 }
 
 func (source gitHubReleases) LoadNative(ctx context.Context, root, version string) (deployment.NativeTarget, error) {

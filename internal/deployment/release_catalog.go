@@ -50,13 +50,10 @@ func (s *Releases) ServeReleaseCatalog(w http.ResponseWriter, r *http.Request) {
 func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int, string) {
 	ctx, cancel := context.WithTimeout(ctx, releaseCatalogBudget)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+repository+"/releases/latest", nil)
+	request, err := newReleaseRequest(ctx, http.MethodGet, "https://api.github.com/repos/"+repository+"/releases/latest")
 	if err != nil {
 		return releaseCatalog{}, http.StatusBadGateway, "upstream"
 	}
-	request.Header.Set("Accept", "application/vnd.github+json")
-	request.Header.Set("User-Agent", "NeoCloud-Release-Catalog")
-	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	// The public metadata endpoint has a fixed origin and does not follow redirects.
 	client := *s.http
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -68,8 +65,7 @@ func (s *Releases) readReleaseCatalog(ctx context.Context) (releaseCatalog, int,
 	switch {
 	case response.StatusCode == http.StatusNotFound:
 		return releaseCatalog{}, http.StatusNotFound, "no-release"
-	case response.StatusCode == http.StatusTooManyRequests || (response.StatusCode == http.StatusForbidden &&
-		(response.Header.Get("X-RateLimit-Remaining") == "0" || response.Header.Get("Retry-After") != "")):
+	case githubRateLimited(response):
 		return releaseCatalog{}, http.StatusTooManyRequests, "rate-limited"
 	case response.StatusCode != http.StatusOK:
 		return releaseCatalog{}, http.StatusBadGateway, "upstream"
