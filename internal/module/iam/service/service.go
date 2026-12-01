@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/reina0721/neocloud/internal/module/iam/adapter/totp"
+	"github.com/reina0721/neocloud/internal/module/iam/authorization"
 	"github.com/reina0721/neocloud/internal/module/iam/model"
+	iampermission "github.com/reina0721/neocloud/internal/module/iam/permission"
 	"github.com/reina0721/neocloud/internal/module/iam/repo"
 	permissioncatalog "github.com/reina0721/neocloud/internal/permission"
 	pkgalerting "github.com/reina0721/neocloud/pkg/alerting"
@@ -41,6 +43,7 @@ var (
 	ErrAccountLocked           = errors.New("iam account is locked")
 	ErrAccountDisabled         = errors.New("iam account is disabled")
 	ErrSessionInvalid          = errors.New("iam session is invalid")
+	ErrSessionAccessDenied     = errors.New("iam session management access denied")
 	ErrUnknownPermission       = errors.New("iam permission is not in catalog")
 	ErrImmutableOwner          = errors.New("iam owner role is immutable")
 	ErrIncompatibleState       = errors.New("iam persistent state is incompatible with permission catalog")
@@ -117,6 +120,8 @@ type AuthorizationPublisher interface {
 	BuildCandidate(context.Context, repo.PolicySnapshot) error
 	// PublishCandidate 在 commit 成功后原子发布候选，不返回错误。
 	PublishCandidate()
+	// Decide 使用与当前会话一致的授权版本判断精确权限。
+	Decide(context.Context, authorization.Request) (authorization.Decision, error)
 	// ProjectPermissions 用同 revision 的 evaluator 导出账号有效权限键，
 	// 只用于 Session/WebUI 体验投影；服务端授权逐 operation 走 Decide。
 	// subject 是账号 ID，restricted 表示首次登录只导出自助权限。
@@ -2080,6 +2085,50 @@ const (
 	// SessionListRevoked 仅返回已吊销会话。
 	SessionListRevoked SessionListStatus = "revoked"
 )
+
+// ListSessionsForSession 只允许已验证会话读取本人或有权管理的账号会话。
+func (s *Service) ListSessionsForSession(ctx context.Context, accountID string, offset, limit int, status SessionListStatus, sortValue string) (SessionList, error) {
+	target, err := s.authorizeSessionTarget(ctx, accountID, iampermission.SelfRead, iampermission.SessionRead)
+	if err != nil {
+		return SessionList{}, err
+	}
+	return s.ListSessionsSorted(ctx, target, offset, limit, status, sortValue)
+}
+
+// RevokeSessionsForSession 用专用权限批准原生会话吊销，再交给既有事务。
+func (s *Service) RevokeSessionsForSession(ctx context.Context, accountID string, idHashes []string) (int, error) {
+	target, err := s.authorizeSessionTarget(ctx, accountID, iampermission.SessionRevoke, iampermission.SessionRevoke)
+	if err != nil {
+		return 0, err
+	}
+	return s.RevokeSessions(ctx, target, idHashes)
+}
+
+func (s *Service) authorizeSessionTarget(ctx context.Context, target string, ownPermission, otherPermission permissioncatalog.Key) (string, error) {
+	_, session, ok := SessionFromContext(ctx)
+	if !ok || session.Identity.AccountID == "" {
+		return "", ErrSessionInvalid
+	}
+	actor := session.Identity.AccountID
+	if target == "" {
+		target = actor
+	}
+	permission := otherPermission
+	if target == actor {
+		permission = ownPermission
+	}
+	decision, err := s.authorization.Decide(ctx, authorization.Request{
+		Subject: actor, Permission: permission, Revision: session.AuthorizationRevision,
+		Restricted: session.Identity.MustChangePassword,
+	})
+	if err != nil {
+		return "", err
+	}
+	if !decision.Allowed {
+		return "", ErrSessionAccessDenied
+	}
+	return target, nil
+}
 
 // ListSessions 分页返回账号的受信 Session 元数据视图（含已吊销标记）；
 // status 决定过滤语义（active/revoked/all），total 与列表使用同一过滤条件。

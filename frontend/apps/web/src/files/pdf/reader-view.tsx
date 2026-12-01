@@ -469,11 +469,30 @@ export function PDFReaderView(props: Props) {
     setPanel(next);
   };
   const find = (again = false, previous = false) => {
-    if (state.searchPending) return;
+    if (operation.current || state.searchPending) return;
     const value = again ? submitted : { query, caseSensitive, wholeWord };
-    if (!value) return;
+    if (!value?.query) return;
     setSubmitted(value);
     void act({ kind: 'find', ...value, again, previous });
+  };
+  const changeQuery = (value: string) => {
+    setQuery(value.slice(0, pdfSearchMaxLength));
+    if (value || !submitted) return;
+    setSubmitted(undefined);
+    const owned = session.current;
+    // Clearing a search only changes the find state and can run during other reader commands.
+    void owned
+      ?.command({
+        kind: 'find',
+        query: '',
+        caseSensitive: false,
+        wholeWord: false,
+        previous: false,
+        again: false,
+      })
+      .catch((error: unknown) => {
+        if (session.current === owned) setFailure(errorText(error));
+      });
   };
   const outlineNodes = (items: readonly PdfOutline[]): ReactNode => (
     <ul className="space-y-2">
@@ -753,17 +772,18 @@ export function PDFReaderView(props: Props) {
                 label={p('query')}
                 placeholder={p('query')}
                 value={query}
-                onValueChange={(value) => setQuery(value.slice(0, pdfSearchMaxLength))}
+                maxLength={pdfSearchMaxLength}
+                onValueChange={changeQuery}
               />
             </div>
-            <Action size="sm" type="submit" disabled={busy || state.searchPending}>
+            <Action size="sm" type="submit" disabled={!query || busy || state.searchPending}>
               {p('find')}
             </Action>
             <IconAction
               size="sm"
               label={p('previousMatch')}
               tooltip
-              disabled={!searchCurrent || state.searchPending || !state.matchesTotal}
+              disabled={busy || !searchCurrent || state.searchPending || !state.matchesTotal}
               onPress={() => find(true, true)}
             >
               <ChevronLeft className="size-icon-sm" aria-hidden="true" />
@@ -772,30 +792,10 @@ export function PDFReaderView(props: Props) {
               size="sm"
               label={p('nextMatch')}
               tooltip
-              disabled={!searchCurrent || state.searchPending || !state.matchesTotal}
+              disabled={busy || !searchCurrent || state.searchPending || !state.matchesTotal}
               onPress={() => find(true, false)}
             >
               <ChevronRight className="size-icon-sm" aria-hidden="true" />
-            </IconAction>
-            <IconAction
-              size="sm"
-              label={p('clearSearch')}
-              tooltip
-              disabled={state.searchPending}
-              onPress={() => {
-                setQuery('');
-                setSubmitted(undefined);
-                void act({
-                  kind: 'find',
-                  query: '',
-                  caseSensitive: false,
-                  wholeWord: false,
-                  previous: false,
-                  again: false,
-                });
-              }}
-            >
-              <X className="size-icon-sm" aria-hidden="true" />
             </IconAction>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
@@ -813,15 +813,12 @@ export function PDFReaderView(props: Props) {
                 onCheckedChange={setWholeWord}
               />
             </div>
-            <p
-              role="status"
-              className={submitted || state.searchPending ? 'text-xs text-ink-muted' : 'sr-only'}
-            >
-              {state.searchPending
-                ? p('searching')
-                : submitted
-                  ? p('matches', { current: state.matchesCurrent, total: state.matchesTotal })
-                  : p('queryHint')}
+            <p role="status" className={submitted ? 'text-xs text-ink-muted' : 'sr-only'}>
+              {submitted
+                ? state.searchPending
+                  ? p('searching')
+                  : p('matches', { current: state.matchesCurrent, total: state.matchesTotal })
+                : p('queryHint')}
             </p>
           </div>
         </form>

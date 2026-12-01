@@ -20769,6 +20769,7 @@
     },
     "/api/v1/iam/sessions": {
       "get": {
+        "description": "默认列出当前会话账号。查询其他账号时还需要 iam:session:read。",
         "operationId": "iam.sessions.list",
         "parameters": [
           {
@@ -20866,6 +20867,7 @@
     },
     "/api/v1/iam/sessions/revoke": {
       "post": {
+        "description": "批量吊销指定账号的会话，需要 iam:session:revoke。省略目标时使用当前会话账号。",
         "operationId": "iam.sessions.revoke",
         "parameters": [
           {

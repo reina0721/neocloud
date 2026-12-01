@@ -471,7 +471,7 @@ async function open(message: PdfOpen) {
       rawQuery?: string;
       matchesCount?: { current: number; total: number };
     };
-    if (e.rawQuery !== undefined && e.rawQuery !== searchQuery) return;
+    if (!searchQuery || (e.rawQuery !== undefined && e.rawQuery !== searchQuery)) return;
     state = {
       ...state,
       searchPending: e.state === ui?.FindState.PENDING,
@@ -482,6 +482,7 @@ async function open(message: PdfOpen) {
     publish();
   });
   bus.on('updatefindmatchescount', (value: unknown) => {
+    if (!searchQuery) return;
     const e = value as { matchesCount: { current: number; total: number } };
     state = {
       ...state,

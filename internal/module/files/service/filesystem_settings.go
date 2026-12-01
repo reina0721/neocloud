@@ -107,6 +107,12 @@ func (r FilesystemRuntime) Resolve(overrides FilesystemOverrides) FilesystemRunt
 	return r
 }
 
+// Effective 应用部署的任务开关，同一生效值供运行装配和状态比较使用。
+func (r FilesystemRuntime) Effective() FilesystemRuntime {
+	r.Blob.Automatic = r.Blob.Automatic && r.BlobScheduled
+	return r
+}
+
 func validSetting[T ~int | ~int64](value *T, minimum, maximum T) bool {
 	return value == nil || *value >= minimum && *value <= maximum
 }
@@ -147,10 +153,11 @@ func NewFilesystemSettings(store FilesystemSettingsRepository, defaults, active 
 }
 
 func (s *FilesystemSettings) view(stored StoredFilesystemSettings) FilesystemSettingsView {
-	configured, active := s.defaults.Resolve(stored.Overrides).values(), s.active.values()
+	configured := s.defaults.Resolve(stored.Overrides)
+	active := s.active.values()
 	return FilesystemSettingsView{
-		StoredFilesystemSettings: stored, Defaults: s.defaults.values(), Configured: configured, Active: active,
-		PendingRestart: configured != active, TrashSchedulerAvailable: s.active.TrashScheduled, BlobSchedulerAvailable: s.active.BlobScheduled,
+		StoredFilesystemSettings: stored, Defaults: s.defaults.values(), Configured: configured.values(), Active: active,
+		PendingRestart: configured.Effective().values() != active, TrashSchedulerAvailable: s.active.TrashScheduled, BlobSchedulerAvailable: s.active.BlobScheduled,
 	}
 }
 

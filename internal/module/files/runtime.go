@@ -125,7 +125,6 @@ func PrepareRuntime(ctx context.Context, cfg filesconfig.Config, deps RuntimeDep
 	if err != nil {
 		return Module{}, err
 	}
-	active.Blob.Automatic = active.Blob.Automatic && active.BlobScheduled
 	return New(Dependencies{
 		PublicAuthentication: deps.Authentication, ArchiveProcessor: processor, ArchiveAuthority: deps.Authority, ArchiveDispatcherEnabled: archive,
 		ShareAuthority: deps.Authority, SharePolicy: cfg.SharePolicy(), Passwords: deps.Passwords,

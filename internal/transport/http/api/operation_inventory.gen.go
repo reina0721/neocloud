@@ -453,7 +453,7 @@ var operationInventory = [...]Operation{
 	{ID: OperationIamSelfProfileUpdate, Method: "PATCH", Path: "/api/v1/iam/self/profile", Policy: "protected", Scope: "iam:account:self:profile:write", Action: "iam.self.profile.update"},
 	{ID: OperationIamSessionRead, Method: "GET", Path: "/api/v1/iam/session", Policy: "protected", Scope: "iam:account:self:read", Action: "iam.session.read"},
 	{ID: OperationIamSessionsList, Method: "GET", Path: "/api/v1/iam/sessions", Policy: "protected", Scope: "iam:account:self:read", Action: "iam.sessions.list"},
-	{ID: OperationIamSessionsRevoke, Method: "POST", Path: "/api/v1/iam/sessions/revoke", Policy: "protected", Scope: "iam:account:write", Action: "iam.sessions.revoke"},
+	{ID: OperationIamSessionsRevoke, Method: "POST", Path: "/api/v1/iam/sessions/revoke", Policy: "protected", Scope: "iam:session:revoke", Action: "iam.sessions.revoke"},
 	{ID: OperationIamSetup, Method: "POST", Path: "/api/v1/iam/setup", Policy: "public", Scope: "", Action: ""},
 	{ID: OperationListTodos, Method: "GET", Path: "/api/v1/todos", Policy: "protected", Scope: "todos:read", Action: "todo.list"},
 	{ID: OperationNavigationMenusList, Method: "GET", Path: "/api/v1/navigation/menus", Policy: "protected", Scope: "navigation:menu:read", Action: "navigation.menu.list"},

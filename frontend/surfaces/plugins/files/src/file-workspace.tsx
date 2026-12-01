@@ -373,7 +373,9 @@ export function FileWorkspace({
                 !item.key &&
                 isFiles &&
                 !isTrash &&
-                Boolean(query.category || (rail && query.parent));
+                Boolean(
+                  query.category || (query.parent && (rail || !directoryTree.snapshot.rootOpen)),
+                );
               const link = (
                 <NavigationItem
                   key={item.key}

@@ -463,18 +463,11 @@ func RegisterHuma(api huma.API, handler *Handler) {
 		return &emptyOutput{}, nil
 	})
 
-	// 会话集中管理：列表（自助/管理员按账号，支持分页与 active/revoked/all 过滤）
-	// 与批量吊销。列表返回摘要视图（IDHash hex），不泄露明文 SessionID。
-	huma.Register(api, protected(opSessionList, http.MethodGet, "/api/v1/iam/sessions", string(iampermission.SelfRead), "list"), func(ctx context.Context, in *sessionListInput) (*jsonOutput[listResponse[sessionInfoResponse]], error) {
-		accountID := in.AccountID
-		if accountID == "" {
-			_, current, ok := service.SessionFromContext(ctx)
-			if !ok {
-				return nil, httpx.NewProtocolProblemError(ctx, statusError(http.StatusUnauthorized, "unauthenticated", nil))
-			}
-			accountID = current.Identity.AccountID
-		}
-		result, err := handler.service.ListSessionsSorted(ctx, accountID, in.Offset, in.Limit, service.SessionListStatus(in.Status), in.Sort)
+	// 会话列表只返回摘要视图。其他账号由业务用例另行核对专用权限。
+	sessionList := protected(opSessionList, http.MethodGet, "/api/v1/iam/sessions", string(iampermission.SelfRead), "list")
+	sessionList.Description = "默认列出当前会话账号。查询其他账号时还需要 iam:session:read。"
+	huma.Register(api, sessionList, func(ctx context.Context, in *sessionListInput) (*jsonOutput[listResponse[sessionInfoResponse]], error) {
+		result, err := handler.service.ListSessionsForSession(ctx, in.AccountID, in.Offset, in.Limit, service.SessionListStatus(in.Status), in.Sort)
 		if err != nil {
 			return nil, problem(ctx, err)
 		}
@@ -489,22 +482,11 @@ func RegisterHuma(api huma.API, handler *Handler) {
 		}
 		return jsonEnvelope(listResponse[sessionInfoResponse]{Items: output, Offset: result.Offset, Limit: result.Limit, Total: result.Total}), nil
 	})
-	revoke := protected(opSessionRevoke, http.MethodPost, "/api/v1/iam/sessions/revoke", string(iampermission.AccountWrite), "revoke")
-	revoke.DefaultStatus = http.StatusNoContent
-	revoke.Middlewares = huma.Middlewares{handler.requireMutation}
-	huma.Register(api, revoke, func(ctx context.Context, in *sessionRevokeInput) (*emptyOutput, error) {
-		_, current, ok := service.SessionFromContext(ctx)
-		if !ok {
-			return nil, httpx.NewProtocolProblemError(ctx, statusError(http.StatusUnauthorized, "unauthenticated", nil))
-		}
-		accountID := in.AccountID
-		if accountID == "" {
-			accountID = current.Identity.AccountID
-		}
-		if _, err := handler.service.RevokeSessions(ctx, accountID, in.Body.IDHashes); err != nil {
-			return nil, problem(ctx, err)
-		}
-		return &emptyOutput{}, nil
+	revoke := protected(opSessionRevoke, http.MethodPost, "/api/v1/iam/sessions/revoke", string(iampermission.SessionRevoke), "revoke")
+	revoke.Description = "批量吊销指定账号的会话，需要 iam:session:revoke。省略目标时使用当前会话账号。"
+	registerMutation(api, handler, revoke, func(ctx context.Context, in *sessionRevokeInput) error {
+		_, err := handler.service.RevokeSessionsForSession(ctx, in.AccountID, in.Body.IDHashes)
+		return err
 	})
 
 	huma.Register(api, protected(opAccounts, http.MethodGet, "/api/v1/iam/accounts", string(iampermission.AccountRead), "list"), func(ctx context.Context, in *accountsListInput) (*jsonOutput[listResponse[accountResponse]], error) {

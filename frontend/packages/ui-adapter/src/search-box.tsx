@@ -67,6 +67,7 @@ export function SearchBox({
       slotProps={{
         htmlInput: {
           'aria-label': label,
+          'data-search-clear': value ? '' : undefined,
           enterKeyHint: submitLabel ? 'search' : undefined,
           maxLength,
         },

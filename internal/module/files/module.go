@@ -352,7 +352,7 @@ func PrepareFilesystemSettings(ctx context.Context, access repo.Access, storageI
 	if err != nil {
 		return nil, service.FilesystemRuntime{}, fmt.Errorf("load filesystem settings: %w", err)
 	}
-	active := defaults.Resolve(stored.Overrides)
+	active := defaults.Resolve(stored.Overrides).Effective()
 	settings, err := service.NewFilesystemSettings(repository, defaults, active)
 	return settings, active, err
 }

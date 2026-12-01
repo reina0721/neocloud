@@ -40,7 +40,7 @@ type NumberField = (typeof numericFields)[number];
 type Draft = Record<Field, string>;
 
 const zh = {
-  description: '管理文件操作、版本和存储回收参数。保存的变更在服务重启后生效。',
+  description: '管理文件操作、版本和存储回收参数。',
   files: '文件操作',
   paginationGroup: '文件列表',
   pagination: '文件列表分页方式',
@@ -61,25 +61,24 @@ const zh = {
   enabled: '开启',
   disabled: '关闭',
   pending: '已保存的参数等待服务重启。',
-  current: '已保存的参数当前生效。',
+  noPending: '没有等待重启的参数。',
   saved: '参数已保存。',
   readonly: '当前账号只有查看权限。',
   trashUnavailable: '回收站任务已由部署配置禁用。',
-  blobUnavailable: 'Blob 回收任务已由部署配置禁用。',
+  blobUnavailable: '部署配置已禁用 Blob 定时回收任务。启用任务后才会应用已保存的自动回收设置。',
   values: (active: string, fallback: string, next: string) =>
     `当前 ${active} · 部署 ${fallback} · 已保存 ${next}`,
   range: (min: number, max: number) => `请输入 ${min} 至 ${max} 之间的整数，或留空以继承。`,
   reset: '全部恢复继承',
   save: '保存参数',
   confirm: '确认保存文件系统参数',
-  confirmHint: '保存不会重启服务。新应用实例会统一应用参数。',
+  confirmHint: '保存不会重启服务。应用实例启动时按部署配置加载这些参数。',
   autoHint: '开启自动回收后，超过保护期且失去全部引用的对象将按计划永久清理。',
   failure: '保存失败。请核对输入或稍后重试。',
   conflict: '其他管理员已保存新的参数。请刷新后重新编辑。',
 };
 const en: typeof zh = {
-  description:
-    'Manage file operations, versions, and reclamation. Saved changes take effect after restart.',
+  description: 'Manage file operations, versions, and reclamation.',
   files: 'File operations',
   paginationGroup: 'File listing',
   pagination: 'File list pagination',
@@ -100,18 +99,19 @@ const en: typeof zh = {
   enabled: 'On',
   disabled: 'Off',
   pending: 'Saved settings are waiting for a restart.',
-  current: 'Saved settings are currently active.',
+  noPending: 'No settings are waiting for a restart.',
   saved: 'Settings saved.',
   readonly: 'Your account has read-only access.',
   trashUnavailable: 'Trash scanning is disabled in the deployment configuration.',
-  blobUnavailable: 'Blob reclamation is disabled in the deployment configuration.',
+  blobUnavailable:
+    'The deployment configuration disables the scheduled blob reclamation task. The saved automatic setting applies once the task is enabled.',
   values: (active, fallback, next) => `Active ${active} · Deployment ${fallback} · Saved ${next}`,
   range: (min, max) => `Enter an integer from ${min} to ${max}, or leave blank to inherit.`,
   reset: 'Inherit all deployment values',
   save: 'Save settings',
   confirm: 'Confirm file system settings',
   confirmHint:
-    'Saving does not restart the service. A new application instance applies the settings together.',
+    'Saving does not restart the service. A new application instance loads settings according to the deployment configuration.',
   autoHint:
     'Automatic reclamation permanently removes unreferenced objects once the grace period has elapsed.',
   failure: 'Could not save the settings. Check the values and try again.',
@@ -185,7 +185,7 @@ function FilesystemSettingsForm({
     <>
       <p role="status" className="text-sm text-ink-muted">
         {saved ? `${labels.saved} ` : ''}
-        {view.pendingRestart ? labels.pending : labels.current}
+        {view.pendingRestart ? labels.pending : labels.noPending}
       </p>
       {!view.canSave ? <p>{labels.readonly}</p> : null}
       {conflict ? <p role="alert">{labels.conflict}</p> : null}
@@ -312,7 +312,7 @@ function FilesystemSettingsForm({
         >
           {draft.automaticBlob === 'true' ||
           (draft.automaticBlob === '' && view.defaults.automaticBlob) ? (
-            <p>{labels.autoHint}</p>
+            <p>{view.blobSchedulerAvailable ? labels.autoHint : labels.blobUnavailable}</p>
           ) : null}
           {conflict ? (
             <Action variant="secondary" onPress={refresh}>

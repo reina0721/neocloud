@@ -433,6 +433,8 @@ func serviceError(err error) error {
 		return statusError(http.StatusUnauthorized, "invalid_credentials", err)
 	case errors.Is(err, service.ErrSessionInvalid):
 		return statusError(http.StatusUnauthorized, "unauthenticated", err)
+	case errors.Is(err, service.ErrSessionAccessDenied):
+		return statusError(http.StatusForbidden, "permission_denied", err)
 	case errors.Is(err, service.ErrAccountLocked):
 		return statusError(http.StatusTooManyRequests, "account_locked", err)
 	case errors.Is(err, service.ErrAccountDisabled):

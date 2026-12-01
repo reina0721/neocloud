@@ -1342,6 +1342,12 @@ export function FilesPage({
   function itemActionGroups(entry: FileEntry): readonly MenuGroup[] {
     const file = entry.kind === 'file';
     const shortcut = entry.kind === 'shortcut';
+    const access = {
+      id: 'access',
+      label: t('files.access.title'),
+      icon: <Shield className="size-4" />,
+    };
+    const details = { id: 'details', label: t('files.details'), icon: <Info className="size-4" /> };
     return [
       {
         id: 'actions',
@@ -1400,42 +1406,35 @@ export function FilesPage({
                       : []),
                   ],
                 },
-                {
-                  id: 'links-access',
-                  label: t('files.explorer.menuLinksAccess'),
-                  icon: <Link2 className="size-4" />,
-                  options: [
-                    ...(file ? [fileActions.directLinks] : []),
-                    {
-                      id: 'access',
-                      label: t('files.access.title'),
-                      icon: <Shield className="size-4" />,
-                    },
-                  ],
-                },
+                file
+                  ? {
+                      id: 'links-access',
+                      label: t('files.explorer.menuLinksAccess'),
+                      icon: <Link2 className="size-4" />,
+                      options: [fileActions.directLinks, access],
+                    }
+                  : access,
               ]),
-          {
-            id: 'details-versions',
-            label: t('files.explorer.menuDetails'),
-            icon: <Info className="size-4" />,
-            options: [
-              { id: 'details', label: t('files.details'), icon: <Info className="size-4" /> },
-              ...(file
-                ? [
-                    {
-                      id: 'versions',
-                      label: t('files.versions.title'),
-                      icon: <History className="size-4" />,
-                    },
-                    {
-                      id: 'upload-version',
-                      label: t('files.versions.upload'),
-                      icon: <UploadCloud className="size-4" />,
-                    },
-                  ]
-                : []),
-            ],
-          },
+          file
+            ? {
+                id: 'details-versions',
+                label: t('files.explorer.menuDetails'),
+                icon: <Info className="size-4" />,
+                options: [
+                  details,
+                  {
+                    id: 'versions',
+                    label: t('files.versions.title'),
+                    icon: <History className="size-4" />,
+                  },
+                  {
+                    id: 'upload-version',
+                    label: t('files.versions.upload'),
+                    icon: <UploadCloud className="size-4" />,
+                  },
+                ],
+              }
+            : details,
         ],
       },
       { id: 'danger', label: t('files.explorer.menuDanger'), items: [fileActions.remove] },

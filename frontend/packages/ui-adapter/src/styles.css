@@ -228,6 +228,9 @@
     .ui-search-field .MuiFilledInput-root .MuiInputAdornment-positionStart {
       margin-top: 0;
     }
+    .ui-search-field input[data-search-clear]::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+    }
 
     .ui-overlay-trigger {
       @apply inline-flex min-h-control items-center justify-center gap-2 rounded-action border border-border-strong bg-transparent px-4 text-sm font-medium text-ink shadow-none outline-none transition-colors hover:bg-surface-muted;

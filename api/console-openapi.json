@@ -11822,6 +11822,7 @@
     },
     "/api/console/v1/native/iam/sessions": {
       "get": {
+        "description": "默认列出当前会话账号。查询其他账号时还需要 iam:session:read。",
         "operationId": "iam.sessions.list",
         "parameters": [
           {
@@ -11919,6 +11920,7 @@
     },
     "/api/console/v1/native/iam/sessions/revoke": {
       "post": {
+        "description": "批量吊销指定账号的会话，需要 iam:session:revoke。省略目标时使用当前会话账号。",
         "operationId": "iam.sessions.revoke",
         "parameters": [
           {
@@ -15567,8 +15569,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -16967,8 +16968,7 @@
                           },
                           "name": {
                             "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
+                            "minLength": 1
                           },
                           "email": {
                             "anyOf": [
@@ -17294,8 +17294,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -17563,8 +17562,7 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "minLength": 1
                   },
                   "email": {
                     "type": "string",
@@ -17647,8 +17645,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -17961,8 +17958,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -18230,14 +18226,21 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "minLength": 1
                   },
                   "email": {
-                    "type": "string",
-                    "maxLength": 254,
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+                      }
+                    ]
                   },
                   "version": {
                     "type": "integer",
@@ -18312,8 +18315,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -18657,8 +18659,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -19018,8 +19019,7 @@
                                   },
                                   "name": {
                                     "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 80
+                                    "minLength": 1
                                   },
                                   "email": {
                                     "anyOf": [
@@ -19418,8 +19418,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -19724,8 +19723,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -19993,14 +19991,21 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80
+                    "minLength": 1
                   },
                   "email": {
-                    "type": "string",
-                    "maxLength": 254,
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 254,
+                        "format": "email",
+                        "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"
+                      }
+                    ]
                   },
                   "version": {
                     "type": "integer",
@@ -21525,8 +21530,7 @@
                           },
                           "name": {
                             "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
+                            "minLength": 1
                           },
                           "email": {
                             "anyOf": [
@@ -21860,8 +21864,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -22210,8 +22213,7 @@
                         },
                         "name": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "email": {
                           "anyOf": [
@@ -23948,8 +23950,7 @@
                           },
                           "objectName": {
                             "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
+                            "minLength": 1
                           },
                           "category": {
                             "type": "string",
@@ -24273,8 +24274,7 @@
                         },
                         "objectName": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "category": {
                           "type": "string",
@@ -25170,8 +25170,7 @@
                           },
                           "actorName": {
                             "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
+                            "minLength": 1
                           },
                           "objectId": {
                             "type": "string",
@@ -25181,8 +25180,7 @@
                           },
                           "objectName": {
                             "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80
+                            "minLength": 1
                           },
                           "operation": {
                             "type": "string",
@@ -25504,8 +25502,7 @@
                         },
                         "actorName": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "objectId": {
                           "type": "string",
@@ -25515,8 +25512,7 @@
                         },
                         "objectName": {
                           "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80
+                          "minLength": 1
                         },
                         "operation": {
                           "type": "string",
