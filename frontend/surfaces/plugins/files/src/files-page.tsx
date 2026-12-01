@@ -44,6 +44,7 @@ import {
   Eye,
   FileGlyph,
   FolderInput,
+  FolderPlus,
   History,
   Home,
   Info,
@@ -269,6 +270,7 @@ export function FilesPage({
     scope: 'item' | 'selection';
     anchor?: MenuContextAnchor;
   }>();
+  const [collectionMenu, setCollectionMenu] = useState<MenuContextAnchor | 'toolbar'>();
   const [galleryPage, setGalleryPage] = useState(0);
   const [archiving, setArchiving] = useState(false);
   const destinationDialogOpen =
@@ -414,6 +416,7 @@ export function FilesPage({
     setFailure(undefined);
     setSelected([]);
     setFileMenu(undefined);
+    setCollectionMenu(undefined);
     setSelectionAnchor('');
     setFocusedEntry('');
     if (queryInvalid) {
@@ -503,6 +506,7 @@ export function FilesPage({
   );
   const pasteAllowed =
     !trash && !category && !search && !filterKey && !loading && !navigating && !!listing;
+  const folderContext = pasteAllowed && collectionMenu !== 'toolbar' ? collectionMenu : undefined;
   const queueClipboard = useCallback(
     (mode: FileClipboardMode, entries: FileEntry[]) => {
       try {
@@ -949,7 +953,18 @@ export function FilesPage({
     (sum, entry) => sum + (entry.kind === 'file' ? entry.sizeBytes : 0),
     0,
   );
+  const pasteAction = {
+    id: 'paste',
+    label: t('files.explorer.paste'),
+    disabled: clipboard.pending || !clipboard.entries.length,
+  };
+  const refreshAction = {
+    id: 'refresh',
+    label: t('files.refresh'),
+    icon: <RefreshCw className="size-4" />,
+  };
   const folderActions = [
+    ...(pasteAllowed && clipboard.entries.length ? [pasteAction] : []),
     { id: 'pin-folder', label: t('files.navigation.pin'), icon: <Pin className="size-4" /> },
     { id: 'save-shortcut', label: t('files.navigation.save'), icon: <Link2 className="size-4" /> },
     { id: 'copy-path', label: t('files.explorer.copyPath'), icon: <Copy className="size-4" /> },
@@ -1059,7 +1074,10 @@ export function FilesPage({
 
   function runCompactAction(action: string) {
     if (action === 'refresh') reload();
-    else if (action === 'advanced') setAdvancedOpen(true);
+    else if (action === 'paste') void pasteClipboard();
+    else if (action === 'new-folder') {
+      if (pasteAllowed) openDialog('folder');
+    } else if (action === 'advanced') setAdvancedOpen(true);
     else if (action === 'inspector') toggleInspector();
     else if (folderActions.some(({ id }) => id === action)) runFolderAction(action);
     else changeSort(action);
@@ -1516,6 +1534,11 @@ export function FilesPage({
     );
   }
 
+  function openFolderMenu(anchor: MenuContextAnchor) {
+    setFileMenu(undefined);
+    setCollectionMenu(anchor);
+  }
+
   const selectPage = {
     checked: visibleItems.every((entry) => selectedIds.has(entry.id)),
     onCheckedChange: (checked: boolean) => {
@@ -1529,6 +1552,26 @@ export function FilesPage({
         ref={measureCollection}
         data-collection-density={tableDensity}
         className="surface-file-collection flex min-h-full min-w-0 flex-col gap-1 rounded-panel bg-surface px-2 py-2 sm:px-3"
+        onContextMenu={(event) => {
+          const element = fileContent.current;
+          const target = event.target;
+          if (
+            !pasteAllowed ||
+            !element ||
+            event.defaultPrevented ||
+            !(target instanceof HTMLElement) ||
+            !event.currentTarget.contains(target) ||
+            (target !== event.currentTarget && !target.hasAttribute('data-file-background'))
+          )
+            return;
+          event.preventDefault();
+          element.focus({ preventScroll: true });
+          openFolderMenu(
+            event.button === 2
+              ? { element, point: { x: event.clientX, y: event.clientY } }
+              : { element },
+          );
+        }}
       >
         <Toolbar
           label={title}
@@ -1729,37 +1772,51 @@ export function FilesPage({
                         triggerVariant="icon"
                         triggerSize="sm"
                         submenuLayout={roomyCollection ? 'adjacent' : 'stacked'}
-                        groups={[
-                          ...(hasSelection ? selectionGroups : []),
-                          {
-                            id: 'tools',
-                            label: t('files.explorer.menuActions'),
-                            items: [
-                              {
-                                id: 'refresh',
-                                label: t('files.refresh'),
-                                icon: <RefreshCw className="size-4" />,
-                              },
-                              {
-                                id: 'advanced',
-                                label: t('files.discovery.advanced'),
-                                icon: <SlidersHorizontal className="size-4" />,
-                                disabled: loading || navigating,
-                              },
-                              {
-                                id: 'inspector',
-                                label: t('files.explorer.inspector'),
-                                icon: <PanelRight className="size-4" />,
-                              },
-                            ],
-                          },
-                          {
-                            id: 'folder',
-                            label: t('files.discovery.folderActions'),
-                            items: folderActions,
-                          },
-                          ...sortGroups,
-                        ]}
+                        isOpen={collectionMenu === 'toolbar' || !!folderContext}
+                        contextAnchor={folderContext}
+                        onOpenChange={(open) => setCollectionMenu(open ? 'toolbar' : undefined)}
+                        {...(folderContext
+                          ? {
+                              menuLabel: t('files.discovery.folderActions'),
+                              items: [
+                                {
+                                  id: 'new-folder',
+                                  label: t('files.newFolder'),
+                                  icon: <FolderPlus className="size-4" />,
+                                },
+                                pasteAction,
+                                refreshAction,
+                              ],
+                            }
+                          : {
+                              groups: [
+                                ...(hasSelection ? selectionGroups : []),
+                                {
+                                  id: 'tools',
+                                  label: t('files.explorer.menuActions'),
+                                  items: [
+                                    refreshAction,
+                                    {
+                                      id: 'advanced',
+                                      label: t('files.discovery.advanced'),
+                                      icon: <SlidersHorizontal className="size-4" />,
+                                      disabled: loading || navigating,
+                                    },
+                                    {
+                                      id: 'inspector',
+                                      label: t('files.explorer.inspector'),
+                                      icon: <PanelRight className="size-4" />,
+                                    },
+                                  ],
+                                },
+                                {
+                                  id: 'folder',
+                                  label: t('files.discovery.folderActions'),
+                                  items: folderActions,
+                                },
+                                ...sortGroups,
+                              ],
+                            })}
                         onAction={runToolbarAction}
                       />
                     </div>
@@ -1930,12 +1987,25 @@ export function FilesPage({
           </p>
         ) : null}
         <div className="flex min-w-0 items-start gap-3">
+          {/* eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- 文件区可编程聚焦，只在自身聚焦时响应上下文菜单键。 */}
           <section
             ref={fileContent}
             tabIndex={-1}
             aria-label={title}
             aria-busy={loading || navigating}
+            aria-keyshortcuts={pasteAllowed ? 'Shift+F10' : undefined}
+            onKeyDown={(event) => {
+              if (
+                !pasteAllowed ||
+                event.target !== event.currentTarget ||
+                (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10'))
+              )
+                return;
+              event.preventDefault();
+              openFolderMenu({ element: event.currentTarget });
+            }}
             data-file-content
+            data-file-background
             className="@container/file-content min-w-0 flex-1"
           >
             {loading || navigating ? (
@@ -1969,7 +2039,7 @@ export function FilesPage({
                 }
               />
             ) : !listing?.items.length ? (
-              <div data-file-empty className="grid place-items-center py-2">
+              <div data-file-empty data-file-background className="grid place-items-center py-2">
                 <StateSurface
                   state="empty"
                   compact
@@ -2010,6 +2080,7 @@ export function FilesPage({
               </div>
             ) : (
               <div
+                data-file-background
                 role={preferences.view === 'list' ? 'table' : undefined}
                 aria-label={preferences.view === 'list' ? title : undefined}
                 className={

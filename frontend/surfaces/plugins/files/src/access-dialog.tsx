@@ -35,16 +35,20 @@ export function FileAccessDialog({
   const [detail, setDetail] = useState<FileAccessDetail>(),
     [draft, setDraft] = useState<FileAccessPolicy | null>(null),
     [failure, setFailure] = useState(''),
-    [notice, setNotice] = useState(''),
+    [draftReplaced, setDraftReplaced] = useState(false),
     [reading, setReading] = useState(true),
-    [loadEpoch, setLoadEpoch] = useState(0);
+    [saving, setSaving] = useState(false),
+    [load, setLoad] = useState({ replaceDraft: false });
   const [shareId, setShareId] = useState(''),
     [viewerKind, setViewerKind] = useState('anonymous'),
     [account, setAccount] = useState<AudienceTarget>(),
     [effective, setEffective] = useState<EffectiveFileAccess>(),
-    [previewing, setPreviewing] = useState(false);
+    [previewing, setPreviewing] = useState(false),
+    [previewError, setPreviewError] = useState('');
   const [loadError, setLoadError] = useState('');
   const lifetime = useRef<AbortController | null>(null);
+  const previewRequest = useRef<AbortController>(null);
+  const saveInFlight = useRef(false);
   const errorText = (error: unknown) =>
     t(
       error instanceof FilesError && error.code === 'conflict'
@@ -60,7 +64,11 @@ export function FileAccessDialog({
         if (controller.signal.aborted) return;
         setDetail(value);
         setDraft(value.policy);
-        setShareId(value.shares[0]?.id ?? '');
+        setShareId((id) =>
+          value.shares.some((share) => share.id === id) ? id : (value.shares[0]?.id ?? ''),
+        );
+        setEffective(undefined);
+        setDraftReplaced(load.replaceDraft);
         setLoadError('');
         setFailure('');
       })
@@ -69,13 +77,66 @@ export function FileAccessDialog({
           setLoadError(error instanceof FilesError ? error.code : 'unavailable');
       })
       .finally(() => {
-        if (!controller.signal.aborted) setReading(false);
+        if (!controller.signal.aborted) {
+          setReading(false);
+          setPreviewing(false);
+        }
       });
     return () => {
       controller.abort();
       lifetime.current = null;
+      previewRequest.current?.abort();
+      previewRequest.current = null;
     };
-  }, [entry.id, port, loadEpoch]);
+  }, [entry.id, port, load]);
+
+  const clearPreview = () => {
+    previewRequest.current?.abort();
+    previewRequest.current = null;
+    setPreviewing(false);
+    setEffective(undefined);
+    setPreviewError('');
+  };
+  const readLatest = (replaceDraft: boolean) => {
+    const controller = lifetime.current;
+    if (reading || saveInFlight.current || !controller || controller.signal.aborted) return;
+    controller.abort();
+    clearPreview();
+    setReading(true);
+    setDraftReplaced(false);
+    setLoadError('');
+    setLoad({ replaceDraft });
+  };
+  const preview = async () => {
+    if (
+      reading ||
+      saveInFlight.current ||
+      previewRequest.current ||
+      lifetime.current?.signal.aborted
+    )
+      return;
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    setPreviewing(true);
+    setEffective(undefined);
+    setPreviewError('');
+    try {
+      const value = await port.access.preview(
+        entry.id,
+        shareId,
+        viewerKind === 'account' ? (account?.id ?? '') : '',
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setEffective(value);
+    } catch (error) {
+      if (!controller.signal.aborted) setPreviewError(errorText(error));
+    } finally {
+      if (previewRequest.current === controller) {
+        previewRequest.current = null;
+        setPreviewing(false);
+      }
+    }
+  };
   const draftValid =
     draft === null ||
     ((!Object.values(draft.default).some(Boolean) || sharePermissionsValid(draft.default)) &&
@@ -106,35 +167,38 @@ export function FileAccessDialog({
       confirmDisabled={!detail || reading || !draftValid}
       onConfirm={async () => {
         if (!detail) throw new FilesError('unavailable');
+        if (reading || lifetime.current?.signal.aborted) throw new FilesError('canceled');
+        saveInFlight.current = true;
+        setSaving(true);
+        setFailure('');
+        setLoadError('');
+        setDraftReplaced(false);
         try {
           await port.access.update(entry.id, { revision: detail.revision, policy: draft });
           onSaved();
         } catch (error) {
           setFailure(errorText(error));
           throw error;
+        } finally {
+          saveInFlight.current = false;
+          setSaving(false);
         }
       }}
     >
       <div className="min-w-0 space-y-4">
         {failure || loadError ? (
           <p role="alert" className="text-sm text-danger">
-            {failure || t('files.errors.' + loadError)}
+            {loadError ? t('files.errors.' + loadError) : failure}
           </p>
         ) : null}
         {reading ? <p role="status">{t('files.access.loading')}</p> : null}
         {!detail && !reading ? (
-          <Action
-            variant="secondary"
-            onPress={() => {
-              setReading(true);
-              setLoadEpoch((value) => value + 1);
-            }}
-          >
+          <Action variant="secondary" onPress={() => readLatest(false)}>
             {t('files.access.retry')}
           </Action>
         ) : null}
         {detail ? (
-          <>
+          <fieldset disabled={reading || saving} className="min-w-0 space-y-4">
             <p className="text-sm text-ink-muted">{t('files.access.itemHint')}</p>
             <SelectField
               label={t('files.access.mode')}
@@ -181,29 +245,12 @@ export function FileAccessDialog({
             ) : (
               <p className="text-sm text-ink-muted">{t('files.access.inheritHint')}</p>
             )}
-            <Action
-              variant="quiet"
-              disabled={reading}
-              onPress={() => {
-                setReading(true);
-                setNotice('');
-                void port.access
-                  .read(entry.id, lifetime.current?.signal)
-                  .then((value) => {
-                    setDetail(value);
-                    setEffective(undefined);
-                    setNotice(t('files.access.latestRead'));
-                    setFailure('');
-                  })
-                  .catch((error: unknown) => setFailure(errorText(error)))
-                  .finally(() => setReading(false));
-              }}
-            >
+            <Action variant="quiet" disabled={reading || saving} onPress={() => readLatest(true)}>
               {t('files.access.latest')}
             </Action>
-            {notice ? (
+            {draftReplaced ? (
               <p role="status" className="text-sm">
-                {notice}
+                {t('files.access.latestRead')}
               </p>
             ) : null}
             <section
@@ -219,7 +266,7 @@ export function FileAccessDialog({
                     value={shareId}
                     onValueChange={(id) => {
                       setShareId(id);
-                      setEffective(undefined);
+                      clearPreview();
                     }}
                     options={detail.shares.map((share) => ({
                       value: share.id,
@@ -232,7 +279,7 @@ export function FileAccessDialog({
                     onValueChange={(kind) => {
                       setViewerKind(kind);
                       setAccount(undefined);
-                      setEffective(undefined);
+                      clearPreview();
                     }}
                     options={[
                       { value: 'anonymous', label: t('files.access.anonymousViewer') },
@@ -245,7 +292,7 @@ export function FileAccessDialog({
                         kind="account"
                         onSelect={(_, target) => {
                           setAccount(target);
-                          setEffective(undefined);
+                          clearPreview();
                         }}
                       />
                       <p className="text-sm">
@@ -256,23 +303,15 @@ export function FileAccessDialog({
                   <Action
                     variant="secondary"
                     disabled={previewing || !shareId || (viewerKind === 'account' && !account)}
-                    onPress={() => {
-                      setPreviewing(true);
-                      setFailure('');
-                      void port.access
-                        .preview(
-                          entry.id,
-                          shareId,
-                          viewerKind === 'account' ? (account?.id ?? '') : '',
-                          lifetime.current?.signal,
-                        )
-                        .then(setEffective)
-                        .catch((error: unknown) => setFailure(errorText(error)))
-                        .finally(() => setPreviewing(false));
-                    }}
+                    onPress={() => void preview()}
                   >
                     {t('files.access.preview')}
                   </Action>
+                  {previewError ? (
+                    <p role="alert" className="text-sm text-danger">
+                      {previewError}
+                    </p>
+                  ) : null}
                   {effective ? (
                     <div role="status" className="space-y-2">
                       <p className="text-sm font-semibold">{t('files.access.effective')}</p>
@@ -294,7 +333,7 @@ export function FileAccessDialog({
                 <p className="text-sm text-ink-muted">{t('files.access.noShares')}</p>
               )}
             </section>
-          </>
+          </fieldset>
         ) : null}
       </div>
     </DialogSurface>

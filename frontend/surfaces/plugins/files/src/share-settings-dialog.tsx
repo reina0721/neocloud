@@ -1,5 +1,5 @@
 'use client';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { useFileTime } from './use-file-time';
 import { DescriptionList } from '@neocloud/ui-adapter/description-list';
@@ -36,13 +36,83 @@ export function ShareSettingsDialog({
   const [passwordAction, setPasswordAction] = useState<'keep' | 'set' | 'remove'>('keep'),
     [password, setPassword] = useState(''),
     [failure, setFailure] = useState(''),
+    [readFailure, setReadFailure] = useState(''),
     [notice, setNotice] = useState(''),
-    [reading, setReading] = useState(false);
+    [reading, setReading] = useState(false),
+    [saving, setSaving] = useState(false);
+  const readRequest = useRef<AbortController>(null);
+  const saveInFlight = useRef(false);
+  useEffect(() => () => readRequest.current?.abort(), [port]);
+
+  const errorText = (error: unknown) =>
+    t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
+
+  const readLatest = async () => {
+    if (saveInFlight.current || readRequest.current) return;
+    const controller = new AbortController();
+    readRequest.current = controller;
+    setReading(true);
+    setReadFailure('');
+    setNotice('');
+    try {
+      const latest = await port.readShare(current.id, controller.signal);
+      if (controller.signal.aborted) return;
+      const latestExpiry = initialShareExpiry(time.region.timeZone, latest.expiresAt);
+      setCurrent(latest);
+      setTitle(latest.title);
+      setAudience(latest.audience);
+      setPermissions(latest.permissions);
+      setExpiry(latestExpiry);
+      setPasswordAction('keep');
+      setPassword('');
+      setFailure('');
+      setNotice(t('files.collaboration.latestRead'));
+    } catch (error) {
+      if (!controller.signal.aborted) setReadFailure(errorText(error));
+    } finally {
+      readRequest.current = null;
+      setReading(false);
+    }
+  };
+
+  const save = async () => {
+    if (readRequest.current || current.status === 'revoked') throw new FilesError('canceled');
+    const resolved = resolveShareExpiry(expiry, current.expiresAt);
+    if (!resolved.ok) {
+      setFailure(t('files.time.' + resolved.code));
+      throw new FilesError('invalid');
+    }
+    saveInFlight.current = true;
+    setSaving(true);
+    setReadFailure('');
+    setNotice('');
+    try {
+      const expiresAt = resolved.value;
+      if (!expiresAt) throw new FilesError('invalid');
+      await port.updateShare(current, {
+        audience,
+        title,
+        permissions,
+        expiresAt,
+        passwordAction,
+        password,
+      });
+      setPassword('');
+      onSaved();
+    } catch (error) {
+      setFailure(errorText(error));
+      throw error;
+    } finally {
+      saveInFlight.current = false;
+      setSaving(false);
+    }
+  };
+
   return (
     <DialogSurface
       triggerLabel={t('files.collaboration.settings')}
       title={t('files.collaboration.settings')}
-      description={share.title || share.name}
+      description={current.title || current.name}
       isOpen
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -50,104 +120,84 @@ export function ShareSettingsDialog({
       cancelLabel={t('files.cancel')}
       confirmLabel={t('files.collaboration.save')}
       confirmDisabled={
-        reading || !sharePermissionsValid(permissions) || !shareAudienceValid(audience)
+        reading ||
+        current.status === 'revoked' ||
+        !sharePermissionsValid(permissions) ||
+        !shareAudienceValid(audience)
       }
       failureMessage={failure}
-      onConfirm={async () => {
-        const resolved = resolveShareExpiry(expiry, current.expiresAt);
-        if (!resolved.ok) {
-          setFailure(t('files.time.' + resolved.code));
-          throw new FilesError('invalid');
-        }
-        try {
-          const expiresAt = resolved.value;
-          if (!expiresAt) throw new FilesError('invalid');
-          await port.updateShare(current, {
-            audience,
-            title,
-            permissions,
-            expiresAt,
-            passwordAction,
-            password,
-          });
-          setPassword('');
-          onSaved();
-        } catch (error) {
-          setFailure(t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`));
-          throw error;
-        }
-      }}
+      onConfirm={save}
     >
       <div className="space-y-4">
-        <TextField
-          label={t('files.collaboration.title')}
-          hint={t('files.collaboration.titleHint')}
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-        <SharePermissionFields
-          value={permissions}
-          onChange={setPermissions}
-          rootKind={share.kind ?? 'unavailable'}
-        />
-        <Suspense fallback={<p role="status">{t('files.access.loading')}</p>}>
-          <ShareAudienceFields
-            value={audience}
-            onChange={setAudience}
-            rootKind={share.kind === 'file' ? 'file' : 'folder'}
+        <fieldset
+          disabled={reading || saving || current.status === 'revoked'}
+          className="min-w-0 space-y-4"
+        >
+          <TextField
+            label={t('files.collaboration.title')}
+            hint={t('files.collaboration.titleHint')}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
           />
-        </Suspense>
-        <ShareExpiryFields value={expiry} onChange={setExpiry} current={current.expiresAt} />
-        <SelectField
-          label={t('files.collaboration.passwordAction')}
-          value={passwordAction}
-          onValueChange={(value) => {
-            setPasswordAction(value as typeof passwordAction);
-            setPassword('');
-          }}
-          options={(['keep', 'set', 'remove'] as const).map((value) => ({
-            value,
-            label: t(`files.collaboration.passwordActions.${value}`),
-          }))}
-        />
-        {passwordAction === 'set' ? (
-          <PasswordField
-            label={t('files.sharePassword')}
-            hint={t('files.sharePasswordHint')}
-            purpose="new"
-            showLabel={t('files.showPassword')}
-            hideLabel={t('files.hidePassword')}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
+          <SharePermissionFields
+            value={permissions}
+            onChange={setPermissions}
+            rootKind={current.kind ?? 'unavailable'}
           />
-        ) : null}
+          <Suspense fallback={<p role="status">{t('files.access.loading')}</p>}>
+            <ShareAudienceFields
+              value={audience}
+              onChange={setAudience}
+              rootKind={current.kind === 'file' ? 'file' : 'folder'}
+            />
+          </Suspense>
+          <ShareExpiryFields value={expiry} onChange={setExpiry} current={current.expiresAt} />
+          <SelectField
+            label={t('files.collaboration.passwordAction')}
+            value={passwordAction}
+            onValueChange={(value) => {
+              setPasswordAction(value as typeof passwordAction);
+              setPassword('');
+            }}
+            options={(['keep', 'set', 'remove'] as const).map((value) => ({
+              value,
+              label: t(`files.collaboration.passwordActions.${value}`),
+            }))}
+          />
+          {passwordAction === 'set' ? (
+            <PasswordField
+              label={t('files.sharePassword')}
+              hint={t('files.sharePasswordHint')}
+              purpose="new"
+              showLabel={t('files.showPassword')}
+              hideLabel={t('files.hidePassword')}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          ) : null}
+        </fieldset>
         <p className="text-sm text-ink-muted">{t('files.collaboration.invalidateHint')}</p>
         <Action
           variant="quiet"
-          disabled={reading}
-          onPress={() => {
-            setReading(true);
-            setNotice('');
-            void port
-              .readShare(share.id)
-              .then((value) => {
-                setCurrent(value);
-                setNotice(t('files.collaboration.latestRead'));
-                setFailure('');
-              })
-              .catch((error: unknown) =>
-                setFailure(
-                  t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-                ),
-              )
-              .finally(() => setReading(false));
-          }}
+          disabled={reading || saving}
+          loading={reading}
+          onPress={() => void readLatest()}
         >
           {t('files.collaboration.readLatest')}
         </Action>
+        {readFailure ? (
+          <p role="alert" className="text-sm text-danger">
+            {readFailure}
+          </p>
+        ) : null}
         {notice ? (
           <p role="status" className="text-sm text-ink-muted">
             {notice}
+          </p>
+        ) : null}
+        {current.status === 'revoked' ? (
+          <p role="status" className="text-sm text-ink-muted">
+            {t('files.collaboration.statusHints.revoked')}
           </p>
         ) : null}
       </div>
