@@ -15,6 +15,8 @@ curl -fsSLo neocloud-install.sh https://raw.githubusercontent.com/reina0721/neoc
 
 已用 root 登录时，可把 `sudo -H bash` 改成 `bash`，令牌路径以安装输出为准。系统缺少 `curl` 时，先运行 `sudo apt-get update && sudo apt-get install -y curl`。
 
+首次设置提交后若页面提示无法确认管理员是否已创建，点击「检查设置状态」。实例已初始化时，页面提供登录入口。仍待初始化时，可以用保留的填写内容重试创建。
+
 如果 4180 已占用，运行 `sudo -H bash ./neocloud-install.sh --port 4280`，然后通过 4280 打开设置页。要通过 SSH 隧道或本机 HTTPS 反向代理访问，可加 `--bind 127.0.0.1`。[远程访问与 HTTPS](#远程访问与-https)
 
 安装中断时可用原命令重试。需要重现同一版安装时，用 `--version vX.Y.Z` 指定完整的正式标签。普通安装可使用已有 Cosign，或在本次运行的临时目录中下载并校验 Cosign 2.6.5，验签后执行 Release 安装器。启用双镜像宿主网关或执行需要验签的宿主机维护命令前，请安装可持续使用的 Cosign。[查看安装脚本](../../scripts/install-docker-online.sh) · [安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
@@ -73,6 +75,8 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示确认安装目录和监听地址。双镜像向导需要已安装的 Cosign，并可选择启用宿主网关。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4180`。需要其他端口时，在命令末尾加 `--port`。安装中断后，可用向导中确认的目录和原版本重新运行安装命令。[安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 
 ### 托管容器
+
+在线首次安装导入托管镜像后，还需准备对应版本的应用整包，必要时从 GitHub 下载。验签后初始化数据库。终端会报告整包准备和等待托管容器就绪的阶段。
 
 系统所有者在「系统更新」检查、升级或兼容回退。容器内的 `neocloud-host` 下载并验签 `managed-full` 附件，排空旧请求并成对切换 Go 和 Web。应用升级期间沿用容器，交接超出等待预算的请求可能收到带重试提示的 503。`install.sh status` 分别显示托管镜像和实际程序版本。需要换宿主程序或基础镜像时，执行 `install.sh update-runtime --version vX.Y.Z`。[原生整包的升级与回退](backend-archive.md#更新与备份恢复)
 

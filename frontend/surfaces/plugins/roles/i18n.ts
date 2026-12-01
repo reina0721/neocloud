@@ -12,7 +12,15 @@ export const pluginI18nResources = {
         memberImpact: '仅增减当前角色，保留该用户其他角色；权限随成员变更生效。',
         memberCancel: '取消',
         memberApply: '确认变更',
-        memberFailure: '成员变更失败，请刷新后重试',
+        memberFailure: '无法确认成员变更结果。',
+        memberRefreshRequired: '此用户的记录已有更新。请读取最新记录后重新确认。',
+        memberReload: '读取最新成员记录',
+        memberReloadFailed: '无法读取最新成员记录，待确认的变更已保留。{{error}}',
+        memberReview: {
+          reconfirm: '已读取最新成员记录。请重新确认此变更。',
+          'already-current': '最新成员记录已符合本次变更。',
+          protected: '该用户当前的角色受保护，无法执行此变更。',
+        },
         nav: '角色管理',
         description: '按资源与操作授予权限，角色成员共同继承授权。',
         list: '角色目录',
@@ -72,7 +80,18 @@ export const pluginI18nResources = {
           'Only this role changes. Other roles remain assigned and access changes immediately.',
         memberCancel: 'Cancel',
         memberApply: 'Apply change',
-        memberFailure: 'Member change failed. Refresh and retry.',
+        memberFailure: 'Could not confirm the membership change.',
+        memberRefreshRequired:
+          'This user record has changed. Load the latest record to confirm again.',
+        memberReload: 'Load latest member record',
+        memberReloadFailed:
+          'Could not load the latest member record. Your pending change is preserved. {{error}}',
+        memberReview: {
+          reconfirm: 'The latest member record is loaded. Confirm the change again.',
+          'already-current': 'The latest member record already reflects this change.',
+          protected:
+            'The current roles for this user are protected, so this change is unavailable.',
+        },
         nav: 'Roles',
         description: 'Grant resource and action permissions inherited by role members.',
         list: 'Role directory',

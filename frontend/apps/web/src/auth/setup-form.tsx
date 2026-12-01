@@ -21,29 +21,34 @@ type SetupState =
 
 type SetupFailure = { message: string; field?: keyof SetupValues };
 
-function setupFailure(error: unknown): SetupFailure | 'closed' {
-  if (!(error instanceof ApiError)) return { message: 'auth.errors.unavailable' };
-  if (error.code === 'network' || error.code === 'timeout' || error.code === 'protocol')
-    return { message: `auth.errors.${error.code}` };
+const setupStatusMessages = {
+  uncertain: 'auth.setupOutcomeUnknown',
+  failed: 'auth.setupStatusCheckFailed',
+  open: 'auth.setupStillOpen',
+} as const;
+
+function setupFailure(error: unknown): SetupFailure | 'closed' | 'uncertain' {
+  if (!(error instanceof ApiError) || error.code !== 'http') return 'uncertain';
 
   const payload = error.payload;
   const problem =
     payload && typeof payload === 'object' && 'error' in payload ? payload.error : null;
+  const code = problem && typeof problem === 'object' && 'code' in problem ? problem.code : null;
   const reason =
     problem && typeof problem === 'object' && 'reason' in problem ? problem.reason : null;
 
-  if (error.status === 401 && reason === 'invalid-setup-token')
+  if (error.status === 401 && code === 'unauthenticated' && reason === 'invalid-setup-token')
     return { field: 'setupToken', message: 'auth.setupTokenInvalid' };
-  if (error.status === 409 && reason === 'setup-closed') return 'closed';
-  if (error.status === 422) {
+  if (error.status === 409 && code === 'conflict' && reason === 'setup-closed') return 'closed';
+  if (error.status === 422 && code === 'validation') {
     if (reason === 'invalid-password')
       return { field: 'password', message: 'auth.setupPasswordRejected' };
     if (reason === 'invalid-email') return { field: 'email', message: 'auth.emailError' };
     if (reason === 'invalid-name') return { field: 'name', message: 'auth.setupNameError' };
     return { message: 'auth.setupValidation' };
   }
-  if (error.status === 403) return { message: 'auth.setupForbidden' };
-  return { message: 'auth.errors.unavailable' };
+  if (error.status === 403 && code === 'forbidden') return { message: 'auth.setupForbidden' };
+  return 'uncertain';
 }
 
 export function SetupForm() {
@@ -135,19 +140,77 @@ function SetupFields({
   onSetupClosed: () => void;
 }>) {
   const { t } = useFrontendTranslation();
+  const [currentPolicy, setCurrentPolicy] = useState(policy);
   const [failure, setFailure] = useState<SetupFailure | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const submission = useRef<AbortController | null>(null);
-  useEffect(() => () => submission.current?.abort(), []);
+  const [recovery, setRecovery] = useState<keyof typeof setupStatusMessages | null>(null);
+  const [operation, setOperation] = useState<'submit' | 'check' | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const checking = operation === 'check';
+  const mustCheckStatus = recovery === 'uncertain' || recovery === 'failed';
   const form = useFoundationForm<SetupValues>({
     schema: () =>
-      import('./setup-schema').then(({ createSetupSchema }) => createSetupSchema(policy)),
+      import('./setup-schema').then(({ createSetupSchema }) => createSetupSchema(currentPolicy)),
     defaultValues: { name: '', email: '', password: '', setupToken: '' },
   });
-  const passwordRule = t(passwordRuleMessage(policy), {
-    minLength: policy.minLength,
-    maxLength: policy.maxLength,
+  const passwordRule = t(passwordRuleMessage(currentPolicy), {
+    minLength: currentPolicy.minLength,
+    maxLength: currentPolicy.maxLength,
   });
+  function finish(active: AbortController) {
+    if (request.current !== active) return;
+    request.current = null;
+    if (!active.signal.aborted) setOperation(null);
+  }
+  async function checkStatus() {
+    if (!mustCheckStatus || request.current) return;
+    const active = new AbortController();
+    request.current = active;
+    setOperation('check');
+    try {
+      const current = await readInstancePasswordPolicy(apiBaseUrl, active.signal);
+      if (active.signal.aborted) return;
+      if (current.initialized) onSetupClosed();
+      else {
+        setCurrentPolicy(current);
+        setRecovery('open');
+      }
+    } catch {
+      if (!active.signal.aborted) setRecovery('failed');
+    } finally {
+      finish(active);
+    }
+  }
+  async function submit(values: SetupValues) {
+    if (mustCheckStatus || request.current) return;
+    const active = new AbortController();
+    request.current = active;
+    setFailure(null);
+    setRecovery(null);
+    setOperation('submit');
+    // JSON 客户端先取 CSRF，只有开始创建请求后才需要确认写入结果。
+    let postStarted = false;
+    const client = createJsonClient(apiBaseUrl, (input, init) => {
+      if (init?.method === 'POST') postStarted = true;
+      return fetch(input, init);
+    });
+    try {
+      await client('/auth/setup', { method: 'POST', body: values, signal: active.signal });
+      if (!active.signal.aborted) window.location.replace('/home');
+    } catch (error) {
+      if (active.signal.aborted) return;
+      if (!postStarted) {
+        setFailure({ message: 'auth.setupPreparationFailed' });
+        return;
+      }
+      const outcome = setupFailure(error);
+      if (outcome === 'closed') onSetupClosed();
+      else if (outcome === 'uncertain') setRecovery(outcome);
+      else setFailure(outcome);
+    } finally {
+      finish(active);
+    }
+  }
   const validation = (field: keyof SetupValues, message: string) => {
     if (failure?.field === field) return { error: t(failure.message) };
     return form.hasError(field) ? { error: message } : {};
@@ -156,7 +219,7 @@ function SetupFields({
     const registered = form.registerField(field);
     return {
       ...registered,
-      disabled: submitting,
+      disabled: operation !== null,
       onChange: (event: unknown) => {
         if (failure?.field === field) setFailure(null);
         registered.onChange(event);
@@ -164,9 +227,28 @@ function SetupFields({
     };
   };
   const passwordField = registerField('password');
+  const statusBanner = recovery
+    ? ({
+        tone: checking || recovery === 'open' ? 'info' : 'warning',
+        announcement: checking || recovery === 'open' ? 'polite' : 'urgent',
+        title: t('auth.setupStatusTitle'),
+        description: t(checking ? 'auth.setupStatusChecking' : setupStatusMessages[recovery]),
+        icon: <AlertTriangle aria-hidden="true" />,
+      } as const)
+    : null;
 
   return (
     <>
+      {statusBanner &&
+        (mustCheckStatus && !checking ? (
+          <AlertBanner
+            {...statusBanner}
+            actionLabel={t('auth.setupCheckStatus')}
+            onAction={() => void checkStatus()}
+          />
+        ) : (
+          <AlertBanner {...statusBanner} />
+        ))}
       {failure && !failure.field ? (
         <AlertBanner
           tone="danger"
@@ -176,32 +258,7 @@ function SetupFields({
           icon={<AlertTriangle aria-hidden="true" />}
         />
       ) : null}
-      <FoundationForm
-        form={form}
-        className="grid gap-5"
-        onSubmit={async (values) => {
-          const controller = new AbortController();
-          submission.current = controller;
-          setFailure(null);
-          setSubmitting(true);
-          try {
-            await createJsonClient(apiBaseUrl)('/auth/setup', {
-              method: 'POST',
-              body: values,
-              signal: controller.signal,
-            });
-            if (!controller.signal.aborted) window.location.replace('/home');
-          } catch (error) {
-            if (controller.signal.aborted) return;
-            const outcome = setupFailure(error);
-            if (outcome === 'closed') onSetupClosed();
-            else setFailure(outcome);
-          } finally {
-            submission.current = null;
-            if (!controller.signal.aborted) setSubmitting(false);
-          }
-        }}
-      >
+      <FoundationForm form={form} className="grid gap-5" onSubmit={submit}>
         <TextField
           label={t('auth.name')}
           autoComplete="name"
@@ -237,7 +294,12 @@ function SetupFields({
           {...registerField('setupToken')}
           {...validation('setupToken', t('auth.setupTokenRequired'))}
         />
-        <Action type="submit" loading={form.isSubmitting} fullWidth>
+        <Action
+          type="submit"
+          disabled={mustCheckStatus || operation !== null}
+          loading={form.isSubmitting}
+          fullWidth
+        >
           {t('auth.setupSubmit')}
         </Action>
       </FoundationForm>

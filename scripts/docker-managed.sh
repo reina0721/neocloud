@@ -359,8 +359,14 @@ managed_fresh_install() {
   fi
   managed_prepare_instance "$managed_image_version"
   if [[ ! -f $managed_root/initialized ]]; then
+    if [[ ${offline:-} == false ]]; then
+      progress "准备应用整包 $managed_image_version，必要时从 GitHub 下载，验签后初始化数据库"
+    fi
     managed_bootstrap --initialize-full "$managed_image_version" || fail '首次数据库初始化失败；请沿用实例目录重试'
     touch -- "$managed_root/initialized"
+  fi
+  if [[ ${offline:-} == false ]]; then
+    progress '启动托管容器并等待服务就绪'
   fi
   managed_start "$managed_image_version" || fail '托管容器就绪检查失败；请沿用实例目录重试'
   managed_commit
