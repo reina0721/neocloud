@@ -134,10 +134,10 @@ export function IdentityRuntime({ children }: Readonly<{ children: ReactNode }>)
       audit: (query) => call((service) => service.audit(query)),
       readAudit: (id) => call((service) => service.readAudit(id)),
       list: (query) => call((service) => service.list(query)),
-      read: (id) => call((service) => service.read(id)),
-      me: () =>
+      read: (id, signal) => call((service) => service.read(id, signal)),
+      me: (signal) =>
         call(async (service) => {
-          const user = await service.me();
+          const user = await service.me(signal);
           if (user.id !== currentUserId()) throw new IdentityError('protocol');
           return user;
         }),

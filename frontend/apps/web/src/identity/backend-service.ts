@@ -50,10 +50,19 @@ export function createBackendIdentityService(
     path: string,
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
     body?: unknown,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     try {
-      return await json(path, { method, ...(body === undefined ? {} : { body }) });
+      const value = await json(path, {
+        method,
+        ...(body === undefined ? {} : { body }),
+        ...(signal ? { signal } : {}),
+      });
+      signal?.throwIfAborted();
+      return value;
     } catch (error) {
+      signal?.throwIfAborted();
       if (!(error instanceof ApiError)) throw new IdentityError('unavailable');
       if (error.code === 'limit') throw error;
       if (error.code !== 'http') throw new IdentityError(error.code);
@@ -76,8 +85,9 @@ export function createBackendIdentityService(
     path: string,
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE' = 'GET',
     body?: unknown,
+    signal?: AbortSignal,
   ) {
-    return parseIdentity(userResponseSchema, await call(path, method, body)).user;
+    return parseIdentity(userResponseSchema, await call(path, method, body, signal)).user;
   }
   return {
     batchStatus: async (input) => {
@@ -271,9 +281,9 @@ export function createBackendIdentityService(
       if (record.id !== id) throw new IdentityError('protocol');
       return record;
     },
-    me: () => userCall('/me'),
-    read: async (id) => {
-      const user = await userCall(idPath(id));
+    me: (signal) => userCall('/me', 'GET', undefined, signal),
+    read: async (id, signal) => {
+      const user = await userCall(idPath(id), 'GET', undefined, signal);
       if (user.id !== id) throw new IdentityError('protocol');
       return user;
     },

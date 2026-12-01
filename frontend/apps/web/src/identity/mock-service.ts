@@ -592,9 +592,14 @@ export function createMockIdentityService(currentUserId: () => string | null): I
         ? database.roles
         : database.roles.filter((role) => access.user.roleIds.includes(role.id));
     },
-    me: async () => actor(await readMockDatabase(), currentUserId()).user,
-    read: async (id) => {
+    me: async (signal) => {
       const database = await readMockDatabase();
+      signal?.throwIfAborted();
+      return actor(database, currentUserId()).user;
+    },
+    read: async (id, signal) => {
+      const database = await readMockDatabase();
+      signal?.throwIfAborted();
       actor(database, currentUserId(), 'users.read');
       return findUser(database, id);
     },

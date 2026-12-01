@@ -183,6 +183,8 @@ export function FileWorkspace({
       : [];
   const isFiles = pathname === port.destinationHref('files'),
     isTransfers = pathname === port.destinationHref('transfers');
+  const showMobileSearch =
+    isFiles || isTransfers || pathname === port.destinationHref('connections');
   const isTrash = isFiles && query.trash === 'true';
   useEffect(() => () => creationRequest.current?.abort(), [desktopNavigation, isTrash, port]);
   const collapsed = sidebarSettings.collapsed;
@@ -613,7 +615,7 @@ export function FileWorkspace({
                   </IconAction>
                 </div>
               }
-              searchMode={isFiles ? 'below' : 'desktop'}
+              searchMode={showMobileSearch ? 'below' : 'desktop'}
               search={
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <form
@@ -647,7 +649,7 @@ export function FileWorkspace({
                       }}
                     />
                   </form>
-                  <div className="relative">
+                  <div className={isFiles ? 'relative' : 'relative hidden md:block'}>
                     <IconAction
                       label={`${t('files.workspace.queue')} ${t('files.workspace.queueCount', { count: activeCount })}`}
                       tooltip

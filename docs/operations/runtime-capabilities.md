@@ -38,7 +38,9 @@
 - 新增能力时，除修改实现和测试，还必须在[文档治理规范](../development/documentation-governance.md)中完成影响评估。
 
 
-控制台为独立 Next 进程，Go 不托管页面。运行摘要由 `/api/console/v1/system/runtime` 和受保护的 management 转发呈现，见 [部署说明](neocloud-deployment.md)。
+分进程部署由独立的 Next Web Host 提供控制台。原生整包和托管容器由 Go 宿主同源提供静态控制台和业务 API。运行摘要由 `/api/console/v1/system/runtime` 和受保护的 management 转发呈现。[部署说明](neocloud-deployment.md)
+
+管理区编辑用户资料和个人账户资料时，保存会校验读取的记录版本。遇到冲突后可以选择「读取最新资料并替换草稿」。只有成功读取较新的记录，表单才替换草稿并恢复保存。读取失败时保留草稿和重试入口。
 
 WebDAV 连接当前提供 `/home/connections` 与独立 `/dav/{connectionId}/...` 协议，复用 files/IAM/Storage 和传输预算；SQLite/HTTP验证包含33MiB未知长度写入、CAS交错、范围下载、密码轮换、权限撤回及服务重启。实际系统挂载、LOCK/UNLOCK、任意扩展属性和外部生产资源仍不在验证承诺内，详见[文件管理](file-management.md)。
 

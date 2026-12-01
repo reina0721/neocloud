@@ -78,7 +78,11 @@ test('Backend M2–M6 uses proposed REST/CSRF contracts, preserves conflict draf
   await expect(page.getByRole('textbox', { name: '姓名', exact: true })).toHaveValue(
     'Keep this draft',
   );
-  await page.locator('form').first().getByRole('button', { name: '刷新', exact: true }).click();
+  await page
+    .locator('form')
+    .first()
+    .getByRole('button', { name: '读取最新资料并替换草稿', exact: true })
+    .click();
   await expect(page.getByRole('textbox', { name: '姓名', exact: true })).toHaveValue(
     'Server profile',
   );

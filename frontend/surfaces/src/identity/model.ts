@@ -183,7 +183,7 @@ export interface IdentityPort {
   audit(query: AuditQuery): Promise<AuditPage>;
   readAudit(id: string): Promise<AuditRecord>;
   list(query: UserQuery): Promise<UserPage>;
-  read(id: string): Promise<DirectoryUser>;
+  read(id: string, signal?: AbortSignal): Promise<DirectoryUser>;
   create(input: CreateUserInput): Promise<DirectoryUser>;
   update(id: string, input: UpdateUserInput): Promise<DirectoryUser>;
   setStatus(id: string, version: number, status: DirectoryUser['status']): Promise<DirectoryUser>;
@@ -200,7 +200,7 @@ export interface IdentityPort {
   inboxPage(query: ProductInboxQuery): Promise<ProductInboxPage>;
   readNotification(id: string): Promise<ProductNotification>;
   readAllNotifications(): Promise<void>;
-  me(): Promise<DirectoryUser>;
+  me(signal?: AbortSignal): Promise<DirectoryUser>;
   updateMe(input: UpdateUserInput): Promise<DirectoryUser>;
 }
 

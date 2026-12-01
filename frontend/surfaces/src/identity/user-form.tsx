@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FoundationForm,
   FoundationControlledField,
@@ -49,8 +49,12 @@ export function UserForm({
   const preferences = usePreferencesPort<Preferences>();
   const [baseline, setBaseline] = useState(user);
   const [failure, setFailure] = useState<IdentityError | null>(null);
+  const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
   const [reloading, setReloading] = useState(false);
+  const [reloaded, setReloaded] = useState(false);
+  const reloadRequest = useRef<AbortController>(null);
   const committed = useRef(false);
+  useEffect(() => () => reloadRequest.current?.abort(), [port]);
   const valuesFor = (record?: DirectoryUser): CreateUserInput => ({
     name: record?.name ?? '',
     email: record?.email ?? '',
@@ -84,6 +88,7 @@ export function UserForm({
     isSubmitting: () => form.isSubmitting || reloading,
   });
   const busy = form.isSubmitting || reloading;
+  const stale = failure?.reason === 'stale-version';
   const roleLabel = (role: DirectoryRole) =>
     ['administrator', 'operator', 'viewer'].includes(role.id)
       ? t(`identityProduct.roleNames.${role.id}`)
@@ -92,23 +97,38 @@ export function UserForm({
     committed.current = false;
   };
   async function reload() {
-    if (!baseline || busy) return;
+    if (!baseline || !stale || !allowed || busy || reloadRequest.current) return;
+    const controller = new AbortController();
+    reloadRequest.current = controller;
     setReloading(true);
-    setFailure(null);
+    setReloadFailure(null);
     try {
-      const latest = mode === 'profile' ? await port.me() : await port.read(baseline.id);
+      const latest =
+        mode === 'profile'
+          ? await port.me(controller.signal)
+          : await port.read(baseline.id, controller.signal);
+      if (controller.signal.aborted) return;
+      if (latest.id !== baseline.id || latest.version <= baseline.version)
+        throw new IdentityError('protocol');
       setBaseline(latest);
       form.reset(valuesFor(latest));
       committed.current = false;
+      setFailure(null);
+      setReloaded(true);
     } catch (error) {
-      setFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
+      if (!controller.signal.aborted)
+        setReloadFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
     } finally {
-      setReloading(false);
+      if (reloadRequest.current === controller) {
+        reloadRequest.current = null;
+        setReloading(false);
+      }
     }
   }
   async function submit(values: CreateUserInput) {
-    if (!allowed) return;
+    if (!allowed || stale || reloadRequest.current) return;
     setFailure(null);
+    setReloaded(false);
     try {
       const saved =
         mode === 'create'
@@ -148,18 +168,20 @@ export function UserForm({
   const resetAction = (
     <Action
       variant="quiet"
-      disabled={busy}
+      disabled={busy || stale}
       onPress={() => {
+        if (stale || reloadRequest.current) return;
         form.reset(valuesFor(baseline));
         change();
         setFailure(null);
+        setReloaded(false);
       }}
     >
       {t('identityProduct.reset')}
     </Action>
   );
   const saveAction = (
-    <Action type="submit" disabled={busy || !allowed} loading={form.isSubmitting}>
+    <Action type="submit" disabled={busy || stale || !allowed} loading={form.isSubmitting}>
       {saveLabel ?? t('identityProduct.save')}
     </Action>
   );
@@ -172,10 +194,41 @@ export function UserForm({
       {!allowed ? <p className="text-sm text-ink-muted">{t('identityProduct.readonly')}</p> : null}
       <IdentityMutationError
         error={failure}
-        reload={() => {
-          void reload();
-        }}
+        recovery={
+          stale && allowed ? (
+            <>
+              {reloadFailure ? (
+                <>
+                  <p>
+                    {t('identityProduct.profileReloadFailed', {
+                      error: t(`identityProduct.errors.${reloadFailure.code}`),
+                    })}
+                  </p>
+                  {reloadFailure.requestId ? (
+                    <p className="break-words">
+                      {t('identityProduct.requestId', { id: reloadFailure.requestId })}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+              <Action
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                loading={reloading}
+                onPress={() => void reload()}
+              >
+                {t('identityProduct.replaceProfileDraft')}
+              </Action>
+            </>
+          ) : null
+        }
       />
+      {reloaded ? (
+        <p role="status" className="text-sm text-ink-muted">
+          {t('identityProduct.profileDraftReplaced')}
+        </p>
+      ) : null}
       <div data-reveal-items className="grid gap-5 md:grid-cols-2">
         <FoundationControlledField form={form} name="name">
           {(field) => (
@@ -311,7 +364,13 @@ export function UserForm({
         </div>
       ) : (
         <FormActions
-          summary={busy ? t('identityProduct.saving') : undefined}
+          summary={
+            reloading
+              ? t('identityProduct.loading')
+              : form.isSubmitting
+                ? t('identityProduct.saving')
+                : undefined
+          }
           secondary={resetAction}
           primary={saveAction}
         />

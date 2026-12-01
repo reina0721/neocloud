@@ -471,13 +471,23 @@ export function createFilesRuntime(
     },
     chooseFiles: () => choose('files'),
     chooseDirectory: () => choose('directory'),
-    focusSearch: () =>
-      (
-        document.querySelector<HTMLInputElement>('#main-content input[type="search"]') ??
-        document.querySelector<HTMLInputElement>(
-          '[data-file-workspace-search] input[type="search"]',
-        )
-      )?.focus(),
+    focusSearch: () => {
+      for (const scope of ['#main-content', '[data-file-workspace-search]']) {
+        const inputs = document.querySelectorAll<HTMLInputElement>(
+          `${scope} input[type="search"]:enabled`,
+        );
+        const input = Array.from(inputs).find(
+          (field) =>
+            field.getClientRects().length > 0 &&
+            getComputedStyle(field).visibility === 'visible' &&
+            !field.closest('[inert]'),
+        );
+        if (input) {
+          input.focus();
+          return;
+        }
+      }
+    },
     focusFiles: () => document.getElementById('main-content')?.focus({ preventScroll: true }),
     focusEntry: (id) => document.getElementById('file-entry-' + id)?.focus(),
     observeListEnd: observeFileListEnd,

@@ -1,4 +1,5 @@
 'use client';
+import type { ReactNode } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { NavigationIcon } from '@neocloud/surface/icon-presentation';
 import { Skeleton } from '@neocloud/ui-adapter/skeleton';
@@ -87,7 +88,8 @@ export function IdentityEmptyState({
 export function IdentityMutationError({
   error,
   reload,
-}: Readonly<{ error: IdentityError | null; reload?: () => void }>) {
+  recovery,
+}: Readonly<{ error: IdentityError | null; reload?: () => void; recovery?: ReactNode }>) {
   const { t } = useFrontendTranslation();
   if (!error) return null;
   return (
@@ -106,11 +108,12 @@ export function IdentityMutationError({
       {error.requestId ? (
         <p className="break-words">{t('identityProduct.requestId', { id: error.requestId })}</p>
       ) : null}
-      {error.reason === 'stale-version' && reload ? (
-        <Action variant="secondary" size="sm" onPress={reload}>
-          {t('identityProduct.refresh')}
-        </Action>
-      ) : null}
+      {recovery ??
+        (error.reason === 'stale-version' && reload ? (
+          <Action variant="secondary" size="sm" onPress={reload}>
+            {t('identityProduct.refresh')}
+          </Action>
+        ) : null)}
     </div>
   );
 }
