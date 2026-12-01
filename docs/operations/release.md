@@ -78,6 +78,8 @@ gh workflow run release.yml --ref "$TARGET_TAG" \
 
 工作流核对 Demo 基线的标签和完整 SHA、目标提交与 `main` 的关系，以及基线已公开的 Linux amd64 托管整包和签名附件。它生成 `neocloud_<tag>_linux_amd64_managed-full.zip`、配套 SPDX、`checksums.txt` 和 `checksums.txt.sigstore.json`。签名仍使用 `release.yml@refs/tags/<tag>` 的 GitHub OIDC 身份。目标整包清单须声明对应的 Demo 版本与提交。
 
+标签推送完成后，在 Actions 核对入口检查与演示站打包任务。等发布页公开且列齐上述四件附件后，再向演示站提交对应标签。
+
 上传与公开前均重新核对远端标签对象和提交。远端读取失败或引用发生变化会中止发布。复用草稿时，公开说明会更新为本次已验证整包对应的基线。
 
 Demo 包公开为 GitHub 预发布并保留通用 latest。公开前后核对通用 latest 仍指向原完整发布。现有完整发布的附件继续用于通用在线安装和各平台部署。Demo 在系统更新中指定目标标签，也可由实例维护者使用原生 `update apply --version <tag>`。宿主仍检查签名、平台和当前版本的兼容清单。
