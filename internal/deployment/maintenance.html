@@ -21,7 +21,7 @@ ol,ul{padding-inline-start:1.4rem}summary{cursor:pointer}small{display:block}
 <body>
 <main>
 <header><h1>NeoCloud 系统维护</h1><a href="/">返回工作区</a></header>
-{{if .Error}}<section aria-label="错误"><p role="alert">{{.Error}}</p><a href="/maintenance">返回维护页</a></section>{{end}}
+{{if .Error}}<section aria-label="错误"><p role="alert">{{.Error}}</p>{{if .PublicRetryURL}}<p><a href="{{.PublicRetryURL}}">重试读取</a></p>{{end}}<a href="/maintenance">返回维护页</a></section>{{end}}
 {{if .PublicUpgrade}}
 {{if .PublicProgress}}<section aria-label="升级申请"><h2>升级申请</h2><p>{{.PublicProgress.Expected}} → {{.PublicProgress.Target}}</p><p role="status">{{phase .PublicProgress.Phase}}</p><p>系统所有者可通过受信入口核对维护结果。</p>{{if not .PublicProgress.Active}}<a href="/maintenance">返回维护页</a>{{end}}</section>
 {{else if not .Error}}<section><h2>申请升级</h2><p>由系统所有者通过受信入口核对版本并批准，批准后可在这里查看进度。</p>{{if .NoUpgrade}}<p role="status">当前没有较新的正式版。</p>{{end}}

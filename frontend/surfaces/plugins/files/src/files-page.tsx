@@ -1994,10 +1994,10 @@ export function FilesPage({
           </p>
         ) : null}
         <div className="flex min-w-0 items-start gap-3">
-          {/* eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- 文件区可编程聚焦，只在自身聚焦时响应上下文菜单键。 */}
+          {/* eslint-disable-next-line jsx-a11y-x/no-noninteractive-element-interactions -- 文件区只在自身聚焦时响应上下文菜单键。 */}
           <section
             ref={fileContent}
-            tabIndex={-1}
+            tabIndex={pasteAllowed && !failure && listing?.items.length === 0 ? 0 : -1}
             aria-label={title}
             aria-busy={loading || navigating}
             aria-keyshortcuts={pasteAllowed ? 'Shift+F10' : undefined}

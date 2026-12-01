@@ -45,6 +45,7 @@ export const systemUpdateMessages = {
           committedEnded: '版本已登记，任务已结束',
           checkCurrentVersion: '请核对上方当前运行的 Go 和 Web 版本。',
           checkLocalStatus: '可查看本机更新状态了解错误详情。',
+          statusStale: '暂时无法读取最新进度。当前显示上次确认的状态，页面会自动重试。',
           failureStages: {
             preparing: '准备目标版本时失败',
             migrating: '备份或迁移阶段失败',
@@ -142,6 +143,8 @@ export const systemUpdateMessages = {
           committedEnded: 'Version recorded, task ended',
           checkCurrentVersion: 'Check the current Go and Web versions above.',
           checkLocalStatus: 'Check the local update status for details.',
+          statusStale:
+            'The latest progress is temporarily unavailable. The last confirmed status is shown while this page retries.',
           failureStages: {
             preparing: 'Failed while preparing the target version',
             migrating: 'Failed during backup or migration',

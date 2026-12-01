@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
@@ -22,27 +22,41 @@ export function NativeUpdateControls({
   const { t } = useFrontendTranslation();
   const [status, setStatus] = useState(initial);
   const [intent, setIntent] = useState<Intent>();
-  const [waiting, setWaiting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [waitingForStatus, setWaitingForStatus] = useState(false);
+  const [statusStale, setStatusStale] = useState(false);
   const [accessLost, setAccessLost] = useState(false);
+  const [submissionRevision, setSubmissionRevision] = useState(0);
+  const statusReader = useRef<AbortController | null>(null);
   const running = status.job !== undefined && !status.job.done;
-  const refresh = waiting || running;
+  const refresh = !accessLost && !submitting && (waitingForStatus || running);
 
   useEffect(() => {
     if (!refresh) return;
     const controller = new AbortController();
+    statusReader.current = controller;
     let timer: ReturnType<typeof setTimeout>;
+    function retry() {
+      // The old or new worker may be inside the host's bounded handoff gate.
+      setStatusStale(true);
+      timer = setTimeout(() => void poll(), 2000);
+    }
     async function poll() {
       try {
         const value = await runtime.nativeUpdate(controller.signal);
         if (controller.signal.aborted) return;
-        if (value.kind !== 'available') {
+        if (value.kind === 'owner-required') {
           setAccessLost(true);
-          setWaiting(false);
+          return;
+        }
+        if (value.kind !== 'available') {
+          retry();
           return;
         }
         setStatus(value.status);
-        setWaiting(false);
-        if (!value.status.job?.done && value.status.job !== undefined) {
+        setStatusStale(false);
+        setWaitingForStatus(false);
+        if (value.status.job && !value.status.job.done) {
           timer = setTimeout(() => void poll(), 1200);
         }
       } catch (error) {
@@ -52,42 +66,52 @@ export function NativeUpdateControls({
           (error.code === 'unauthenticated' || error.code === 'forbidden')
         ) {
           setAccessLost(true);
-          setWaiting(false);
           return;
         }
-        // The old or new worker may be inside the host's bounded handoff gate.
-        timer = setTimeout(() => void poll(), 2000);
+        retry();
       }
     }
     timer = setTimeout(() => void poll(), 700);
     return () => {
       clearTimeout(timer);
       controller.abort();
+      statusReader.current = null;
     };
-  }, [refresh, runtime]);
+  }, [refresh, runtime, submissionRevision]);
 
   const labels = {
     apply: t('systemUpdate.upgrade'),
     rollback: t('systemUpdate.rollback'),
     cancel: t('systemUpdate.native.cancel'),
   };
+  const blocked = submitting || waitingForStatus || statusStale;
+  const allowed = {
+    apply: !blocked && !running && status.canApply,
+    rollback: !blocked && !running && status.canRollback,
+    cancel: !blocked && running && status.canCancel,
+  };
 
   async function confirm() {
-    if (!intent) return;
-    setWaiting(true);
-    if (intent === 'cancel') {
-      await runtime.cancelNativeUpdate();
-    } else {
-      const job = await runtime.startNativeUpdate(intent);
-      setStatus((current) => ({
-        ...current,
-        canApply: false,
-        canRollback: false,
-        canCancel: true,
-        job,
-      }));
+    if (!intent || !allowed[intent]) return;
+    // Status read before a write cannot confirm whether the write took effect.
+    statusReader.current?.abort();
+    setSubmitting(true);
+    try {
+      if (intent === 'cancel') {
+        await runtime.cancelNativeUpdate();
+      } else {
+        const job = await runtime.startNativeUpdate(intent);
+        setStatus((current) => ({ ...current, job }));
+      }
+      setIntent(undefined);
+    } catch (error) {
+      setStatusStale(true);
+      throw error;
+    } finally {
+      setWaitingForStatus(true);
+      setSubmissionRevision((revision) => revision + 1);
+      setSubmitting(false);
     }
-    setIntent(undefined);
   }
 
   if (accessLost) return <p role="status">{t('systemUpdate.status.owner-required')}</p>;
@@ -110,6 +134,11 @@ export function NativeUpdateControls({
       <GitHubReleaseSection load={runtime.latestRelease} />
       <Section title={t('systemUpdate.operations')} density="compact" contentInset>
         <div className="space-y-2 text-sm">
+          {statusStale ? (
+            <p role="status" className="text-ink-muted">
+              {t('systemUpdate.native.statusStale')}
+            </p>
+          ) : null}
           {job ? (
             <p role="status" className="flex flex-wrap items-baseline gap-2">
               <StatusPill tone={job.phase === 'failed' ? 'danger' : 'neutral'}>
@@ -136,14 +165,14 @@ export function NativeUpdateControls({
               ) : null}
             </p>
           ) : null}
-          {!status.canRollback && !running ? (
+          {!statusStale && !status.canRollback && !running ? (
             <p className="text-ink-muted">{t('systemUpdate.native.noRollback')}</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Action
               size="sm"
               variant="secondary"
-              disabled={!status.canApply || waiting}
+              disabled={!allowed.apply}
               onPress={() => setIntent('apply')}
             >
               {labels.apply}
@@ -151,7 +180,7 @@ export function NativeUpdateControls({
             <Action
               size="sm"
               variant="secondary"
-              disabled={!status.canRollback || waiting}
+              disabled={!allowed.rollback}
               onPress={() => setIntent('rollback')}
             >
               {labels.rollback}
@@ -160,7 +189,7 @@ export function NativeUpdateControls({
               <Action
                 size="sm"
                 variant="quiet"
-                disabled={!status.canCancel || waiting}
+                disabled={!allowed.cancel}
                 onPress={() => setIntent('cancel')}
               >
                 {labels.cancel}
@@ -173,9 +202,15 @@ export function NativeUpdateControls({
               title={labels[intent]}
               triggerLabel={labels[intent]}
               description={t(`systemUpdate.native.confirm.${intent}`)}
-              impact={versions}
+              impact={
+                <>
+                  <p>{versions}</p>
+                  {statusStale ? <p role="status">{t('systemUpdate.native.statusStale')}</p> : null}
+                </>
+              }
               cancelLabel={t('systemUpdate.native.dismiss')}
               confirmLabel={labels[intent]}
+              confirmDisabled={!allowed[intent]}
               failureMessage={t('systemUpdate.native.submitFailed')}
               onOpenChange={(open) => {
                 if (!open) setIntent(undefined);

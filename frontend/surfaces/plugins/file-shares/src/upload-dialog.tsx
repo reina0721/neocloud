@@ -109,7 +109,12 @@ export function PublicUploadDialog({
                   : item,
               ),
             );
-          if (code === 'locked' || code === 'forbidden' || code === 'unauthenticated') {
+          if (
+            code === 'locked' ||
+            code === 'forbidden' ||
+            code === 'unauthenticated' ||
+            code === 'missing'
+          ) {
             if (mounted.current) setRequiresAccessCheck(true);
             break;
           }

@@ -277,6 +277,7 @@ type maintenancePage struct {
 	Permitted       bool
 	PublicUpgrade   bool
 	PublicProgress  *publicUpgradeProgress
+	PublicRetryURL  string
 	NoUpgrade       bool
 	CanApprove      bool
 	Receipt         *Job

@@ -46,8 +46,7 @@ func (g *Gateway) publicUpgrade(w http.ResponseWriter, r *http.Request, origin s
 			g.render(w, http.StatusOK, page)
 			return
 		}
-		location := url.URL{Path: MaintenancePath, RawQuery: url.Values{"request": {intent.ID}}.Encode()}
-		http.Redirect(w, r, location.RequestURI(), http.StatusSeeOther)
+		http.Redirect(w, r, publicUpgradeReceiptURL(intent.ID), http.StatusSeeOther)
 		return
 	}
 
@@ -61,7 +60,8 @@ func (g *Gateway) publicUpgrade(w http.ResponseWriter, r *http.Request, origin s
 	if len(requests) == 1 && idPattern.MatchString(requests[0]) {
 		state, err := g.worker.Status(r.Context())
 		if err != nil {
-			page.Error = "暂时无法读取升级进度，请刷新页面重试"
+			page.Error = "暂时无法读取升级进度，请稍后重试"
+			page.PublicRetryURL = publicUpgradeReceiptURL(requests[0])
 			g.render(w, http.StatusServiceUnavailable, page)
 			return
 		}
@@ -73,6 +73,11 @@ func (g *Gateway) publicUpgrade(w http.ResponseWriter, r *http.Request, origin s
 		return
 	}
 	g.render(w, http.StatusOK, page)
+}
+
+func publicUpgradeReceiptURL(id string) string {
+	location := url.URL{Path: MaintenancePath, RawQuery: url.Values{"request": {id}}.Encode()}
+	return location.RequestURI()
 }
 
 func visibleUpgradeProgress(state State, id string, now time.Time) *publicUpgradeProgress {

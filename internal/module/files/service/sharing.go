@@ -167,6 +167,13 @@ func (s *Sharing) InspectShortcutTarget(ctx context.Context, token string, treeL
 	}
 	status := shareStatus(snapshot.Share, snapshot.Entries, s.files.clock.Now().UTC())
 	if status == ShareActive {
+		allowed, err := s.accounts.AuthorizeShare(ctx, snapshot.Share.OwnerID, ShareAccountRead)
+		if err != nil {
+			return ShortcutTargetState{}, err
+		}
+		if !allowed {
+			return ShortcutTargetState{Status: ShareUnavailable}, nil
+		}
 		permissions, err := s.publicPermissions(ctx, snapshot, snapshot.Share.RootID)
 		if err != nil {
 			return ShortcutTargetState{}, err
