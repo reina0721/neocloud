@@ -158,6 +158,7 @@ export function PDFReaderView(props: Props) {
     onClose();
   }, [onClose]);
   const requestClose = useCallback(() => {
+    if (!preview && operation.current) return;
     if (preview) onClose();
     else if (activeState.current.modified || recoveredRef.current) setDiscard(true);
     else void finishClose();

@@ -1079,7 +1079,7 @@ function ImageWorkspace({
           </div>
         </div>
       )}
-      {discard && editing.workspace?.visible !== false ? (
+      {discard && (discard.whole || editing.workspace?.visible !== false) ? (
         <DialogSurface
           isOpen
           title={t('files.viewer.draft')}

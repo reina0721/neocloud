@@ -133,6 +133,7 @@ export function ReaderWorkspace({
   const [restored, setRestored] = useState(!persistence);
   const listPosition = useRef<ListPosition>(undefined);
   const closingRoute = useRef<string>(undefined);
+  const parkedCloseFocus = useRef<string>(undefined);
   const restoringMini = useRef<string>(undefined);
   useLayoutEffect(() => {
     if (pathname === '/home/view' && listPosition.current) listPosition.current.departed = true;
@@ -147,6 +148,13 @@ export function ReaderWorkspace({
   const useMusic = music?.active !== undefined;
   const hasMiniVideo = mini !== undefined && mini !== active;
   const mediaFront = hasMiniVideo && (!useMusic || front === 'video') ? 'video' : 'music';
+
+  useEffect(() => {
+    const key = parkedCloseFocus.current;
+    if (!key || files.some((item) => readerKey(item.bookmark) === key)) return;
+    parkedCloseFocus.current = undefined;
+    if (!files.length && document.activeElement === document.body) port.focusFiles();
+  }, [files, port]);
 
   useEffect(() => {
     if (!active || restoringMini.current !== active || active !== mini) return;
@@ -423,16 +431,13 @@ export function ReaderWorkspace({
     if (active === key) {
       closingRoute.current = key;
       returnToFiles();
-    }
+    } else parkedCloseFocus.current = key;
   }
 
   function requestClose(item: OpenFile) {
     const key = readerKey(item.bookmark);
     if (!item.session) finish(key);
-    else {
-      show(item.bookmark);
-      patch(key, (current) => ({ ...current, closeSequence: current.closeSequence + 1 }));
-    }
+    else patch(key, (current) => ({ ...current, closeSequence: current.closeSequence + 1 }));
   }
 
   function moveImage(item: OpenFile, next: MediaReaderSession) {
