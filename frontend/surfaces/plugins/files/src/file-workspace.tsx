@@ -275,6 +275,7 @@ export function FileWorkspace({
         { target: 'tasks', label: 'files.archives.tasks.title', icon: <Package /> },
       ],
     },
+    { id: 'pins' },
     {
       id: 'administration',
       items: [
@@ -343,22 +344,17 @@ export function FileWorkspace({
         </div>
       ) : null}
       {!mobile && desktopNavigation && !isTrash ? (
-        <div className={rail ? 'mt-3 flex shrink-0 justify-center' : 'mt-3 flex shrink-0 px-3'}>
+        <div className={`mt-2 flex shrink-0 ${rail ? 'justify-center' : 'px-3'}`}>
           {renderCreationMenu(rail)}
         </div>
       ) : null}
       <nav
         aria-label={t('files.nav')}
-        className={`min-h-0 flex-1 overflow-y-auto ${rail || mobile ? 'mt-2 space-y-1 pb-4' : 'mt-1 space-y-0.5 pb-2'}`}
+        className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pb-2"
       >
-        <section
-          aria-label={t('files.workspace.library')}
-          className={rail || mobile ? 'space-y-1' : 'space-y-0.5'}
-        >
+        <section aria-label={t('files.workspace.library')} className="space-y-0.5">
           {!rail ? (
-            <h2
-              className={`px-4 text-xs font-semibold text-ink-muted ${mobile ? 'pb-2 pt-1' : 'pb-1'}`}
-            >
+            <h2 className="px-4 pb-1 text-xs font-semibold text-ink-muted">
               {t('files.workspace.library')}
             </h2>
           ) : null}
@@ -450,52 +446,51 @@ export function FileWorkspace({
             }}
           />
         </section>
-        {navigationGroups.map((group) => (
-          <section
-            key={group.id}
-            aria-label={t('files.workspace.' + group.id)}
-            className={rail || mobile ? 'pt-3' : 'pt-2'}
-          >
-            {!rail ? (
-              <h2
-                className={`px-4 text-xs font-semibold text-ink-muted ${mobile ? 'pb-2' : 'pb-1'}`}
-              >
-                {t('files.workspace.' + group.id)}
-              </h2>
-            ) : (
-              <div className="mx-3 mb-2 border-t border-border" />
-            )}
-            {group.items.map((item) => {
-              const active = pathname === port.destinationHref(item.target);
-              return (
-                <NavigationItem
-                  key={item.target}
-                  href={port.destinationHref(item.target)}
-                  label={t(item.label)}
-                  icon={item.icon}
-                  selected={active}
-                  compact={rail}
-                  onNavigate={() => {
-                    port.navigate(item.target);
-                    close();
-                  }}
-                />
-              );
-            })}
-          </section>
-        ))}
-        <div data-file-pins-region className={mobile ? 'pt-3 pb-2' : 'pt-2 pb-1'}>
-          <PinnedLinks
-            compact={rail}
-            currentParent={directoryParent}
-            refreshKey={revision}
-            onNavigate={close}
-          />
-        </div>
+        {navigationGroups.map((group) =>
+          group.id === 'pins' ? (
+            <div key={group.id} data-file-pins-region className="border-t border-border/70 pt-1">
+              <PinnedLinks
+                compact={rail}
+                currentParent={directoryParent}
+                refreshKey={revision}
+                onNavigate={close}
+              />
+            </div>
+          ) : (
+            <section
+              key={group.id}
+              aria-label={t('files.workspace.' + group.id)}
+              className="border-t border-border/70 pt-1"
+            >
+              {!rail ? (
+                <h2 className="px-4 pb-1 text-xs font-semibold text-ink-muted">
+                  {t('files.workspace.' + group.id)}
+                </h2>
+              ) : null}
+              {group.items.map((item) => {
+                const active = pathname === port.destinationHref(item.target);
+                return (
+                  <NavigationItem
+                    key={item.target}
+                    href={port.destinationHref(item.target)}
+                    label={t(item.label)}
+                    icon={item.icon}
+                    selected={active}
+                    compact={rail}
+                    onNavigate={() => {
+                      port.navigate(item.target);
+                      close();
+                    }}
+                  />
+                );
+              })}
+            </section>
+          ),
+        )}
       </nav>
       {!rail ? (
         <section
-          className="mt-2 shrink-0 space-y-2 border-t border-border px-3 pt-3 pb-1 text-xs text-ink-muted"
+          className="mt-1 shrink-0 space-y-1 border-t border-border px-3 pt-2 pb-1 text-xs text-ink-muted"
           aria-label={t('files.storage')}
         >
           <div className="flex items-center justify-between gap-2">

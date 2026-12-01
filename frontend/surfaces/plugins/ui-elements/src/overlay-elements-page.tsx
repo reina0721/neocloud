@@ -5,7 +5,7 @@ import { Action } from '@neocloud/ui-adapter/action';
 import { CommandMenu } from '@neocloud/ui-adapter/command-menu';
 import { SwitchField, TextField } from '@neocloud/ui-adapter/form-field';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
-import { MenuButton } from '@neocloud/ui-adapter/menu-button';
+import { MenuButton, type MenuGroup } from '@neocloud/ui-adapter/menu-button';
 import { NavigationFlyout, NavigationHint } from '@neocloud/ui-adapter/navigation-flyout';
 import {
   ConfirmDialog,
@@ -35,6 +35,44 @@ export function OverlayElementsPage() {
   const [lastAction, setLastAction] = useState<string>();
   const [selectedChoice, setSelectedChoice] = useState('edit');
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const menuGroups: readonly MenuGroup[] = [
+    {
+      id: 'choices',
+      label: t('uiElements.menuChoices'),
+      items: [
+        {
+          id: 'choice',
+          label: t('uiElements.menuChoices'),
+          value: t(selectedChoice === 'edit' ? 'uiElements.menuEdit' : 'uiElements.menuCopy'),
+          selectedId: selectedChoice,
+          options: [
+            { id: 'edit', label: t('uiElements.menuEdit') },
+            { id: 'copy', label: t('uiElements.menuCopy') },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'actions',
+      label: t('uiElements.menuActions'),
+      items: [
+        {
+          id: 'secondary',
+          label: t('uiElements.menuSecondaryActions'),
+          options: [
+            { id: 'archive', label: t('uiElements.menuArchive'), disabled: true },
+            { id: 'delete', label: t('uiElements.menuDelete'), tone: 'danger' },
+          ],
+        },
+      ],
+    },
+  ];
+
+  function runMenuAction(id: string) {
+    if (id === 'edit' || id === 'copy') setSelectedChoice(id);
+    setLastAction(id);
+  }
+
   return (
     <UiElementsFamilyPage
       familyId="overlays"
@@ -112,50 +150,22 @@ export function OverlayElementsPage() {
                 description={t('uiElements.groupedMenu')}
                 states={['Group', 'Selected', 'Submenu', 'Keyboard', 'Touch', 'Collision']}
               >
-                <MenuButton
-                  label={t('uiElements.groupedMenu')}
-                  ariaLabel={t('uiElements.groupedMenu')}
-                  onAction={(id) => {
-                    if (id === 'edit' || id === 'copy') setSelectedChoice(id);
-                    setLastAction(id);
-                  }}
-                  groups={[
-                    {
-                      id: 'choices',
-                      label: t('uiElements.menuChoices'),
-                      items: [
-                        {
-                          id: 'choice',
-                          label: t('uiElements.menuChoices'),
-                          value: t(
-                            selectedChoice === 'edit'
-                              ? 'uiElements.menuEdit'
-                              : 'uiElements.menuCopy',
-                          ),
-                          selectedId: selectedChoice,
-                          options: [
-                            { id: 'edit', label: t('uiElements.menuEdit') },
-                            { id: 'copy', label: t('uiElements.menuCopy') },
-                          ],
-                        },
-                      ],
-                    },
-                    {
-                      id: 'actions',
-                      label: t('uiElements.menuActions'),
-                      items: [
-                        {
-                          id: 'secondary',
-                          label: t('uiElements.menuSecondaryActions'),
-                          options: [
-                            { id: 'archive', label: t('uiElements.menuArchive'), disabled: true },
-                            { id: 'delete', label: t('uiElements.menuDelete'), tone: 'danger' },
-                          ],
-                        },
-                      ],
-                    },
-                  ]}
-                />
+                <div className="flex flex-wrap gap-3">
+                  <MenuButton
+                    label={t('uiElements.groupedMenu')}
+                    ariaLabel={t('uiElements.groupedMenu')}
+                    groups={menuGroups}
+                    onAction={runMenuAction}
+                  />
+                  <MenuButton
+                    label={t('uiElements.compactGroupedMenu')}
+                    ariaLabel={t('uiElements.compactGroupedMenu')}
+                    submenuLayout="stacked"
+                    submenuBackLabel={t('uiElements.menuBack')}
+                    groups={menuGroups}
+                    onAction={runMenuAction}
+                  />
+                </div>
               </ComponentPreview>
               <ComponentPreview
                 name="PopoverCard"

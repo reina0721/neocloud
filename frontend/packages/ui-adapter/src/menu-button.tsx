@@ -7,7 +7,7 @@ import Paper from '@mui/material/Paper';
 import MenuItem from '@mui/material/MenuItem';
 import ListSubheader from '@mui/material/ListSubheader';
 import Divider from '@mui/material/Divider';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 export type MenuAction = Readonly<{
   id: string;
   label: string;
@@ -55,6 +55,7 @@ export type MenuButtonProps = Readonly<
     contextAnchor?: MenuContextAnchor | undefined;
     header?: ReactNode;
     submenuLayout?: 'adjacent' | 'stacked';
+    submenuBackLabel?: string;
     defaultOpen?: boolean;
     isOpen?: boolean;
     onOpenChange?: (open: boolean) => void;
@@ -78,6 +79,7 @@ export function MenuButton({
   groups,
   header,
   submenuLayout = 'adjacent',
+  submenuBackLabel = menuLabel,
   defaultOpen = false,
   isOpen,
   onOpenChange,
@@ -92,7 +94,12 @@ export function MenuButton({
   const open = controlled ? isOpen : internalOpen;
   const id = useId();
   const submenuId = id + '-submenu';
-  const [submenu, setSubmenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const [submenu, setSubmenu] = useState<{
+    id: string;
+    anchor: HTMLElement;
+    layout: 'adjacent' | 'stacked';
+  } | null>(null);
+  const returnToTrigger = useRef<string | null>(null);
   if (!open && submenu) setSubmenu(null);
   const submenuItem = submenu
     ? groups
@@ -101,6 +108,17 @@ export function MenuButton({
           (item): item is MenuChoice | MenuSubmenu => item.id === submenu.id && 'options' in item,
         )
     : undefined;
+  const stackedSubmenu = submenu?.layout === 'stacked' ? submenuItem : undefined;
+  const adjacentSubmenu = submenu?.layout === 'adjacent' ? submenuItem : undefined;
+  const stackedId = stackedSubmenu?.id;
+
+  useLayoutEffect(() => {
+    if (!open) returnToTrigger.current = null;
+    if (stackedId || !returnToTrigger.current) return;
+    document.getElementById(returnToTrigger.current)?.focus();
+    returnToTrigger.current = null;
+  }, [open, stackedId]);
+
   const radio = submenuItem?.selectedId !== undefined;
   const point = contextAnchor?.point;
   const setOpen = (next: boolean) => {
@@ -109,9 +127,12 @@ export function MenuButton({
     onOpenChange?.(next);
   };
   const closeSubmenu = () => {
+    if (stackedSubmenu) returnToTrigger.current = `${id}-trigger-${stackedSubmenu.id}`;
+    else submenu?.anchor.focus({ preventScroll: true });
     setSubmenu(null);
-    submenu?.anchor.focus({ preventScroll: true });
   };
+  const openSubmenu = (item: MenuChoice | MenuSubmenu, element: HTMLElement) =>
+    setSubmenu({ id: item.id, anchor: element, layout: submenuLayout });
   const act = (id: string) => {
     setOpen(false);
     onAction(id);
@@ -152,21 +173,19 @@ export function MenuButton({
     'options' in item ? (
       <MenuItem
         key={item.id}
+        id={`${id}-trigger-${item.id}`}
         aria-haspopup="menu"
         aria-expanded={submenuItem?.id === item.id}
-        aria-controls={submenuItem?.id === item.id ? submenuId : undefined}
-        onClick={(event) => setSubmenu({ id: item.id, anchor: event.currentTarget })}
+        aria-controls={adjacentSubmenu?.id === item.id ? submenuId : undefined}
+        onClick={(event) => openSubmenu(item, event.currentTarget)}
         onPointerEnter={(event) => {
-          if (
-            event.pointerType === 'mouse' &&
-            (item.selectedId !== undefined || submenuLayout === 'adjacent')
-          )
-            setSubmenu({ id: item.id, anchor: event.currentTarget });
+          if (event.pointerType === 'mouse' && submenuLayout === 'adjacent')
+            openSubmenu(item, event.currentTarget);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowRight') {
             event.preventDefault();
-            setSubmenu({ id: item.id, anchor: event.currentTarget });
+            openSubmenu(item, event.currentTarget);
           }
         }}
         className="ui-option"
@@ -196,6 +215,9 @@ export function MenuButton({
         ...group.items.map(renderItem),
       ])
     : (items ?? []).map((item) => renderAction(item, selectedId !== undefined, selectedId));
+  const submenuEntries = submenuItem?.options.map((item) =>
+    renderAction(item, radio, submenuItem.selectedId),
+  );
   return (
     <>
       <Button
@@ -218,7 +240,7 @@ export function MenuButton({
       </Button>
       <Menu
         id={id}
-        disableEnforceFocus={Boolean(submenuItem)}
+        disableEnforceFocus={Boolean(adjacentSubmenu)}
         open={Boolean(open && (contextAnchor || anchor))}
         anchorEl={contextAnchor?.element ?? anchor}
         anchorReference={point ? 'anchorPosition' : 'anchorEl'}
@@ -231,26 +253,51 @@ export function MenuButton({
           paper: {
             className: `ui-overlay-surface ui-menu-surface min-w-56 ${groups ? 'ui-menu-surface-grouped' : ''}`,
             role: 'region',
-            'aria-label': menuLabel,
+            'aria-label': stackedSubmenu?.label ?? menuLabel,
             tabIndex: 0,
           },
-          list: { 'aria-label': menuLabel },
+          list: {
+            'aria-label': stackedSubmenu?.label ?? menuLabel,
+            onKeyDown: (event) => {
+              if (stackedSubmenu && event.key === 'ArrowLeft') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSubmenu();
+              }
+            },
+          },
         }}
       >
-        {entries}
+        {stackedSubmenu
+          ? [
+              <MenuItem key="submenu-back" autoFocus className="ui-option" onClick={closeSubmenu}>
+                <span aria-hidden="true">‹</span>
+                <span className="flex-1">{submenuBackLabel}</span>
+              </MenuItem>,
+              <ListSubheader
+                key="submenu-title"
+                component="div"
+                disableSticky
+                className="px-3 py-1.5 text-xs font-semibold leading-5 text-ink-muted"
+              >
+                {stackedSubmenu.label}
+              </ListSubheader>,
+              ...(submenuEntries ?? []),
+            ]
+          : entries}
       </Menu>
       <Popper
-        open={Boolean(open && submenuItem)}
+        open={Boolean(open && adjacentSubmenu)}
         anchorEl={submenu?.anchor}
-        placement={submenuLayout === 'stacked' ? 'bottom-start' : 'right-start'}
+        placement="right-start"
         sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
       >
         <Paper className="ui-overlay-surface ui-menu-surface min-w-44">
           <MenuList
-            key={submenuItem?.id}
+            key={adjacentSubmenu?.id}
             id={submenuId}
             autoFocusItem
-            aria-label={submenuItem?.label}
+            aria-label={adjacentSubmenu?.label}
             onKeyDown={(event) => {
               if (event.key === 'Escape' || event.key === 'ArrowLeft') {
                 event.preventDefault();
@@ -262,7 +309,7 @@ export function MenuButton({
               }
             }}
           >
-            {submenuItem?.options.map((item) => renderAction(item, radio, submenuItem.selectedId))}
+            {submenuEntries}
           </MenuList>
         </Paper>
       </Popper>

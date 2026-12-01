@@ -156,9 +156,9 @@ export function PinnedLinks({
           </PopoverCard>
         </div>
       ) : (
-        <section className="mt-1 space-y-1 px-2 text-sm" aria-label={t('files.navigation.pins')}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold text-ink-muted">{t('files.navigation.pins')}</h2>
+        <section className="space-y-1 px-2 text-sm" aria-label={t('files.navigation.pins')}>
+          <div className="flex flex-wrap items-center justify-between gap-1 ps-2">
+            <h2 className="text-xs font-semibold text-ink-muted">{t('files.navigation.pins')}</h2>
             {manage}
           </div>
           {links}

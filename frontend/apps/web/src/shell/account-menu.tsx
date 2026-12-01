@@ -56,6 +56,7 @@ export function AccountMenu({
     <MenuButton
       ariaLabel={t('shell.account')}
       submenuLayout={compact ? 'stacked' : 'adjacent'}
+      submenuBackLabel={t('shell.accountMenu.back')}
       label={
         presentation === 'avatar' ? (
           <Avatar name={user.name} size="sm" />

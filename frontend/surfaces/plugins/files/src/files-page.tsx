@@ -1539,6 +1539,7 @@ export function FilesPage({
         triggerVariant="icon"
         triggerSize="sm"
         submenuLayout={roomyCollection ? 'adjacent' : 'stacked'}
+        submenuBackLabel={t('files.explorer.menuBack')}
         isOpen={!!menu && (!batch || (selectedIds.has(entry.id) && targets.length > 1))}
         contextAnchor={menu?.anchor}
         onOpenChange={(open) =>
@@ -1796,6 +1797,7 @@ export function FilesPage({
                         triggerVariant="icon"
                         triggerSize="sm"
                         submenuLayout={roomyCollection ? 'adjacent' : 'stacked'}
+                        submenuBackLabel={t('files.explorer.menuBack')}
                         isOpen={collectionMenu === 'toolbar' || !!folderContext}
                         contextAnchor={folderContext}
                         onOpenChange={(open) => setCollectionMenu(open ? 'toolbar' : undefined)}
