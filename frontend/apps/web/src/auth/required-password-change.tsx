@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { FoundationForm, useFoundationForm } from '@neocloud/form-foundation';
 import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
@@ -9,7 +9,7 @@ import { AlertBanner } from '@neocloud/ui-adapter/feedback';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { AuthFrame } from './frame';
 import { readAuthConfig } from './config';
-import { AuthError } from './contract';
+import { AuthError, authPageHref } from './contract';
 import { ApiError, createJsonClient } from '../api/json-client';
 import { useAuth } from './context';
 import { passwordRuleMessage, usePasswordPolicy } from './password-policy';
@@ -41,12 +41,20 @@ function passwordChangeError(error: unknown): string {
   return 'auth.changePasswordUnavailable';
 }
 
-export function RequiredPasswordChange() {
+export function RequiredPasswordChange({ returnTo }: Readonly<{ returnTo?: string }>) {
   const { t } = useFrontendTranslation();
   const auth = useAuth();
   const policy = usePasswordPolicy(true);
   const [failure, setFailure] = useState<string>();
   const currentPasswordRef = useRef<HTMLInputElement | null>(null);
+  const passwordChange = useRef<AbortController>(null);
+  const accountId = auth.session?.user.id;
+  const sessionId = auth.session?.sessionId;
+  const scope = useMemo(
+    () => ({ accountId, sessionId, returnTo }),
+    [accountId, sessionId, returnTo],
+  );
+  const committedScope = useRef<typeof scope>(null);
   const form = useFoundationForm<{ currentPassword: string; newPassword: string }>({
     schema: () =>
       import('@neocloud/surface/identity').then((module) => module.changePasswordSchema),
@@ -54,6 +62,15 @@ export function RequiredPasswordChange() {
   });
   const currentPassword = form.registerField('currentPassword');
   const currentPasswordMismatch = failure === 'auth.changePasswordCurrentMismatch';
+  useLayoutEffect(() => {
+    committedScope.current = scope;
+    return () => {
+      committedScope.current = null;
+      const request = passwordChange.current;
+      passwordChange.current = null;
+      request?.abort();
+    };
+  }, [scope]);
   useEffect(() => {
     if (!form.isSubmitting && currentPasswordMismatch) currentPasswordRef.current?.focus();
   }, [currentPasswordMismatch, form.isSubmitting]);
@@ -77,6 +94,9 @@ export function RequiredPasswordChange() {
           form={form}
           className="grid gap-5"
           onSubmit={async (values) => {
+            if (committedScope.current !== scope || passwordChange.current) return;
+            const request = new AbortController();
+            passwordChange.current = request;
             setFailure(undefined);
             try {
               const config = readAuthConfig();
@@ -84,11 +104,16 @@ export function RequiredPasswordChange() {
               await createJsonClient(config.apiBaseUrl)('/auth/password', {
                 method: 'POST',
                 body: values,
+                signal: request.signal,
               });
+              if (request.signal.aborted) return;
+              const login = returnTo ? authPageHref('/login', returnTo) : '/login';
               auth.expire();
-              window.location.replace('/login');
+              window.location.replace(login);
             } catch (error) {
-              setFailure(passwordChangeError(error));
+              if (!request.signal.aborted) setFailure(passwordChangeError(error));
+            } finally {
+              if (passwordChange.current === request) passwordChange.current = null;
             }
           }}
         >

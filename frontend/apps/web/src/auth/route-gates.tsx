@@ -37,7 +37,7 @@ export function ProtectedGate({ children }: Readonly<{ children: ReactNode }>) {
   }, [auth.status, auth.endReason, router]);
   return auth.status === 'authenticated' && auth.session ? (
     auth.session.mustChangePassword ? (
-      <RequiredPasswordChange />
+      <RequiredPasswordChange key={auth.session.user.id + ':' + auth.session.sessionId} />
     ) : (
       children
     )

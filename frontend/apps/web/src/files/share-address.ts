@@ -7,10 +7,14 @@ const sharePath = '/share';
 const tokenKey = 'token';
 const saveIntentKey = 'saveShare';
 
-/** fileShareAddress 保持公开分享标识在fragment，不放入服务器路径或query。 */
-export function fileShareAddress(token: string, origin: string): string {
+/** fileShareHref 保持公开分享标识在fragment，不放入服务器路径或query。 */
+export function fileShareHref(token: string): string {
   if (!shareTokenPattern.test(token)) throw new FilesError('missing');
-  return origin + sharePath + '#' + new URLSearchParams({ [tokenKey]: token }).toString();
+  return sharePath + '#' + new URLSearchParams({ [tokenKey]: token }).toString();
+}
+
+export function fileShareAddress(token: string, origin: string): string {
+  return origin + fileShareHref(token);
 }
 export function parseFileShareAddress(
   value: string,

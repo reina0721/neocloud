@@ -11,10 +11,17 @@ import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { Cloud } from 'lucide-react';
 import { createPublicFilesRuntime } from './public-backend';
 import { AppLoadingSurface } from '../host/app-loading-surface';
+import { fileShareHref, shareTokenPattern } from './share-address';
+import { initializePublicFileMessages } from './messages';
+
 const PublicMediaView = lazy(() =>
   import('./media-view').then((module) => ({ default: module.FileMediaView })),
 );
-import { initializePublicFileMessages } from './messages';
+const RequiredPasswordChange = lazy(() =>
+  import('../auth/required-password-change').then((module) => ({
+    default: module.RequiredPasswordChange,
+  })),
+);
 
 export function PublicFilesRuntime({ children }: Readonly<{ children: ReactNode }>) {
   const { t } = useFrontendTranslation();
@@ -45,34 +52,50 @@ export function PublicFilesRuntime({ children }: Readonly<{ children: ReactNode 
     window.addEventListener('hashchange', synchronize);
     return () => window.removeEventListener('hashchange', synchronize);
   }, []);
-  const runtime = useMemo(
-    () =>
-      createPublicFilesRuntime(token ?? '', {
-        subject: account,
-        current: () => controller?.getState().session?.user.id ?? null,
-      }),
-    [token, controller, account],
-  );
-  const Media = useMemo(
-    () =>
-      function PublicMediaRenderer(props: FileMediaProps) {
-        const { t } = useFrontendTranslation();
-        return (
-          <Suspense
-            fallback={<BusyIndicator label={props.labels?.loading ?? t('publicFiles.loading')} />}
-          >
-            <PublicMediaView {...props} readContent={runtime.readMedia} />
-          </Suspense>
-        );
-      },
-    [runtime],
-  );
+  const requiresPasswordChange =
+    auth.status === 'authenticated' && auth.session?.mustChangePassword === true;
+  const passwordChangeTarget =
+    requiresPasswordChange && token && shareTokenPattern.test(token)
+      ? fileShareHref(token)
+      : undefined;
+  const shareBlocked =
+    requiresPasswordChange && (token === undefined || passwordChangeTarget !== undefined);
+  const runtime = useMemo(() => {
+    if (shareBlocked) return undefined;
+    return createPublicFilesRuntime(token ?? '', {
+      subject: account,
+      current: () => controller?.getState().session?.user.id ?? null,
+    });
+  }, [shareBlocked, token, controller, account]);
+  const Media = useMemo(() => {
+    if (!runtime) return undefined;
+    return function PublicMediaRenderer(props: FileMediaProps) {
+      const { t } = useFrontendTranslation();
+      return (
+        <Suspense
+          fallback={<BusyIndicator label={props.labels?.loading ?? t('publicFiles.loading')} />}
+        >
+          <PublicMediaView {...props} readContent={runtime.readMedia} />
+        </Suspense>
+      );
+    };
+  }, [runtime]);
   useLayoutEffect(() => {
+    if (!runtime) return;
     runtime.activate();
     return () => runtime.dispose();
   }, [runtime]);
   if (auth.status === 'idle' || auth.status === 'restoring' || auth.status === 'error')
     return <AuthStatusSurface />;
+  if (passwordChangeTarget)
+    return (
+      <Suspense fallback={<AuthStatusSurface />}>
+        <RequiredPasswordChange
+          key={account + ':' + auth.session?.sessionId + ':' + token}
+          returnTo={passwordChangeTarget}
+        />
+      </Suspense>
+    );
   if (messagesFailed)
     return (
       <main id="main-content" className="p-5">
@@ -93,7 +116,7 @@ export function PublicFilesRuntime({ children }: Readonly<{ children: ReactNode 
         </Action>
       </main>
     );
-  if (token === undefined || !messagesReady)
+  if (token === undefined || !messagesReady || !runtime || !Media)
     return <AppLoadingSurface label="正在读取分享 / Loading share" />;
   return (
     <PublicFilesProvider
