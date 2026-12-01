@@ -428,9 +428,16 @@
 
     .ui-tree-row {
       --tree-depth-step: calc(var(--spacing, 0.25rem) * 6);
-      padding-inline-start: calc(
+      --tree-indent: calc(
         (var(--tree-row-level, 1) - 1) * var(--tree-depth-step) + var(--spacing, 0.25rem) * 2
       );
+      padding-inline-start: var(--tree-indent);
+    }
+
+    .ui-tree-row[data-density='compact'] {
+      --tree-depth-step: calc(var(--spacing, 0.25rem) * 4);
+      /* 为展开按钮、图标和名称预留宽度。 */
+      padding-inline-start: min(var(--tree-indent), max(0px, calc(100% - 6rem)));
     }
 
     /* 行状态统一在 row 内容区表达；disabled 由 RAC 在行容器置 aria-disabled，

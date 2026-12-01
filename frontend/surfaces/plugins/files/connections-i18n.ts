@@ -31,7 +31,10 @@ export const zhConnections = {
   emptyHint: '创建连接后，可在支持 WebDAV 的客户端中访问授权目录。',
   metadataLimited: '文件数量超过当前连接目录扫描预算。连接访问暂不可用；仍可停用或撤销已有连接。',
   readLatest: '读取最新状态',
-  draftKept: '读取最新状态后保留当前输入，请检查后重新提交。',
+  replaceDraft: '读取最新设置并替换草稿',
+  draftReplaced: '已载入最新设置，未保存的输入已清除。',
+  latestRead: '已读取最新连接状态。',
+  actionUnavailable: '当前连接状态不支持这项操作。',
   status: {
     active: '启用中',
     disabled: '已停用',
@@ -110,7 +113,10 @@ export const enConnections: typeof zhConnections = {
   metadataLimited:
     'The file tree exceeds the connection scan budget. Connections are temporarily unavailable; existing connections can still be disabled or revoked.',
   readLatest: 'Read latest state',
-  draftKept: 'Your input is retained. Review it after refreshing the state and submit again.',
+  replaceDraft: 'Load latest settings and replace draft',
+  draftReplaced: 'Latest settings loaded. Unsaved input was cleared.',
+  latestRead: 'Latest connection state loaded.',
+  actionUnavailable: 'This action is unavailable in the current connection state.',
   status: {
     active: 'Active',
     disabled: 'Disabled',

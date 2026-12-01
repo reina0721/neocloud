@@ -25,6 +25,7 @@ const zh = {
   revoke: '撤销',
   confirmRevoke: '确认撤销',
   revoked: '直链已撤销',
+  alreadyMissing: '该直链已不存在。',
   back: '上一页',
   next: '下一页',
 };
@@ -45,6 +46,7 @@ const en: typeof zh = {
   revoke: 'Revoke',
   confirmRevoke: 'Confirm revoke',
   revoked: 'Direct link revoked',
+  alreadyMissing: 'This direct link is no longer present.',
   back: 'Previous page',
   next: 'Next page',
 };
@@ -62,6 +64,8 @@ export default function DirectLinksDialog({
   const managing = entries === undefined;
   const title = t(managing ? 'files.directLinks.manage' : 'files.directLinks.get');
   const lifetime = useRef<AbortController>(null);
+  const listRequest = useRef<AbortController>(null);
+  const actionInFlight = useRef(false);
   const [result, setResult] = useState<DirectLinkResult[]>();
   const [page, setPage] = useState(1);
   const [listing, setListing] = useState<DirectLinkPage>();
@@ -79,6 +83,7 @@ export default function DirectLinksDialog({
   useEffect(() => {
     if (!managing) return;
     const controller = new AbortController();
+    listRequest.current = controller;
     void files.listDirectLinks(page, controller.signal).then(
       (response) => {
         if (!controller.signal.aborted) setListing(response);
@@ -90,12 +95,16 @@ export default function DirectLinksDialog({
           );
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      listRequest.current = null;
+    };
   }, [files, managing, page, reload, t]);
 
   async function perform(action: (signal: AbortSignal) => Promise<void>) {
     const signal = lifetime.current?.signal;
-    if (!signal || signal.aborted) return;
+    if (!signal || signal.aborted || actionInFlight.current) return;
+    actionInFlight.current = true;
     setPending(true);
     setFailure('');
     setNotice('');
@@ -106,6 +115,7 @@ export default function DirectLinksDialog({
       if (!signal.aborted)
         setFailure(t('files.errors.' + (error instanceof FilesError ? error.code : 'unavailable')));
     } finally {
+      actionInFlight.current = false;
       if (!signal.aborted) setPending(false);
     }
   }
@@ -129,10 +139,17 @@ export default function DirectLinksDialog({
 
   function revoke(link: DirectLink) {
     void perform(async (signal) => {
-      await files.revokeDirectLink(link.id, signal);
+      let message = labels.revoked;
+      try {
+        await files.revokeDirectLink(link.id, signal);
+      } catch (error) {
+        if (!(error instanceof FilesError) || error.code !== 'missing') throw error;
+        message = labels.alreadyMissing;
+      }
       if (signal.aborted) return;
+      listRequest.current?.abort();
       setConfirm(undefined);
-      setNotice(labels.revoked);
+      setNotice(message);
       setListing(undefined);
       if (listing?.items.length === 1 && page > 1) setPage(page - 1);
       else setReload((value) => value + 1);

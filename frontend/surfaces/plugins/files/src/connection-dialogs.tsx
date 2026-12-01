@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, TextField, SelectField } from '@neocloud/ui-adapter/form-field';
@@ -129,7 +129,87 @@ export function ChangeConnectionDialog({
   const [readOnly, setReadOnly] = useState(connection.readOnly),
     [block, setBlock] = useState(connection.blockSystemFiles);
   const [failure, setFailure] = useState(''),
-    [refreshing, setRefreshing] = useState(false);
+    [reloaded, setReloaded] = useState(false),
+    [operation, setOperation] = useState<'reading' | 'saving'>();
+  const active = useRef<AbortController | symbol>(null);
+  useEffect(
+    () => () => {
+      if (active.current instanceof AbortController) active.current.abort();
+      active.current = null;
+    },
+    [port],
+  );
+  const editing = action === 'rename' || action === 'policy';
+  const policyChange = {
+    ...(readOnly === current.readOnly ? {} : { readOnly }),
+    ...(block === current.blockSystemFiles ? {} : { blockSystemFiles: block }),
+  };
+  const draftUnchanged =
+    action === 'rename'
+      ? !name.trim() || name.trim() === current.name
+      : action === 'policy' && Object.keys(policyChange).length === 0;
+  const actionUnavailable =
+    current.status === 'revoked' ||
+    (action === 'rotate' && current.status === 'expired') ||
+    (action === 'enable' && current.status !== 'disabled') ||
+    (action === 'disable' && current.status === 'disabled');
+  const errorText = (error: unknown) =>
+    t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
+
+  const readLatest = async () => {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
+    setOperation('reading');
+    try {
+      const latest = await port.read(current, request.signal);
+      if (active.current !== request) return;
+      setCurrent(latest);
+      setName(latest.name);
+      setReadOnly(latest.readOnly);
+      setBlock(latest.blockSystemFiles);
+      setFailure('');
+      setReloaded(true);
+    } catch (error) {
+      if (active.current === request) setFailure(errorText(error));
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        setOperation(undefined);
+      }
+    }
+  };
+
+  const confirm = async () => {
+    if (active.current || actionUnavailable || draftUnchanged) throw new FilesError('canceled');
+    const request = Symbol();
+    active.current = request;
+    setOperation('saving');
+    setFailure('');
+    try {
+      if (action === 'rename') await port.update(current, { name });
+      else if (action === 'policy') await port.update(current, policyChange);
+      else if (action === 'rotate') {
+        const issued = await port.rotate(current);
+        if (active.current === request) onIssued(issued);
+      } else {
+        await port.setState(
+          current,
+          action === 'enable' ? 'active' : action === 'disable' ? 'disabled' : 'revoked',
+        );
+      }
+      if (active.current === request) onChanged();
+    } catch (error) {
+      if (active.current === request) setFailure(errorText(error));
+      throw error;
+    } finally {
+      if (active.current === request) {
+        active.current = null;
+        setOperation(undefined);
+      }
+    }
+  };
+
   return (
     <DialogSurface
       triggerLabel={t(`files.connections.actions.${action}`)}
@@ -141,31 +221,15 @@ export function ChangeConnectionDialog({
       }}
       cancelLabel={t('files.cancel')}
       confirmLabel={t('files.confirm')}
-      confirmDisabled={refreshing || (action === 'rename' && !name.trim())}
-      failureMessage={failure}
-      onConfirm={async () => {
-        try {
-          if (action === 'rename') await port.update(current, { name });
-          else if (action === 'policy')
-            await port.update(current, { readOnly, blockSystemFiles: block });
-          else if (action === 'rotate') onIssued(await port.rotate(current));
-          else
-            await port.setState(
-              current,
-              action === 'enable' ? 'active' : action === 'disable' ? 'disabled' : 'revoked',
-            );
-          onChanged();
-        } catch (error) {
-          setFailure(t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`));
-          throw error;
-        }
-      }}
+      confirmDisabled={Boolean(operation) || actionUnavailable || draftUnchanged}
+      onConfirm={confirm}
     >
       <div className="space-y-4">
-        <p className="break-words font-semibold">{connection.name}</p>
+        <p className="break-words font-semibold">{current.name}</p>
         {action === 'rename' ? (
           <TextField
             label={t('files.connections.name')}
+            disabled={Boolean(operation) || actionUnavailable}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -175,11 +239,13 @@ export function ChangeConnectionDialog({
             <CheckboxField
               label={t('files.connections.readOnly')}
               checked={readOnly}
+              disabled={Boolean(operation) || actionUnavailable}
               onCheckedChange={setReadOnly}
             />
             <CheckboxField
               label={t('files.connections.blockSystem')}
               checked={block}
+              disabled={Boolean(operation) || actionUnavailable}
               onCheckedChange={setBlock}
             />
           </>
@@ -191,27 +257,20 @@ export function ChangeConnectionDialog({
             </p>
             <Action
               variant="secondary"
-              disabled={refreshing}
-              onPress={() => {
-                setRefreshing(true);
-                void port
-                  .read(current)
-                  .then((value) => {
-                    setCurrent(value);
-                    setFailure('');
-                  })
-                  .catch((error: unknown) =>
-                    setFailure(
-                      t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-                    ),
-                  )
-                  .finally(() => setRefreshing(false));
-              }}
+              disabled={Boolean(operation)}
+              loading={operation === 'reading'}
+              onPress={() => void readLatest()}
             >
-              {t('files.connections.readLatest')}
+              {t(editing ? 'files.connections.replaceDraft' : 'files.connections.readLatest')}
             </Action>
-            <p className="text-sm text-ink-muted">{t('files.connections.draftKept')}</p>
           </>
+        ) : null}
+        {reloaded ? (
+          <div role="status" className="space-y-1 text-sm text-ink-muted">
+            <p>{t(editing ? 'files.connections.draftReplaced' : 'files.connections.latestRead')}</p>
+            <p>{t(`files.connections.status.${current.status}`)}</p>
+            {actionUnavailable ? <p>{t('files.connections.actionUnavailable')}</p> : null}
+          </div>
         ) : null}
       </div>
     </DialogSurface>

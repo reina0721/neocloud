@@ -47,7 +47,8 @@ export function createConnectionsPort(
         }),
       );
     },
-    read: async (connection) => connectionSchema.parse(await call(path(connection))),
+    read: async (connection, signal) =>
+      connectionSchema.parse(await call(path(connection), signal ? { signal } : {})),
     list: async (cursor = '', signal) =>
       connectionListingSchema.parse(
         await call(

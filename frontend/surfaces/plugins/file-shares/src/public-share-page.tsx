@@ -10,12 +10,8 @@ import {
   Toolbar,
 } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
-import {
-  CheckboxField,
-  PasswordField,
-  SelectField,
-  TextField,
-} from '@neocloud/ui-adapter/form-field';
+import { CheckboxField, PasswordField, SelectField } from '@neocloud/ui-adapter/form-field';
+import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { Cloud, FileGlyph } from '../../../src/files/icons';
 import { usePublicFiles } from '../../../src/files/runtime';
@@ -109,6 +105,10 @@ export function PublicSharePage() {
     setSelected([]);
     setBatchFailures([]);
     setQuery(next);
+  };
+  const openFolder = (parent: string) => {
+    setSearch('');
+    navigate({ ...query, parent, search: '', page: 1 });
   };
   const root = share?.root,
     rights = listing?.permissions ?? share?.permissions,
@@ -254,6 +254,7 @@ export function PublicSharePage() {
                   .then(() => {
                     setPassword('');
                     setSelected([]);
+                    setSearch('');
                     setQuery(initialPublicQuery);
                     refresh();
                   })
@@ -307,19 +308,25 @@ export function PublicSharePage() {
               <Section title={t('publicFiles.collaboration.search')} contentInset>
                 <form
                   className="flex flex-wrap items-end gap-3"
+                  role="search"
+                  aria-label={t('publicFiles.collaboration.search')}
                   onSubmit={(event) => {
                     event.preventDefault();
                     navigate({ ...query, search, page: 1 });
                   }}
                 >
-                  <TextField
-                    label={t('publicFiles.collaboration.search')}
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                  <Action type="submit" variant="secondary">
-                    {t('publicFiles.collaboration.searchAction')}
-                  </Action>
+                  <div className="w-full min-w-0 sm:w-64">
+                    <SearchBox
+                      label={t('publicFiles.collaboration.search')}
+                      placeholder={t('publicFiles.collaboration.search')}
+                      submitLabel={t('publicFiles.collaboration.searchAction')}
+                      value={search}
+                      onValueChange={(value) => {
+                        setSearch(value);
+                        if (!value && query.search) navigate({ ...query, search: '', page: 1 });
+                      }}
+                    />
+                  </div>
                   <SelectField
                     label={t('publicFiles.collaboration.sort')}
                     value={query.sort}
@@ -359,11 +366,7 @@ export function PublicSharePage() {
             {listing ? (
               <nav aria-label={t('publicFiles.path')} className="flex flex-wrap gap-2">
                 {listing.breadcrumbs.map((entry) => (
-                  <Action
-                    key={entry.id}
-                    variant="quiet"
-                    onPress={() => navigate({ ...query, parent: entry.id, search: '', page: 1 })}
-                  >
+                  <Action key={entry.id} variant="quiet" onPress={() => openFolder(entry.id)}>
                     {entry.name}
                   </Action>
                 ))}
@@ -469,12 +472,7 @@ export function PublicSharePage() {
                           ) : null}
                           <div className="flex flex-wrap gap-2">
                             {entry.kind === 'folder' && entryRights.browse ? (
-                              <Action
-                                variant="secondary"
-                                onPress={() =>
-                                  navigate({ ...query, parent: entry.id, search: '', page: 1 })
-                                }
-                              >
+                              <Action variant="secondary" onPress={() => openFolder(entry.id)}>
                                 {t('publicFiles.open')}
                               </Action>
                             ) : null}

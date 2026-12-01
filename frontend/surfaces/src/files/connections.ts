@@ -59,7 +59,7 @@ export type ConnectionsPort = Readonly<{
   listWriteLocks(signal?: AbortSignal): Promise<readonly FileWriteLock[]>;
   releaseWriteLock(lock: FileWriteLock, signal?: AbortSignal): Promise<void>;
   list(cursor?: string, signal?: AbortSignal): Promise<ConnectionListing>;
-  read(connection: FileConnection): Promise<FileConnection>;
+  read(connection: FileConnection, signal?: AbortSignal): Promise<FileConnection>;
   create(input: ConnectionInput): Promise<ConnectionIssued>;
   update(connection: FileConnection, change: ConnectionChange): Promise<FileConnection>;
   setState(connection: FileConnection, state: ConnectionState): Promise<FileConnection>;

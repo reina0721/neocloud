@@ -110,12 +110,8 @@ function renderTreeItem(
             className={`ui-tree-row group flex w-full items-center rounded-control pe-2 text-start outline-none transition-colors ${density === 'compact' ? 'min-h-0 gap-1 py-1' : 'min-h-option gap-2 py-1'} ${
               isSelected ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-surface-muted'
             } ${isFocusVisible ? 'ring-2 ring-focus' : ''}`}
-            style={{
-              ['--tree-row-level' as string]: String(level),
-              ...(density === 'compact'
-                ? { ['--tree-depth-step' as string]: 'calc(var(--spacing, 0.25rem) * 4)' }
-                : {}),
-            }}
+            data-density={density}
+            style={{ ['--tree-row-level' as string]: String(level) }}
           >
             {hasChildItems ? (
               <ButtonBase
