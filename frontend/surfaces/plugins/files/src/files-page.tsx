@@ -1075,15 +1075,17 @@ export function FilesPage({
     });
   }
 
+  const focusCollectionMore = useCallback(() => {
+    compactActions.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, []);
   const closeInspector = useCallback(() => {
     setInspectorOpen(false);
     requestAnimationFrame(() => {
-      const trigger = inspectorTrigger.current?.getClientRects().length
-        ? inspectorTrigger.current
-        : compactActions.current?.querySelector('button');
-      trigger?.focus({ preventScroll: true });
+      const trigger = inspectorTrigger.current;
+      if (trigger?.getClientRects().length) trigger.focus({ preventScroll: true });
+      else focusCollectionMore();
     });
-  }, []);
+  }, [focusCollectionMore]);
 
   useEffect(() => {
     const element = inspectorHeading.current?.closest('.surface-file-collection');
@@ -1708,7 +1710,10 @@ export function FilesPage({
                         size="sm"
                         label={t('files.explorer.none')}
                         tooltip
-                        onPress={() => setSelected([])}
+                        onPress={() => {
+                          focusCollectionMore();
+                          setSelected([]);
+                        }}
                       >
                         <X className="size-4" />
                       </IconAction>
@@ -1744,7 +1749,10 @@ export function FilesPage({
                           label={t('files.discovery.selectPage')}
                           presentation="control-only"
                           checked={selectPage.checked}
-                          onCheckedChange={selectPage.onCheckedChange}
+                          onCheckedChange={(checked) => {
+                            focusCollectionMore();
+                            selectPage.onCheckedChange(checked);
+                          }}
                         />
                       ) : null}
                       {!trash ? (
