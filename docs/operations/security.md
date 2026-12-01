@@ -104,4 +104,5 @@ IAM 在 composition 提供普通 WebUI 业务 mutation 共用的窄 Origin/CSRF 
 
 - 账号/角色资料更新与归档共用 `iam:account:write` / `iam:role:write` 权限键与既有乐观并发（版本 409）语义；账号改名与归档属安全变更，成功变更在事务内 bump SecurityRevision 并撤销该账号全部 Session。
 - 归档是终态：归档账号不可登录、不可被组织分配（`RequireAssignableAccount` 拒绝），归档角色移出可分配集合且不再产生授权规则（沿用快照 `archived` 过滤 + `authorizeMutation` 完整发布链路，受影响持有者 Session 撤销）。最后一个 active owner 账号与 owner 角色（`ErrImmutableOwner`）不可归档。不提供物理删除或恢复流程；恢复能力若需要须另行立项。
+- 控制台账号详情和角色成员编辑使用当前可分配的角色。账号只剩归档或停用角色时，管理员仍可给它分配新角色。控制台保存会保留已有的不可分配角色关系，原生 IAM 接口继续提供完整关系与全量替换。
 - 角色名称/描述更新是展示字段变更，不改变授权关系，因此不触发 authorization revision、不撤销 Session；角色归档则视为授权变更，触发完整候选 evaluator 发布。
