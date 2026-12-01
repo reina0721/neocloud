@@ -61,7 +61,7 @@ gh workflow run release.yml --ref "$TARGET_TAG" -f scope=full
 
 ## 演示站发布
 
-功能闭环完成并确认发布后，从现有 Demo 的运行状态读取 Go 与 Web 对应的版本和完整提交。先在 `main` 合入包含当前工作流定义的提交。创建数字格式 annotated tag 时，在注释中各写一次 `NeoCloud-Demo-Baseline: vX.Y.Z` 和 `NeoCloud-Demo-Baseline-Commit: <40位小写提交 SHA>`，然后单独推送该标签，GitHub 的 `create` 事件会启动 Demo 发布。
+功能闭环完成并确认发布后，从现有 Demo 的运行状态读取 Go 与 Web 对应的版本和完整提交。先在 `main` 合入包含当前工作流定义的提交。创建数字格式 annotated tag 时，在注释中各写一次 `NeoCloud-Demo-Baseline: vX.Y.Z` 和 `NeoCloud-Demo-Baseline-Commit: <40位小写提交 SHA>`，然后单独推送该标签启动 Demo 发布。标签目标提交的消息须允许 GitHub 处理 `push` 工作流。若目标提交带有 `[skip ci]` 等跳过标记，可用手动 `demo` 入口。
 
 ```bash
 git tag -a "$TARGET_TAG" "$TARGET_COMMIT" -m "NeoCloud $TARGET_TAG · Linux amd64 Demo" \

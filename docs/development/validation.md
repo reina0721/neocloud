@@ -76,7 +76,7 @@ SQLite 等私有数据夹具使用 `testkit.PrivateTempDir`，不依赖测试进
 
 推送到 `main` 或 `release-candidate/**` 会运行完整 `Quality`，覆盖 Windows 与 Linux 的后端、前端和文档检查，以及仓库与发布控制、fuzz 和安全扫描。PR 执行工作流语法、文档链接和仓库产物检查，涉及 OpenAPI 时比较基分支契约。其他日常分支的检查由对应 PR 触发。
 
-在 Actions 的手动入口可以运行完整 `Quality`、`Database`、`Container` 和 `Visual review`。它们保留原有平台矩阵、业务用例、fuzz、浏览器和安全扫描。本机工具版本见 `scripts/tool-versions.env`。全平台发布明确使用标签手动运行 `Release` 并选择 `full`。演示站可通过带基线注释的数字标签创建事件，或手动选择 `demo`。[发布流程](../operations/release.md#正式发布)
+在 Actions 的手动入口可以运行完整 `Quality`、`Database`、`Container` 和 `Visual review`。它们保留原有平台矩阵、业务用例、fuzz、浏览器和安全扫描。本机工具版本见 `scripts/tool-versions.env`。全平台发布明确使用标签手动运行 `Release` 并选择 `full`。演示站通过推送带基线注释的数字标签或手动选择 `demo` 发布。[发布流程](../operations/release.md#正式发布)
 
 维护者也可用 Git 推送待验收的提交到 `release-candidate/**`，运行与手动入口相同的完整 `Quality`。将 `COMMIT_SHA` 换成包含此工作流定义的候选提交完整 SHA，将 `CANDIDATE_NAME` 换成本轮候选分支名。
 
