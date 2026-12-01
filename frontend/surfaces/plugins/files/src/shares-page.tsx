@@ -31,6 +31,7 @@ import { ShareDetailDrawer, ShareSettingsDialog } from './share-settings-dialog'
 import { ShareListItem, type ShareListAction, type ShareListFeedback } from './share-list-item';
 import { readShareCatalogQuery, shareCatalogHref } from './share-catalog-query';
 import { FileLink } from './file-link';
+import { useSearchDraft } from './use-search-draft';
 
 const DirectLinksDialog = lazy(() => import('./direct-links-dialog'));
 
@@ -41,8 +42,7 @@ export function MySharesPage() {
   const [changingQuery, startQueryChange] = useTransition();
   const params = useSearchParams().toString();
   const query = useMemo(() => readShareCatalogQuery(new URLSearchParams(params)), [params]);
-  const [draft, setDraft] = useState<{ source: string; value: string }>();
-  const search = draft?.source === query.search ? draft.value : query.search;
+  const [search, setSearch, resetSearch] = useSearchDraft(params, query.search);
   const [revision, setRevision] = useState(0);
   const key = shareCatalogHref('', query) + ':' + revision + ':' + locale;
   const [result, setResult] = useState<{
@@ -86,6 +86,7 @@ export function MySharesPage() {
   const filter = (patch: Partial<ShareQuery>) => {
     cancelOpening();
     setFeedback(undefined);
+    resetSearch();
     const next = { ...query, ...patch, page: patch.page ?? 1 };
     const path = port.destinationHref('shares');
     if (shareCatalogHref(path, next) === shareCatalogHref(path, query))
@@ -227,7 +228,7 @@ export function MySharesPage() {
                   placeholder={t('files.collaboration.search')}
                   submitLabel={t('files.collaboration.searchAction')}
                   value={search}
-                  onValueChange={(value) => setDraft({ source: query.search, value })}
+                  onValueChange={setSearch}
                 />
               </div>
             }
@@ -308,10 +309,8 @@ export function MySharesPage() {
             )}
             onAction={() => {
               if (outOfRange) filter({ page: 1 });
-              else if (hasFilters) {
-                setDraft(undefined);
-                filter({ search: '', state: '' });
-              } else port.navigate('files');
+              else if (hasFilters) filter({ search: '', state: '' });
+              else port.navigate('files');
             }}
           />
         ) : (

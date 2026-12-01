@@ -21,6 +21,7 @@ import type {
 import { useFileNavigation, useFiles } from '../../../src/files/runtime';
 import { useWorkspaceRevision } from '../stores/workspace';
 import { PinDialog } from './pinned-links';
+import { useSearchDraft } from './use-search-draft';
 import { SaveShortcutDialog, ShortcutActionDialog, type ShortcutAction } from './shortcut-dialogs';
 import {
   readShortcutCatalogQuery,
@@ -38,8 +39,7 @@ export function SharedPage() {
   const query = useMemo(() => readShortcutCatalogQuery(new URLSearchParams(params)), [params]);
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useWorkspaceRevision();
-  const [draft, setDraft] = useState<{ source: string; value: string }>();
-  const searchText = draft?.source === query.search ? draft.value : query.search;
+  const [searchText, setSearchText, resetSearch] = useSearchDraft(params, query.search);
   const href = shortcutCatalogHref(files.destinationHref('shared'), query);
   const key = href + ':' + revision + ':' + locale;
   const [result, setResult] = useState<{
@@ -94,7 +94,7 @@ export function SharedPage() {
       cursor: '',
       ...patch,
     });
-    setDraft(undefined);
+    resetSearch();
     setNotice('');
     if (next === href) refresh();
     else startQueryChange(() => router.push(next, { scroll: false }));
@@ -143,7 +143,7 @@ export function SharedPage() {
                     placeholder={t('files.navigation.search')}
                     submitLabel={t('files.navigation.search')}
                     value={searchText}
-                    onValueChange={(value) => setDraft({ source: query.search, value })}
+                    onValueChange={setSearchText}
                   />
                 </div>
                 <SelectField

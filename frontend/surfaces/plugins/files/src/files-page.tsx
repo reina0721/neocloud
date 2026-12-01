@@ -1936,7 +1936,7 @@ export function FilesPage({
             aria-label={title}
             aria-busy={loading || navigating}
             data-file-content
-            className="min-w-0 flex-1"
+            className="@container/file-content min-w-0 flex-1"
           >
             {loading || navigating ? (
               <StateSurface
@@ -2014,7 +2014,7 @@ export function FilesPage({
                 aria-label={preferences.view === 'list' ? title : undefined}
                 className={
                   preferences.view === 'grid'
-                    ? 'grid grid-cols-2 items-start gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'
+                    ? 'grid grid-cols-2 items-start gap-2 @min-[32rem]/file-content:grid-cols-3 @min-[44rem]/file-content:grid-cols-4 @min-[58rem]/file-content:grid-cols-6'
                     : '@container/file-list flex flex-col'
                 }
               >

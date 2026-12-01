@@ -2,17 +2,20 @@
 import { useEffect, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
-import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { DialogSurface, PopoverCard } from '@neocloud/ui-adapter/overlays';
 import { useFileNavigation, useFiles } from '../../../src/files/runtime';
+import { Pin as PinIcon } from '../../../src/files/icons';
 import { FilesError } from '../../../src/files/model';
 import type { Pin, PinListing, PinTarget } from '../../../src/files/navigation';
 
 export function PinnedLinks({
   refreshKey = 0,
+  compact = false,
   onNavigate,
   currentParent,
 }: {
   refreshKey?: number;
+  compact?: boolean;
   onNavigate?: () => void;
   currentParent?: string | undefined;
 }) {
@@ -22,6 +25,7 @@ export function PinnedLinks({
   const [snapshot, setSnapshot] = useState<PinListing>(),
     [failure, setFailure] = useState(''),
     [revision, setRevision] = useState(0),
+    [compactOpen, setCompactOpen] = useState(false),
     [managing, setManaging] = useState(false),
     [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -60,14 +64,20 @@ export function PinnedLinks({
       setBusy(false);
     }
   }
-  return (
-    <section className="mt-1 space-y-1 px-2 text-sm" aria-label={t('files.navigation.pins')}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold text-ink-muted">{t('files.navigation.pins')}</h2>
-        <Action size="sm" variant="quiet" onPress={() => setManaging(true)}>
-          {t('files.navigation.manage')}
-        </Action>
-      </div>
+  const manage = (
+    <Action
+      size="sm"
+      variant="quiet"
+      onPress={() => {
+        setCompactOpen(false);
+        setManaging(true);
+      }}
+    >
+      {t('files.navigation.manage')}
+    </Action>
+  );
+  const links = (
+    <>
       {failure ? (
         <p role="alert" className="text-danger">
           {failure}
@@ -79,6 +89,7 @@ export function PinnedLinks({
       {snapshot?.items.length === 0 ? (
         <p className="text-xs text-ink-muted">{t('files.navigation.emptyPins')}</p>
       ) : null}
+      {compact && !snapshot && !failure ? <p role="status">{t('files.loading')}</p> : null}
       <ul className="space-y-1">
         {snapshot?.items.map((pin) => {
           const name = label(pin);
@@ -98,17 +109,19 @@ export function PinnedLinks({
                   title={rowLabel}
                   onClick={(event) => {
                     if (
-                      pin.targetKind === 'folder' &&
-                      !event.ctrlKey &&
-                      !event.metaKey &&
-                      !event.shiftKey &&
-                      !event.altKey &&
-                      event.button === 0
-                    ) {
+                      event.ctrlKey ||
+                      event.metaKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      event.button !== 0
+                    )
+                      return;
+                    if (pin.targetKind === 'folder') {
                       event.preventDefault();
                       files.openFolder(pin.targetId);
-                      onNavigate?.();
                     }
+                    setCompactOpen(false);
+                    onNavigate?.();
                   }}
                 >
                   <span className="min-w-0 flex-1 truncate">{rowLabel}</span>
@@ -123,6 +136,34 @@ export function PinnedLinks({
           );
         })}
       </ul>
+    </>
+  );
+  return (
+    <>
+      {compact ? (
+        <div className="flex justify-center">
+          <PopoverCard
+            title={t('files.navigation.pins')}
+            triggerLabel={t('files.navigation.pins')}
+            triggerIcon={<PinIcon className="size-5" aria-hidden="true" />}
+            closeLabel={t('files.close')}
+            isOpen={compactOpen}
+            onOpenChange={setCompactOpen}
+            size="comfortable"
+            headerAction={manage}
+          >
+            {links}
+          </PopoverCard>
+        </div>
+      ) : (
+        <section className="mt-1 space-y-1 px-2 text-sm" aria-label={t('files.navigation.pins')}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold text-ink-muted">{t('files.navigation.pins')}</h2>
+            {manage}
+          </div>
+          {links}
+        </section>
+      )}
       {managing ? (
         <DialogSurface
           triggerLabel={t('files.navigation.manage')}
@@ -195,7 +236,7 @@ export function PinnedLinks({
           </div>
         </DialogSurface>
       ) : null}
-    </section>
+    </>
   );
 }
 

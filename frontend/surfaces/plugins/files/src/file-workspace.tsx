@@ -73,6 +73,7 @@ import { FileLink } from './file-link';
 import { FileCategoryMenu } from './file-categories';
 import { fileCategoryKeys } from './file-category-keys';
 import { PinnedLinks } from './pinned-links';
+import { useSearchDraft } from './use-search-draft';
 import { useReaderWorkspace } from './reader-workspace-context';
 import type { CreateAction } from './workspace-create';
 import type { TrashPurgeSelection } from '../../../src/files/trash-purge';
@@ -122,7 +123,6 @@ export function FileWorkspace({
       }
     }),
     [sidebarSettings, setSidebarSettings] = useState(sidebarPreference.preferences),
-    [searchDraft, setSearchDraft] = useState<{ scope: string; value: string }>(),
     [tray, setTray] = useState<string | null>(null);
   const [create, setCreate] = useState<{
     action: CreateAction;
@@ -200,9 +200,10 @@ export function FileWorkspace({
     [t],
   );
   const scope = pathname + JSON.stringify(query);
-  const search =
-    searchDraft?.scope === scope ? searchDraft.value : isFiles ? (query.search ?? '') : '';
-  const setSearch = (value: string) => setSearchDraft({ scope, value });
+  const [search, setSearch, resetSearch] = useSearchDraft(
+    scope,
+    isFiles ? (query.search ?? '') : '',
+  );
   useEffect(() => {
     const controller = new AbortController();
     void port
@@ -471,11 +472,14 @@ export function FileWorkspace({
             })}
           </section>
         ))}
-        {!rail ? (
-          <div data-file-pins-region className={mobile ? 'pt-3 pb-2' : 'pt-2 pb-1'}>
-            <PinnedLinks currentParent={directoryParent} refreshKey={revision} onNavigate={close} />
-          </div>
-        ) : null}
+        <div data-file-pins-region className={mobile ? 'pt-3 pb-2' : 'pt-2 pb-1'}>
+          <PinnedLinks
+            compact={rail}
+            currentParent={directoryParent}
+            refreshKey={revision}
+            onNavigate={close}
+          />
+        </div>
       </nav>
       {!rail ? (
         <section
@@ -574,6 +578,7 @@ export function FileWorkspace({
     >
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <ExplorerNavigation
+          desktop={desktopNavigation}
           collapsed={collapsed}
           onFocusFiles={port.focusFiles}
           open={mobileNavigationOpen}
@@ -617,14 +622,15 @@ export function FileWorkspace({
                     aria-label={t('files.search')}
                     className="flex min-w-0 flex-1 items-center gap-1.5 md:max-w-lg"
                     onKeyDownCapture={(event) => {
-                      if (event.key === 'Escape') {
+                      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                         event.preventDefault();
-                        setSearch(isFiles ? (query.search ?? '') : '');
+                        resetSearch();
                         port.focusFiles();
                       }
                     }}
                     onSubmit={(event) => {
                       event.preventDefault();
+                      resetSearch();
                       port.navigate('files', searchQuery(search));
                     }}
                   >
@@ -634,10 +640,10 @@ export function FileWorkspace({
                       submitLabel={t('files.search')}
                       value={search}
                       onValueChange={(nextValue) => {
-                        setSearch(nextValue);
                         if (!nextValue && isFiles && query.search) {
+                          resetSearch();
                           port.navigate('files', searchQuery(''));
-                        }
+                        } else setSearch(nextValue);
                       }}
                     />
                   </form>
