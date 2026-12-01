@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { useFrontendTranslation } from '@neocloud/i18n';
+import { formatNumber, useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextField, TextAreaField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
@@ -9,23 +9,30 @@ import { FilesError, type FilesErrorCode, type PublicFileEntry } from '../../../
 import type { PublicText } from '../../../src/files/sharing';
 import { publicMediaEntry, publicTextEntry } from './public-entry';
 
+const utf8 = new TextEncoder();
+
 export function PublicCreateDialog({
   kind,
   parent,
+  maxWriteBytes,
   onClose,
   onSaved,
 }: Readonly<{
   kind: 'folder' | 'text' | 'markdown';
   parent: string;
+  maxWriteBytes: number;
   onClose(): void;
   onSaved(): void;
 }>) {
   const port = usePublicFiles(),
-    { t } = useFrontendTranslation();
+    { t, locale } = useFrontendTranslation();
   const [name, setName] = useState(''),
     [text, setText] = useState(''),
     [clientKey] = useState(() => port.newClientKey()),
     [failure, setFailure] = useState('');
+  const draftBytes = kind === 'folder' ? 0 : utf8.encode(text).byteLength;
+  const tooLarge = draftBytes > maxWriteBytes;
+  const limit = formatNumber(locale, maxWriteBytes);
   const title = t(
     `publicFiles.collaboration.${kind === 'folder' ? 'newFolder' : kind === 'text' ? 'newText' : 'newMarkdown'}`,
   );
@@ -40,9 +47,10 @@ export function PublicCreateDialog({
       }}
       cancelLabel={t('publicFiles.collaboration.cancel')}
       confirmLabel={t('publicFiles.collaboration.save')}
-      confirmDisabled={!name.trim()}
+      confirmDisabled={!name.trim() || tooLarge}
       failureMessage={failure}
       onConfirm={async () => {
+        if (tooLarge) throw new FilesError('large');
         try {
           if (kind === 'folder') await port.createFolder(parent, name);
           else await port.createText({ parentId: parent, name, text, clientKey });
@@ -69,6 +77,15 @@ export function PublicCreateDialog({
             label={t('publicFiles.collaboration.text')}
             value={text}
             rows={10}
+            hint={t('publicFiles.collaboration.textWriteLimit', { limit })}
+            {...(tooLarge
+              ? {
+                  error: t('publicFiles.collaboration.textWriteTooLarge', {
+                    bytes: formatNumber(locale, draftBytes),
+                    limit,
+                  }),
+                }
+              : {})}
             onChange={(event) => setText(event.target.value)}
           />
         ) : null}
@@ -80,18 +97,20 @@ export function PublicCreateDialog({
 export function PublicPreviewDialog({
   entry,
   edit,
-  maxBytes,
+  maxPreviewBytes,
+  maxWriteBytes,
   onClose,
   onSaved,
 }: Readonly<{
   entry: PublicFileEntry;
   edit: boolean;
-  maxBytes: number;
+  maxPreviewBytes: number;
+  maxWriteBytes: number;
   onClose(): void;
   onSaved(): void;
 }>) {
   const port = usePublicFiles(),
-    { t } = useFrontendTranslation();
+    { t, locale } = useFrontendTranslation();
   const textEntry = publicTextEntry(entry);
   const [content, setContent] = useState<{
     latest: PublicText;
@@ -134,6 +153,9 @@ export function PublicPreviewDialog({
   }, [port, entry, readAttempt, textEntry]);
 
   const requiresRead = failure?.operation === 'read' || failure?.code === 'conflict';
+  const draftBytes = edit && textEntry && content ? utf8.encode(content.draft.text).byteLength : 0;
+  const tooLarge = draftBytes > maxWriteBytes;
+  const limit = formatNumber(locale, maxWriteBytes);
   const comparison =
     edit && content && content.latest.entry.contentRevision !== content.draft.revision
       ? content.latest
@@ -148,6 +170,7 @@ export function PublicPreviewDialog({
   };
   const save = async () => {
     if (active.current || loading || requiresRead || !content) throw new FilesError('canceled');
+    if (tooLarge) throw new FilesError('large');
     active.current = true;
     setSaving(true);
     setFailure(undefined);
@@ -182,7 +205,7 @@ export function PublicPreviewDialog({
                 ? 'publicFiles.collaboration.replaceLatest'
                 : 'publicFiles.collaboration.save',
             ),
-            confirmDisabled: loading || saving || requiresRead || !content,
+            confirmDisabled: loading || saving || requiresRead || !content || tooLarge,
             onConfirm: save,
           }
         : {})}
@@ -205,6 +228,15 @@ export function PublicPreviewDialog({
               value={content.draft.text}
               disabled={loading || saving}
               rows={14}
+              hint={t('publicFiles.collaboration.textWriteLimit', { limit })}
+              {...(tooLarge
+                ? {
+                    error: t('publicFiles.collaboration.textWriteTooLarge', {
+                      bytes: formatNumber(locale, draftBytes),
+                      limit,
+                    }),
+                  }
+                : {})}
               onChange={(event) => {
                 const text = event.target.value;
                 if (active.current) return;
@@ -220,7 +252,7 @@ export function PublicPreviewDialog({
           <FileMedia
             entry={entry}
             mode="preview"
-            maxBytes={maxBytes}
+            maxBytes={maxPreviewBytes}
             labels={{
               loading: t('publicFiles.collaboration.mediaLoading'),
               unsupported: t('publicFiles.collaboration.mediaUnsupported'),

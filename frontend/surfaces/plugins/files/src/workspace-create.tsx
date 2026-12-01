@@ -5,6 +5,7 @@ import { DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { TextField } from '@neocloud/ui-adapter/form-field';
 import { FilesError, type FileListing, type UploadCandidate } from '../../../src/files/model';
 import { formatFileBytes } from '../../../src/files/format';
+import { textWriteLimit } from '../../../src/files/text-limits';
 import { useFiles, useTransfers } from '../../../src/files/runtime';
 import type { CreationTemplate } from '../../../src/files/file-applications';
 import { TextDialog } from './text-dialog';
@@ -33,7 +34,11 @@ export function WorkspaceCreate({
     [listing, setListing] = useState<FileListing>(),
     [failure, setFailure] = useState(''),
     [name, setName] = useState(''),
-    [editorTarget, setEditorTarget] = useState<{ parent: string; maxBytes: number }>();
+    [editorTarget, setEditorTarget] = useState<{
+      parent: string;
+      maxBytes: number;
+      maxWriteBytes: number;
+    }>();
   const transitioning = useRef(false);
   // 对话框仍拥有候选，enqueue完成接管后关闭；取消或换账号释放句柄。
   useEffect(
@@ -63,6 +68,7 @@ export function WorkspaceCreate({
         <DrawioDialog
           request={{ parentId: editorTarget.parent, extension: template?.extension ?? 'drawio' }}
           maxBytes={editorTarget.maxBytes}
+          maxWriteBytes={editorTarget.maxWriteBytes}
           onClose={onClose}
           onSaved={() => onChanged(false)}
         />
@@ -73,6 +79,7 @@ export function WorkspaceCreate({
       <TextDialog
         request={{ mode: action, parentId: editorTarget.parent, ...(template ? { template } : {}) }}
         maxBytes={editorTarget.maxBytes}
+        maxWriteBytes={editorTarget.maxWriteBytes}
         onClose={onClose}
         onSaved={() => onChanged(false)}
       />
@@ -104,7 +111,11 @@ export function WorkspaceCreate({
             onChanged(false);
           } else if (action === 'text' || action === 'markdown' || action === 'drawio') {
             transitioning.current = true;
-            setEditorTarget({ parent, maxBytes: listing.maxTextBytes });
+            setEditorTarget({
+              parent,
+              maxBytes: listing.maxTextBytes,
+              maxWriteBytes: textWriteLimit(listing),
+            });
           } else {
             const chosen =
               candidates ??

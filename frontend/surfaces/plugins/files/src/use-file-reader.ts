@@ -24,6 +24,7 @@ import { useReaderWorkspace } from './reader-workspace-context';
 export function useFileReader({
   scope,
   entries,
+  maxFileBytes,
   maxMediaBytes,
   maxTextBytes,
   pdfReaderLimits,
@@ -31,6 +32,7 @@ export function useFileReader({
 }: {
   scope: string;
   entries: readonly FileEntry[];
+  maxFileBytes: number | undefined;
   maxMediaBytes: number | undefined;
   maxTextBytes: number | undefined;
   pdfReaderLimits: FileDocumentProps['limits'] | undefined;
@@ -96,6 +98,7 @@ export function useFileReader({
         entry,
         application,
         {
+          maxFileBytes,
           maxMediaBytes,
           maxTextBytes,
           pdfReader: pdfReaderLimits,
@@ -108,6 +111,7 @@ export function useFileReader({
     },
     [
       entries,
+      maxFileBytes,
       maxMediaBytes,
       maxTextBytes,
       onNotice,

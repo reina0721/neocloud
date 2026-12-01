@@ -28,12 +28,14 @@ type Request = Readonly<
 export function TextDialog({
   request,
   maxBytes,
+  maxWriteBytes,
   onClose,
   onSaved,
   onDownload,
 }: Readonly<{
   request: Request;
   maxBytes: number;
+  maxWriteBytes: number;
   onClose: () => void;
   onSaved: () => void;
   onDownload?: () => void;
@@ -125,6 +127,7 @@ export function TextDialog({
   const writeText =
     decoded && decoded.lineEnding !== '\n' ? text.replaceAll('\n', decoded.lineEnding) : text;
   const length = port.textBytes(writeText);
+  const overWriteLimit = length > maxWriteBytes;
   const dirty = text !== original || (request.mode !== 'edit' && name.trim() !== '');
   const readOnly = request.mode === 'edit' && !markdown && !textEditable;
   const convertsEncoding = decoded !== undefined && decoded.encoding !== 'utf-8';
@@ -220,7 +223,7 @@ export function TextDialog({
         !!loadFailure ||
         decodeFailed ||
         imagePending ||
-        length > maxBytes ||
+        overWriteLimit ||
         (request.mode === 'edit' ? !snapshot || (!dirty && !convertsEncoding) : !name.trim())
       }
       {...(failure
@@ -233,6 +236,7 @@ export function TextDialog({
         setFailure('');
         setSaving(true);
         try {
+          if (overWriteLimit) throw new FilesError('large');
           if (request.mode === 'edit') {
             if (!snapshot) throw new FilesError('unavailable');
             await port.replaceText(snapshot.id, snapshot.contentRevision, writeText);
@@ -377,9 +381,9 @@ export function TextDialog({
               : 'Decoding failed. The editor retains the previous content.'}
           </p>
         ) : null}
-        {length > maxBytes || (!readOnly && (dirty || request.mode !== 'edit')) ? (
-          <p className={length > maxBytes ? 'text-sm text-danger' : 'text-xs text-ink-muted'}>
-            {`${formatFileBytes(length)} / ${formatFileBytes(maxBytes)}`}
+        {!readOnly && (overWriteLimit || dirty || request.mode !== 'edit') ? (
+          <p className={overWriteLimit ? 'text-sm text-danger' : 'text-xs text-ink-muted'}>
+            {`${formatFileBytes(length)} / ${formatFileBytes(maxWriteBytes)}`}
           </p>
         ) : null}
       </div>

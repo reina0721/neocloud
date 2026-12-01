@@ -16,6 +16,7 @@ import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { Cloud, FileGlyph, Search } from '../../../src/files/icons';
 import { usePublicFiles } from '../../../src/files/runtime';
 import { formatFileBytes } from '../../../src/files/format';
+import { textWriteLimit } from '../../../src/files/text-limits';
 import {
   FilesError,
   type FilesErrorCode,
@@ -692,6 +693,7 @@ export function PublicSharePage() {
                 <PublicCreateDialog
                   kind={creating}
                   parent={parent}
+                  maxWriteBytes={textWriteLimit(limits)}
                   onClose={() => setCreating(undefined)}
                   onSaved={saved}
                 />
@@ -701,7 +703,8 @@ export function PublicSharePage() {
                   key={preview.entry.id}
                   entry={preview.entry}
                   edit={preview.edit}
-                  maxBytes={limits.maxPreviewBytes}
+                  maxPreviewBytes={limits.maxPreviewBytes}
+                  maxWriteBytes={textWriteLimit(limits)}
                   onClose={() => setPreview(undefined)}
                   onSaved={saved}
                 />

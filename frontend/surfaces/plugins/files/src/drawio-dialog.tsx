@@ -7,6 +7,7 @@ import { TextField } from '@neocloud/ui-adapter/form-field';
 import { ReaderSurface } from './reader-surface';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { fileApplicationDevice } from '../../../src/files/file-applications';
+import { formatFileBytes } from '../../../src/files/format';
 import { FilesError, type FileEntry } from '../../../src/files/model';
 import { useDrawioEndpoint, useFiles, useReaderDraftAutosave } from '../../../src/files/runtime';
 import { useReaderSurface } from './reader-surface-context';
@@ -23,11 +24,13 @@ export type DrawioRequest = { entry: FileEntry } | { parentId: string; extension
 export default function DrawioDialog({
   request,
   maxBytes,
+  maxWriteBytes,
   onClose,
   onSaved,
 }: {
   request: DrawioRequest;
   maxBytes: number;
+  maxWriteBytes: number;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -202,7 +205,8 @@ export default function DrawioDialog({
       requestClose(message.modified);
     } else if (loaded.current && 'xml' in message) {
       const { xml } = message;
-      const tooLarge = port.textBytes(xml) > maxBytes;
+      const size = port.textBytes(xml);
+      const tooLarge = size > maxBytes;
       if (!tooLarge && !validDrawioXML(xml)) {
         setFailure(invalidXML);
         return;
@@ -210,7 +214,9 @@ export default function DrawioDialog({
       workingXML.current = xml;
       const changed = xml !== savedXML.current;
       setDraft(changed ? xml : undefined);
-      if (tooLarge) setFailure(t('files.errors.large'));
+      if (message.event === 'save' && changed && size > maxWriteBytes)
+        setFailure(t('files.textSaveLimit', { size: formatFileBytes(maxWriteBytes) }));
+      else if (tooLarge) setFailure(t('files.errors.large'));
       else if (message.event === 'save') {
         if (changed) void persist(xml, message.exit);
         else if (message.exit) requestClose(false);

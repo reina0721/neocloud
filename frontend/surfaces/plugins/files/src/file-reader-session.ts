@@ -4,6 +4,7 @@ import { isPDFDocument, type FileDocumentProps } from '../../../src/files/pdf-co
 import { isEpubDocument } from '../../../src/files/epub-contract';
 import { isMarkdownFile } from '../../../src/files/markdown';
 import { fileIconExtension } from '../../../src/files/icon-rules';
+import { textWriteLimit } from '../../../src/files/text-limits';
 import {
   isTextPreview,
   fileApplicationChoice,
@@ -67,8 +68,8 @@ export type MediaReaderSession = {
 /** 阅读会话只允许一个应用；预算与文件快照属于会话，不随列表刷新改变。 */
 export type FileReaderSession =
   | ({ kind: 'selecting'; scope: string; visible: boolean } & FileApplicationPicker)
-  | { kind: 'text'; request: TextRequest; maxBytes: number }
-  | { kind: 'drawio'; request: DrawioRequest; maxBytes: number }
+  | { kind: 'text'; request: TextRequest; maxBytes: number; maxWriteBytes: number }
+  | { kind: 'drawio'; request: DrawioRequest; maxBytes: number; maxWriteBytes: number }
   | ({ kind: 'pdf' } & Pick<FileDocumentProps, 'entry' | 'limits' | 'initialPosition'>)
   | { kind: 'epub'; entry: FileEntry }
   | { kind: 'archive'; entry: FileEntry }
@@ -78,6 +79,7 @@ export type FileReaderSession =
 export type OpenReaderSession = Exclude<FileReaderSession, { kind: 'selecting' }>;
 export type ReaderApplication = FileApplicationID | WebFileApplicationItem;
 export type ReaderLimits = Readonly<{
+  maxFileBytes: number | undefined;
   maxTextBytes: number | undefined;
   maxMediaBytes: number | undefined;
   pdfReader: FileDocumentProps['limits'] | undefined;
@@ -134,26 +136,30 @@ export function makeReaderSession(
     case 'pdf':
       return limits.pdfReader ? { kind: 'pdf', entry, limits: limits.pdfReader } : undefined;
     case 'drawio':
-      return limits.maxTextBytes !== undefined && entry.trashedAt === null
-        ? { kind: 'drawio', request: { entry }, maxBytes: limits.maxTextBytes }
-        : undefined;
     case 'markdown':
-    case 'text':
-      return limits.maxTextBytes === undefined
-        ? undefined
-        : {
-            kind: 'text',
-            request: {
-              mode: 'edit',
-              entry,
-              ...(options.plainEdit
-                ? {}
-                : application === 'markdown'
-                  ? { reading: true }
-                  : { code: true }),
-            },
-            maxBytes: limits.maxTextBytes,
-          };
+    case 'text': {
+      const { maxFileBytes, maxTextBytes } = limits;
+      if (maxTextBytes === undefined || maxFileBytes === undefined) return undefined;
+      const maxWriteBytes = textWriteLimit({ maxFileBytes, maxTextBytes });
+      if (application === 'drawio')
+        return entry.trashedAt === null
+          ? { kind: 'drawio', request: { entry }, maxBytes: maxTextBytes, maxWriteBytes }
+          : undefined;
+      return {
+        kind: 'text',
+        request: {
+          mode: 'edit',
+          entry,
+          ...(options.plainEdit
+            ? {}
+            : application === 'markdown'
+              ? { reading: true }
+              : { code: true }),
+        },
+        maxBytes: maxTextBytes,
+        maxWriteBytes,
+      };
+    }
     default:
       return limits.maxMediaBytes === undefined
         ? undefined

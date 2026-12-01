@@ -11,6 +11,9 @@ export const zhPublicCollaboration = {
   uploadLocation: '文件将保存到当前分享目录。',
   name: '名称',
   text: '文字内容',
+  textWriteLimit: '正文最多可保存 {{limit}} 个 UTF-8 字节。',
+  textWriteTooLarge:
+    '当前正文有 {{bytes}} 个 UTF-8 字节，超过 {{limit}} 字节的上限。请缩短后保存。',
   save: '保存',
   confirm: '确定',
   cancel: '取消',
@@ -97,6 +100,9 @@ export const enPublicCollaboration = {
   uploadLocation: 'Files will be saved in the current shared folder.',
   name: 'Name',
   text: 'Text content',
+  textWriteLimit: 'Save up to {{limit}} UTF-8 bytes of text.',
+  textWriteTooLarge:
+    'This text is {{bytes}} UTF-8 bytes, above the {{limit}}-byte limit. Shorten it before saving.',
   save: 'Save',
   confirm: 'Confirm',
   cancel: 'Cancel',

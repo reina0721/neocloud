@@ -723,6 +723,7 @@ export function FilesPage({
   const reader = useFileReader({
     scope: JSON.stringify([parent, category, trash, search, filterKey, page, numbered, cursor]),
     entries: visibleItems,
+    maxFileBytes: listing?.maxFileBytes,
     maxMediaBytes,
     maxTextBytes: listing?.maxTextBytes,
     pdfReaderLimits: listing?.pdfReader,
@@ -763,6 +764,7 @@ export function FilesPage({
     route: previewRoute,
     entries: visibleItems,
     limits: {
+      maxFileBytes: listing?.maxFileBytes,
       maxMediaBytes,
       maxTextBytes: listing?.maxTextBytes,
       pdfReader: listing?.pdfReader,

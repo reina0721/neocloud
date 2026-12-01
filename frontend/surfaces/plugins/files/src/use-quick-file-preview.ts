@@ -158,7 +158,9 @@ export function useQuickFilePreview({
       const [detail, policy, budgets] = await Promise.all([
         port.detail(input.fileId, signal),
         port.readActiveFileApplications(signal),
-        limits.maxTextBytes === undefined || limits.maxMediaBytes === undefined
+        limits.maxFileBytes === undefined ||
+        limits.maxTextBytes === undefined ||
+        limits.maxMediaBytes === undefined
           ? readReaderLimits(port, signal)
           : limits,
       ]);
