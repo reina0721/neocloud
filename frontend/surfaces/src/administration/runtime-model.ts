@@ -138,7 +138,7 @@ export type RuntimePort = Readonly<{
   probe(kind: 'readiness' | 'liveness', signal?: AbortSignal): Promise<RuntimeProbe>;
   maintenanceAccess(signal?: AbortSignal): Promise<MaintenanceAccess>;
   nativeUpdate(signal?: AbortSignal): Promise<NativeUpdateAccess>;
-  startNativeUpdate(action: NativeUpdateJob['action']): Promise<NativeUpdateJob>;
+  startNativeUpdate(action: NativeUpdateJob['action'], target?: string): Promise<NativeUpdateJob>;
   cancelNativeUpdate(): Promise<void>;
   build(signal?: AbortSignal): Promise<RuntimeBuild>;
   latestRelease(signal?: AbortSignal): Promise<ReleaseCatalog>;

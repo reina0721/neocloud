@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
+import { TextField } from '@neocloud/ui-adapter/form-field';
 import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import {
@@ -14,6 +15,7 @@ import {
 import { GitHubReleaseSection } from './github-release-section';
 
 type Intent = 'apply' | 'rollback' | 'cancel';
+const releaseTagPattern = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 
 export function NativeUpdateControls({
   initial,
@@ -22,6 +24,7 @@ export function NativeUpdateControls({
   const { t } = useFrontendTranslation();
   const [status, setStatus] = useState(initial);
   const [intent, setIntent] = useState<Intent>();
+  const [target, setTarget] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [waitingForStatus, setWaitingForStatus] = useState(false);
   const [statusStale, setStatusStale] = useState(false);
@@ -90,9 +93,11 @@ export function NativeUpdateControls({
     rollback: !blocked && !running && status.canRollback,
     cancel: !blocked && running && status.canCancel,
   };
+  const targetTag = target.trim();
+  const invalidTarget = intent === 'apply' && !!targetTag && !releaseTagPattern.test(targetTag);
 
   async function confirm() {
-    if (!intent || !allowed[intent]) return;
+    if (!intent || !allowed[intent] || invalidTarget) return;
     // Status read before a write cannot confirm whether the write took effect.
     statusReader.current?.abort();
     setSubmitting(true);
@@ -100,7 +105,10 @@ export function NativeUpdateControls({
       if (intent === 'cancel') {
         await runtime.cancelNativeUpdate();
       } else {
-        const job = await runtime.startNativeUpdate(intent);
+        const job = await runtime.startNativeUpdate(
+          intent,
+          intent === 'apply' && targetTag ? targetTag : undefined,
+        );
         setStatus((current) => ({ ...current, job }));
       }
       setIntent(undefined);
@@ -173,7 +181,10 @@ export function NativeUpdateControls({
               size="sm"
               variant="secondary"
               disabled={!allowed.apply}
-              onPress={() => setIntent('apply')}
+              onPress={() => {
+                setTarget('');
+                setIntent('apply');
+              }}
             >
               {labels.apply}
             </Action>
@@ -203,14 +214,26 @@ export function NativeUpdateControls({
               triggerLabel={labels[intent]}
               description={t(`systemUpdate.native.confirm.${intent}`)}
               impact={
-                <>
+                <div className="space-y-2">
                   <p>{versions}</p>
                   {statusStale ? <p role="status">{t('systemUpdate.native.statusStale')}</p> : null}
-                </>
+                  {intent === 'apply' ? (
+                    <TextField
+                      label={t('systemUpdate.native.targetTag')}
+                      hint={t('systemUpdate.native.targetHint')}
+                      {...(invalidTarget ? { error: t('systemUpdate.native.targetInvalid') } : {})}
+                      value={target}
+                      maxLength={30}
+                      autoComplete="off"
+                      disabled={submitting}
+                      onChange={(event) => setTarget(event.target.value)}
+                    />
+                  ) : null}
+                </div>
               }
               cancelLabel={t('systemUpdate.native.dismiss')}
               confirmLabel={labels[intent]}
-              confirmDisabled={!allowed[intent]}
+              confirmDisabled={!allowed[intent] || invalidTarget}
               failureMessage={t('systemUpdate.native.submitFailed')}
               onOpenChange={(open) => {
                 if (!open) setIntent(undefined);

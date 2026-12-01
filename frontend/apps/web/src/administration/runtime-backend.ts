@@ -111,13 +111,13 @@ export function createRuntimePort(
           throw error;
         }
       }, signal),
-    startNativeUpdate: (action) =>
+    startNativeUpdate: (action, target) =>
       owned(async () =>
         parse(
           nativeUpdateJobSchema,
           await consoleTransport(nativeUpdatePath + '/jobs', {
             method: 'POST',
-            body: { action },
+            body: target ? { action, target } : { action },
           }),
         ),
       ),

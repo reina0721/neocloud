@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import {
   accountPreferencesSchema,
+  managedAccountSessionPageSchema,
+  managedAccountSessionQuerySchema,
+  managedAccountSessionRevokeSchema,
   profileSchema,
   securityAuditPageSchema,
   organizationItemSchema,
@@ -14,6 +17,7 @@ import {
   passwordPolicySchema,
   type AdministrationPort,
 } from '@neocloud/surface/administration';
+import { identifierSchema } from '@neocloud/surface/identity';
 import { refreshServerNavigation } from '../state/use-server-navigation';
 import { createJsonClient, ApiError } from '../api/json-client';
 import { createRuntimePort, readRuntimeInformation } from './runtime-backend';
@@ -74,13 +78,20 @@ export function createAdministrationPort(
   ) {
     return json(path, { method, body, ...(headers ? { headers } : {}) });
   }
-  async function securityOperation<T>(operation: () => Promise<T>): Promise<T> {
+  async function securityOperation<T>(
+    operation: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const owner = currentUserId?.();
+    signal?.throwIfAborted();
     try {
-      return await operation();
+      const value = await operation();
+      signal?.throwIfAborted();
+      return value;
     } catch (error) {
       if (currentUserId && (!owner || owner !== currentUserId()))
         throw new IdentityError('unauthenticated');
+      signal?.throwIfAborted();
       if (error instanceof z.ZodError) throw new IdentityError('protocol');
       if (!(error instanceof ApiError)) throw error;
       if (error.code === 'network' || error.code === 'timeout' || error.code === 'protocol')
@@ -325,6 +336,42 @@ export function createAdministrationPort(
           { 'If-Match': '"' + String(version) + '"' },
         );
       }),
+    accountSessions: {
+      list: (accountId, query, signal) =>
+        securityOperation(async () => {
+          const request = managedAccountSessionQuerySchema.safeParse(query);
+          if (!identifierSchema.safeParse(accountId).success || !request.success)
+            throw new IdentityError('validation');
+          const { offset, limit, status } = request.data;
+          const params = new URLSearchParams({
+            accountId,
+            offset: String(offset),
+            limit: String(limit),
+            status,
+          });
+          const page = managedAccountSessionPageSchema.parse(
+            await json(`${native}/iam/sessions?${params}`, signal ? { signal } : {}),
+          );
+          if (
+            page.offset !== offset ||
+            page.limit !== limit ||
+            page.items.length > limit ||
+            page.items.some((item) => item.accountId !== accountId) ||
+            new Set(page.items.map((item) => item.idHash)).size !== page.items.length
+          )
+            throw new IdentityError('protocol');
+          return page;
+        }, signal),
+      revoke: (accountId, idHashes) =>
+        securityOperation(async () => {
+          const request = managedAccountSessionRevokeSchema.safeParse({ idHashes });
+          if (!identifierSchema.safeParse(accountId).success || !request.success)
+            throw new IdentityError('validation');
+          const params = new URLSearchParams({ accountId });
+          if ((await write(`${native}/iam/sessions/revoke?${params}`, request.data)) !== null)
+            throw new IdentityError('protocol');
+        }),
+    },
     beginArchive: async () =>
       z.object({ confirmationId: z.string() }).parse(await write(`${native}/iam/self/archive`))
         .confirmationId,

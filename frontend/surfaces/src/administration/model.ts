@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { identifierSchema } from '../identity/model';
 import type { RuntimePort } from './runtime-model';
 
 const id = z.string().min(1).max(100);
@@ -131,6 +132,38 @@ export const securityAuditPageSchema = z.object({
 });
 export type SecurityAuditPage = z.infer<typeof securityAuditPageSchema>;
 
+const managedAccountSessionIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
+const sessionTimeSchema = z.string().datetime({ offset: true });
+const managedAccountSessionSchema = z.object({
+  idHash: managedAccountSessionIdSchema,
+  accountId: identifierSchema,
+  createdAt: sessionTimeSchema,
+  lastSeenAt: sessionTimeSchema,
+  idleExpiresAt: sessionTimeSchema,
+  absoluteExpiresAt: sessionTimeSchema,
+  revokedAt: sessionTimeSchema.optional(),
+});
+export type ManagedAccountSession = z.infer<typeof managedAccountSessionSchema>;
+
+const managedAccountSessionPaginationSchema = z.object({
+  offset: z.number().int().nonnegative(),
+  limit: z.number().int().min(1).max(100),
+});
+export const managedAccountSessionQuerySchema = managedAccountSessionPaginationSchema.extend({
+  status: z.enum(['all', 'active', 'revoked']),
+});
+export type ManagedAccountSessionQuery = z.infer<typeof managedAccountSessionQuerySchema>;
+
+export const managedAccountSessionPageSchema = managedAccountSessionPaginationSchema.extend({
+  items: z.array(managedAccountSessionSchema),
+  total: z.number().int().nonnegative(),
+});
+export type ManagedAccountSessionPage = z.infer<typeof managedAccountSessionPageSchema>;
+
+export const managedAccountSessionRevokeSchema = z.object({
+  idHashes: z.array(managedAccountSessionIdSchema).min(1),
+});
+
 export const profileSchema = z.object({
   nickname: z.string().max(64),
   bio: z.string().max(2048),
@@ -232,6 +265,14 @@ export interface AdministrationPort {
   permissions(): Promise<readonly Permission[]>;
   archiveAccount(id: string, version: number): Promise<void>;
   resetPassword(id: string, password: string, version: number): Promise<void>;
+  accountSessions: {
+    list(
+      accountId: string,
+      query: ManagedAccountSessionQuery,
+      signal?: AbortSignal,
+    ): Promise<ManagedAccountSessionPage>;
+    revoke(accountId: string, idHashes: readonly string[]): Promise<void>;
+  };
   beginArchive(): Promise<string>;
   confirmArchive(confirmationId: string): Promise<void>;
   readonly runtime: RuntimePort;

@@ -31,6 +31,7 @@ import {
 } from '../../../src/identity/query-state';
 import { useAdministration } from '../../../src/administration/context';
 import { AccountAdministrationActions } from './account-administration-actions';
+import { AccountSessionsSection } from './account-sessions-section';
 
 type AccessIntent = Readonly<{ user: DirectoryUser }> &
   (
@@ -598,6 +599,23 @@ export function UserDetailPage({
               });
             }}
           />
+          {administration &&
+          data.user.id !== data.access.user.id &&
+          data.access.nativePermissions?.includes('iam:account:self:read') &&
+          data.access.nativePermissions.includes('iam:session:read') ? (
+            <AccountSessionsSection
+              key={`${data.access.user.id}:${data.user.id}:${data.user.version}`}
+              port={administration}
+              accountId={data.user.id}
+              accountLabel={data.user.email}
+              canRevoke={
+                !query.loading &&
+                data.user.status === 'active' &&
+                data.access.nativePermissions.includes('iam:session:revoke')
+              }
+              timestamp={timestamp}
+            />
+          ) : null}
           {administration && data.access.nativePermissions?.includes('iam:account:write') ? (
             <AccountAdministrationActions
               key={`${data.user.id}:${data.user.version}`}

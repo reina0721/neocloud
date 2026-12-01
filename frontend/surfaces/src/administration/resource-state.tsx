@@ -30,7 +30,7 @@ export function BackendOnly({ children }: Readonly<{ children: ReactNode }>) {
   );
 }
 
-export function useRemote<T>(load: () => Promise<T>) {
+export function useRemote<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [revision, setRevision] = useState(0);
   const [settled, setSettled] = useState<{
     load: typeof load;
@@ -39,18 +39,16 @@ export function useRemote<T>(load: () => Promise<T>) {
     error: unknown;
   }>();
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const value = await load();
-        if (active) setSettled({ load, revision, value, error: null });
+        const value = await load(controller.signal);
+        if (!controller.signal.aborted) setSettled({ load, revision, value, error: null });
       } catch (error) {
-        if (active) setSettled({ load, revision, value: null, error });
+        if (!controller.signal.aborted) setSettled({ load, revision, value: null, error });
       }
     })();
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [load, revision]);
   const current = settled?.load === load && settled.revision === revision;
   return {

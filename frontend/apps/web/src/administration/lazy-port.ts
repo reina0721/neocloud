@@ -52,12 +52,16 @@ export function createLazyAdministrationPort(
     permissions: async () => (await load()).permissions(),
     archiveAccount: async (...args) => (await load()).archiveAccount(...args),
     resetPassword: async (...args) => (await load()).resetPassword(...args),
+    accountSessions: {
+      list: async (...args) => (await load()).accountSessions.list(...args),
+      revoke: async (...args) => (await load()).accountSessions.revoke(...args),
+    },
     beginArchive: async () => (await load()).beginArchive(),
     confirmArchive: async (id) => (await load()).confirmArchive(id),
     runtime: {
       maintenanceAccess: async (signal) => (await load()).runtime.maintenanceAccess(signal),
       nativeUpdate: async (signal) => (await load()).runtime.nativeUpdate(signal),
-      startNativeUpdate: async (action) => (await load()).runtime.startNativeUpdate(action),
+      startNativeUpdate: async (...args) => (await load()).runtime.startNativeUpdate(...args),
       cancelNativeUpdate: async () => (await load()).runtime.cancelNativeUpdate(),
       probe: async (...args) => (await load()).runtime.probe(...args),
       build: async (...args) => (await load()).runtime.build(...args),
