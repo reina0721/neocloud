@@ -29,8 +29,22 @@ export function createBackendAuthService(
       if (!(error instanceof ApiError)) throw new AuthError('unavailable');
       if (error.code === 'limit') throw error;
       if (error.code !== 'http') throw new AuthError(error.code);
-      if (error.status === 401)
+      if (error.status === 401) {
+        if (path === '/auth/logout') {
+          const payload = error.payload;
+          const problem =
+            payload && typeof payload === 'object' && 'error' in payload ? payload.error : null;
+          // IAM confirmed there is no active session to revoke.
+          if (
+            problem &&
+            typeof problem === 'object' &&
+            'code' in problem &&
+            problem.code === 'unauthenticated'
+          )
+            return null;
+        }
         throw new AuthError(path === '/auth/session' ? 'expired' : 'credentials');
+      }
       if (error.status === 429) throw new AuthError('locked');
       if (error.status === 403) throw new AuthError('forbidden');
       if (error.status === 409) throw new AuthError('account-exists');

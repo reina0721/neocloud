@@ -138,21 +138,21 @@ export const enAccess = {
   },
 };
 export const zhPublicAccess = {
-  switchAccount: '返回我的文件切换账号',
+  switchAccount: '退出并切换账号',
   noCreate: '此位置没有创建权限，请选择其他目录。',
   denied: '当前访问者没有此分享的访问权限',
   signIn: '登录后重试',
   signInHint: '此链接未允许匿名访问。登录后将按账号和角色重新判断权限。',
-  deniedHint: '分享拥有者尚未授予当前账号可用能力，可以切换账号后重试。',
+  deniedHint: '分享拥有者尚未授权当前账号。使用其他账号登录后会回到此分享。',
   unauthenticated: '当前登录会话已失效，请重新登录后返回此分享。',
 };
 export const enPublicAccess = {
-  switchAccount: 'Return to my files to switch accounts',
+  switchAccount: 'Sign out and switch accounts',
   noCreate: 'You cannot create items here. Choose another folder.',
   denied: 'This visitor cannot access the share',
   signIn: 'Sign in and retry',
   signInHint: 'Anonymous access is denied. Your account and roles will be checked after sign-in.',
   deniedHint:
-    'The share owner has not granted this account access. You can retry with another account.',
+    'The share owner has not granted this account access. Sign in with another account to return to this share.',
   unauthenticated: 'Your session is no longer valid. Sign in again and return to this share.',
 };

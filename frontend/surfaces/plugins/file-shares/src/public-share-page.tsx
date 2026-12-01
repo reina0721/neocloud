@@ -366,16 +366,18 @@ export function PublicSharePage() {
                   : 'publicFiles.access.deniedHint',
               )}
             />
-            <a
-              href={share.signInRequired ? port.signInHref() : '/home'}
-              className="inline-block rounded-control border border-border px-4 py-2 text-sm"
-            >
-              {t(
-                share.signInRequired
-                  ? 'publicFiles.access.signIn'
-                  : 'publicFiles.access.switchAccount',
-              )}
-            </a>
+            {share.signInRequired ? (
+              <a
+                href={port.signInHref()}
+                className="inline-block rounded-control border border-border px-4 py-2 text-sm"
+              >
+                {t('publicFiles.access.signIn')}
+              </a>
+            ) : port.switchAccount ? (
+              <Action variant="secondary" onPress={port.switchAccount}>
+                {t('publicFiles.access.switchAccount')}
+              </Action>
+            ) : null}
           </section>
         ) : unlockNeedsRecheck ? (
           <StateSurface

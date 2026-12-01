@@ -6,7 +6,7 @@ import { useAuth } from './context';
 import { AuthFrame } from './frame';
 import { AlertTriangle } from 'lucide-react';
 
-export function AuthStatusSurface() {
+export function AuthStatusSurface({ onRetry }: Readonly<{ onRetry?: () => void }>) {
   const auth = useAuth();
   const { t } = useFrontendTranslation();
   const failed = auth.status === 'error';
@@ -26,7 +26,8 @@ export function AuthStatusSurface() {
             announcement="urgent"
             actionLabel={t('auth.retry')}
             onAction={() => {
-              if (auth.failedOperation === 'logout') void auth.logout();
+              if (onRetry) onRetry();
+              else if (auth.failedOperation === 'logout') void auth.logout();
               else void auth.restore();
             }}
           />

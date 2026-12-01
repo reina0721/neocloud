@@ -4,6 +4,7 @@ import {
   createContext,
   createElement,
   useContext,
+  useMemo,
   useSyncExternalStore,
   type ComponentType,
   type ReactNode,
@@ -238,9 +239,19 @@ export function PublicFilesProvider({
   port,
   children,
   media: Media,
-}: Readonly<{ port: PublicFilesPort; children: ReactNode; media: ComponentType<FileMediaProps> }>) {
+  switchAccount,
+}: Readonly<{
+  port: PublicFilesPort;
+  children: ReactNode;
+  media: ComponentType<FileMediaProps>;
+  switchAccount?: PublicFilesPort['switchAccount'];
+}>) {
+  const value = useMemo(
+    () => (switchAccount ? { ...port, switchAccount } : port),
+    [port, switchAccount],
+  );
   return (
-    <PublicContext value={port}>
+    <PublicContext value={value}>
       <MediaContext value={Media}>{children}</MediaContext>
     </PublicContext>
   );

@@ -306,6 +306,7 @@ export const sharedTransferSchema = z.object({
 });
 export type PublicFilesPort = Readonly<{
   signInHref(): string;
+  switchAccount?(): void;
   saveShortcutHref(): string;
   newClientKey(): string;
   metadata(signal?: AbortSignal): Promise<PublicShare>;
