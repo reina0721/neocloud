@@ -476,8 +476,9 @@ expectedVersion)`、`resetPresentation`、`clear`、`clearAll`、`recover`（清
   版本不匹配返回 `conflict` 且不覆盖；损坏记录拒绝静默覆盖。
 - Host 实现：`apps/web/src/state/use-navigation-admin-store.ts`（key
   `neocloud.navigation-admin` v1，localStorage）+ `apps/web/src/host/navigation-admin-port.tsx`。
-- 应用：`useProductNavigation` 在权限过滤前后应用 hidden/order/permission；标题覆盖经
-  `useNavigationLabelOverrides` 同时作用于侧栏、页签标题与命令面板。
+- 应用：`useProductNavigation` 先应用父级覆盖，再按实际分组和菜单过滤可见性。配置分组展示权限后，
+  用户须同时满足分组和组内菜单的展示条件。排序和标题继续应用已保存的覆盖，直接访问由对应路由和服务端判断权限。
+  标题覆盖经 `useNavigationLabelOverrides` 同时作用于侧栏、页签标题与命令面板。
 - Backend 从服务端 `/navigation` 加载呈现覆盖，mock 使用上述本地实现。Host 通过
   `@neocloud/surface/shell/runtime` 的 `ShellNavigationViewProvider` 提供最终只读呈现快照；
   `useShellNavigationView()` 返回 `groups/labels/status/onReload`。管理概览按任务组合已可见的
