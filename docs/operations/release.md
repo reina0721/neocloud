@@ -72,6 +72,8 @@ gh workflow run release.yml --ref "$TARGET_TAG" \
 
 Demo 包公开为 GitHub 预发布并保留通用 latest。公开前后核对通用 latest 仍指向原完整发布。现有完整发布的附件继续用于通用在线安装和各平台部署。Demo 在系统更新中指定目标标签，也可由实例维护者使用原生 `update apply --version <tag>`。宿主仍检查签名、平台和当前版本的兼容清单。
 
+旧版网页若没有发布标签字段，首次过渡可用现有同源系统所有者更新接口提交目标。带所有者会话和 `/api/console/v1/auth/csrf` 提供的 `X-CSRF-Token`，向 `POST /api/console/v1/deployment/native-update/jobs` 提交 `{"action":"apply","target":"vX.Y.Z"}`，收到 202 后在「系统更新」追踪任务状态。发布基线取演示站本次实际运行的版本与完整提交。首个整包生效后，继续用网页的发布标签字段完成后续更新。
+
 Demo 应用换版沿用原托管容器。若需要更换 `neocloud-host` 或基础镜像，使用包含新托管镜像的完整发布和部署手册中的 `update-runtime`。恢复全平台发版时，检查 Demo 和通用最新版各自的前序版本与提交。签名整包目前只绑定一条升级关系。[托管容器说明](neocloud-deployment.md#托管容器)
 
 ## 原生 Go 托管包
