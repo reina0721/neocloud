@@ -19,11 +19,13 @@ function MfaAction({
   onSaved,
   onCodes,
   onEnrollment,
+  onConflict,
 }: Readonly<{
   action: 'begin' | 'confirm' | 'disable';
   onSaved: () => void;
   onCodes: (value: readonly string[]) => void;
   onEnrollment: (value: { secret: string; uri: string } | undefined) => void;
+  onConflict: () => void;
 }>) {
   const port = useRequiredAdministration();
   const { t } = useFrontendTranslation();
@@ -63,6 +65,10 @@ function MfaAction({
           }
           setCode('');
         } catch (error) {
+          if (error instanceof IdentityError && error.code === 'conflict') {
+            onConflict();
+            throw error;
+          }
           setFailure(t('administration.failureDescription'));
           throw error;
         }
@@ -132,6 +138,7 @@ function SecurityContent({
   );
   const [codes, setCodes] = useState<readonly string[]>([]);
   const [enrollment, setEnrollment] = useState<{ secret: string; uri: string }>();
+  const [mfaConflict, setMfaConflict] = useState(false);
   const [archiveFailure, setArchiveFailure] = useState<string>();
   const mfaAction = mfa.value ? 'disable' : enrollment ? 'confirm' : 'begin';
   return (
@@ -141,6 +148,11 @@ function SecurityContent({
         title={t('administration.security')}
         description={t('administration.description')}
       />
+      {canRead && mfaConflict ? (
+        <p role="status" className="text-sm text-ink-muted">
+          {t('administration.mfaStateChanged')}
+        </p>
+      ) : null}
       {canRead ? (
         <RemoteRegion
           {...mfa}
@@ -161,7 +173,16 @@ function SecurityContent({
                   action={mfaAction}
                   onSaved={mfa.reload}
                   onCodes={setCodes}
-                  onEnrollment={setEnrollment}
+                  onEnrollment={(value) => {
+                    setEnrollment(value);
+                    setMfaConflict(false);
+                  }}
+                  onConflict={() => {
+                    setEnrollment(undefined);
+                    setCodes([]);
+                    setMfaConflict(true);
+                    mfa.reload();
+                  }}
                 />
               ) : null}
             </div>

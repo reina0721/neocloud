@@ -108,6 +108,7 @@ export const administrationI18n = {
       recovery: '恢复码仅显示一次，请妥善保存。',
       recoveryTitle: '恢复码',
       mfaStatusFailure: '认证状态未能读取',
+      mfaStateChanged: '认证设置已变化。请核对重新读取后的绑定状态。',
       mfaStatusFailureHint: '请重试查询。已返回的恢复码仍可保存。',
       recoverySaved: '已保存，收起恢复码',
       tokens: 'API 令牌',
@@ -258,6 +259,7 @@ export const administrationI18n = {
       recovery: 'Recovery codes are shown once. Store them securely.',
       recoveryTitle: 'Recovery codes',
       mfaStatusFailure: 'Could not read authentication status',
+      mfaStateChanged: 'Authentication settings changed. Check the refreshed enrollment status.',
       mfaStatusFailureHint:
         'Retry the status check. You can still save any recovery codes already returned.',
       recoverySaved: 'Saved, hide recovery codes',

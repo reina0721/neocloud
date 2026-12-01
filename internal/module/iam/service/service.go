@@ -61,7 +61,8 @@ var (
 	// ErrMFAInvalidCode 表示 TOTP/恢复码校验失败。
 	ErrMFAInvalidCode = errors.New("iam mfa code is invalid")
 	// ErrMFANotBound 表示账号未绑定已确认的 TOTP。
-	ErrMFANotBound = errors.New("iam mfa is not bound")
+	ErrMFANotBound      = errors.New("iam mfa is not bound")
+	ErrMFAStateConflict = errors.New("iam mfa enrollment state changed")
 	// ErrMFAChallengeInvalid 表示 MFA 挑战缺失、过期或尝试超限。
 	ErrMFAChallengeInvalid = errors.New("iam mfa challenge is invalid")
 	// ErrVersionConflict 表示关系替换请求携带的 expected version 已过期，
@@ -548,7 +549,11 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 		resolvedAccountID = account.ID
 		// MFA（078）：账号已绑定并确认 TOTP 时，本步只验证密码，第二步走
 		// mfa-verify（一次性挑战）；未绑定账号直接建立会话。
-		if secret, mfaErr := r.MFASecretByAccount(txCtx, account.ID); mfaErr == nil && secret.Confirmed {
+		secret, mfaErr := r.MFASecretByAccount(txCtx, account.ID)
+		if mfaErr != nil && !repo.IsNotFound(mfaErr) {
+			return mfaErr
+		}
+		if mfaErr == nil && secret.Confirmed {
 			outcome = ErrMFARequired
 			return nil
 		}
@@ -2953,18 +2958,29 @@ type MFAEnrollView struct {
 	URI    string
 }
 
-// BeginMFAEnroll 生成 TOTP 种子与 otpauth URI 并落 pending 记录（未确认）。
+// BeginMFAEnroll 创建或继续待确认登记。已生效的绑定须先通过验证解除。
 func (s *Service) BeginMFAEnroll(ctx context.Context, accountID string) (MFAEnrollView, error) {
-	if err := s.requireAccount(ctx, accountID); err != nil {
-		return MFAEnrollView{}, err
-	}
-	secret, err := totp.GenerateSecret()
-	if err != nil {
-		return MFAEnrollView{}, err
-	}
-	now := s.clock.Now().UTC()
-	err = s.store.Use(ctx, func(r *repo.Unit) error {
-		return r.UpsertMFASecret(ctx, &repo.MFASecretRecord{AccountID: accountID, Secret: secret, CreatedAt: now})
+	var secret string
+	err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+		if err := lockMFAAccount(txCtx, r, accountID); err != nil {
+			return err
+		}
+		current, err := r.MFASecretByAccount(txCtx, accountID)
+		if err == nil {
+			if current.Confirmed {
+				return ErrMFAStateConflict
+			}
+			secret = current.Secret
+			return nil
+		}
+		if !repo.IsNotFound(err) {
+			return err
+		}
+		secret, err = totp.GenerateSecret()
+		if err != nil {
+			return err
+		}
+		return r.CreatePendingMFASecret(txCtx, &repo.MFASecretRecord{AccountID: accountID, Secret: secret, CreatedAt: s.clock.Now().UTC()})
 	})
 	if err != nil {
 		return MFAEnrollView{}, err
@@ -2974,13 +2990,22 @@ func (s *Service) BeginMFAEnroll(ctx context.Context, accountID string) (MFAEnro
 
 // ConfirmMFAEnroll 校验验证码并激活绑定，返回一次性恢复码（明文仅此一次）。
 func (s *Service) ConfirmMFAEnroll(ctx context.Context, accountID, code string) ([]string, error) {
-	now := s.clock.Now().UTC()
 	var recoveryCodes []string
-	err := s.store.Use(ctx, func(r *repo.Unit) error {
-		secret, err := r.MFASecretByAccount(ctx, accountID)
+	err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+		if err := lockMFAAccount(txCtx, r, accountID); err != nil {
+			return err
+		}
+		secret, err := r.MFASecretByAccount(txCtx, accountID)
+		if repo.IsNotFound(err) {
+			return errors.Join(ErrMFAStateConflict, err)
+		}
 		if err != nil {
 			return err
 		}
+		if secret.Confirmed {
+			return ErrMFAStateConflict
+		}
+		now := s.clock.Now().UTC()
 		ok, verifyErr := totp.Validate(secret.Secret, code, now, totp.DefaultWindow)
 		if verifyErr != nil {
 			return verifyErr
@@ -2988,10 +3013,6 @@ func (s *Service) ConfirmMFAEnroll(ctx context.Context, accountID, code string) 
 		if !ok {
 			return ErrMFAInvalidCode
 		}
-		if err := r.ConfirmMFASecret(ctx, accountID, now); err != nil {
-			return err
-		}
-		hashes := make([]string, 0, mfaRecoveryCodeCount)
 		codes := make([]string, 0, mfaRecoveryCodeCount)
 		records := make([]repo.MfaRecoveryCodeRecord, 0, mfaRecoveryCodeCount)
 		for range mfaRecoveryCodeCount {
@@ -3000,10 +3021,16 @@ func (s *Service) ConfirmMFAEnroll(ctx context.Context, accountID, code string) 
 				return generateErr
 			}
 			codes = append(codes, plain)
-			hashes = append(hashes, recoveryCodeHash(plain))
 			records = append(records, repo.MfaRecoveryCodeRecord{AccountID: accountID, CodeHash: recoveryCodeHash(plain)})
 		}
-		if err := r.CreateRecoveryCodes(ctx, records); err != nil {
+		if err := r.ConfirmMFASecret(txCtx, accountID, now); err != nil {
+			return err
+		}
+		// 旧版本可能在待确认记录旁保留上一轮的恢复码。
+		if err := r.DeleteRecoveryCodes(txCtx, accountID); err != nil {
+			return err
+		}
+		if err := r.CreateRecoveryCodes(txCtx, records); err != nil {
 			return err
 		}
 		recoveryCodes = codes
@@ -3018,29 +3045,49 @@ func (s *Service) ConfirmMFAEnroll(ctx context.Context, accountID, code string) 
 
 // DisableMFA 校验验证码或恢复码后解绑 MFA（删除种子与恢复码）。
 func (s *Service) DisableMFA(ctx context.Context, accountID, code string) error {
-	now := s.clock.Now().UTC()
-	err := s.store.Use(ctx, func(r *repo.Unit) error {
-		secret, err := r.MFASecretByAccount(ctx, accountID)
+	err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+		if err := lockMFAAccount(txCtx, r, accountID); err != nil {
+			return err
+		}
+		secret, err := r.MFASecretByAccount(txCtx, accountID)
+		if repo.IsNotFound(err) {
+			return errors.Join(ErrMFAStateConflict, err)
+		}
 		if err != nil {
 			return err
 		}
-		valid, verifyErr := totp.Validate(secret.Secret, code, now, totp.DefaultWindow)
+		valid, verifyErr := totp.Validate(secret.Secret, code, s.clock.Now().UTC(), totp.DefaultWindow)
 		if verifyErr != nil {
 			return verifyErr
 		}
 		if !valid {
 			// 允许使用恢复码解绑（丢失设备场景）。
-			if !s.recoveryCodeValid(ctx, r, accountID, code) {
+			valid, err = s.consumeRecoveryCode(txCtx, r, accountID, code)
+			if err != nil {
+				return err
+			}
+			if !valid {
 				return ErrMFAInvalidCode
 			}
 		}
-		if err := r.DeleteMFASecret(ctx, accountID); err != nil {
+		if err := r.DeleteMFASecret(txCtx, accountID); err != nil {
 			return err
 		}
-		return r.DeleteRecoveryCodes(ctx, accountID)
+		return r.DeleteRecoveryCodes(txCtx, accountID)
 	})
 	s.auditOperation(ctx, "iam.self.mfa.disable", "disable", "mfa", accountID, err)
 	return err
+}
+
+func lockMFAAccount(ctx context.Context, r *repo.Unit, accountID string) error {
+	account, err := r.LockAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if account.Archived || account.Status != string(model.AccountActive) {
+		return ErrAccountDisabled
+	}
+	return nil
 }
 
 // MFABound 判断账号是否已绑定并确认 TOTP。
@@ -3104,32 +3151,50 @@ func (s *Service) VerifyMFAChallenge(ctx context.Context, challengeID, code stri
 	}
 
 	var result Session
-	err := s.store.Use(ctx, func(r *repo.Unit) error {
-		secret, err := r.MFASecretByAccount(ctx, candidate.AccountID)
+	err := s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+		account, err := r.LockAccount(txCtx, candidate.AccountID)
 		if err != nil {
 			return err
+		}
+		if account.Status != string(model.AccountActive) || account.Archived {
+			return ErrAccountDisabled
+		}
+		secret, err := r.MFASecretByAccount(txCtx, candidate.AccountID)
+		if repo.IsNotFound(err) {
+			return errors.Join(ErrMFAChallengeInvalid, err)
+		}
+		if err != nil {
+			return err
+		}
+		if !secret.Confirmed {
+			return ErrMFAChallengeInvalid
 		}
 		now := s.clock.Now().UTC()
 		valid, verifyErr := totp.Validate(secret.Secret, code, now, totp.DefaultWindow)
 		if verifyErr != nil {
 			return verifyErr
 		}
-		if !valid && !s.recoveryCodeValid(ctx, r, candidate.AccountID, code) {
-			return ErrMFAInvalidCode
+		if !valid {
+			valid, err = s.consumeRecoveryCode(txCtx, r, candidate.AccountID, code)
+			if err != nil {
+				return err
+			}
+			if !valid {
+				return ErrMFAInvalidCode
+			}
 		}
-		account, err := r.AccountByID(ctx, candidate.AccountID)
-		if err != nil || account.Status != string(model.AccountActive) || account.Archived {
-			return ErrAccountDisabled
+		credential, credentialErr := r.CredentialByAccount(txCtx, candidate.AccountID)
+		if repo.IsNotFound(credentialErr) {
+			return errors.Join(ErrSessionInvalid, credentialErr)
 		}
-		credential, credentialErr := r.CredentialByAccount(ctx, candidate.AccountID)
 		if credentialErr != nil {
-			return ErrSessionInvalid
+			return credentialErr
 		}
 		principal := modelAccount(account)
 		if s.passwordExpired(now, credential.PasswordChangedAt) {
 			principal.MustChangePassword = true
 		}
-		result, err = s.createSession(ctx, r, principal, true)
+		result, err = s.createSession(txCtx, r, principal, true)
 		return err
 	})
 	if err == nil {
@@ -3149,22 +3214,26 @@ func (s *Service) VerifyMFAChallenge(ctx context.Context, challengeID, code stri
 	return s.projectSession(ctx, result)
 }
 
-func (s *Service) recoveryCodeValid(ctx context.Context, r *repo.Unit, accountID, code string) bool {
+func (s *Service) consumeRecoveryCode(ctx context.Context, r *repo.Unit, accountID, code string) (bool, error) {
 	if strings.TrimSpace(code) == "" {
-		return false
+		return false, nil
 	}
 	hash := recoveryCodeHash(strings.TrimSpace(code))
 	hashes, err := r.RecoveryCodesByAccount(ctx, accountID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, existing := range hashes {
 		if subtle.ConstantTimeCompare([]byte(existing), []byte(hash)) != 1 {
 			continue
 		}
-		return r.MarkRecoveryCodeUsed(ctx, accountID, hash, s.clock.Now().UTC()) == nil
+		err := r.MarkRecoveryCodeUsed(ctx, accountID, hash, s.clock.Now().UTC())
+		if repo.IsConflict(err) {
+			return false, nil
+		}
+		return err == nil, err
 	}
-	return false
+	return false, nil
 }
 
 func newRecoveryCode() (string, error) {

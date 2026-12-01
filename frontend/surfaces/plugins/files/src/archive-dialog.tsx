@@ -260,10 +260,11 @@ export function ArchiveDialog({
     return () => controller.abort();
   }, [port, access, attempt, errorText]);
   useEffect(() => () => pending.current?.abort(), []);
+  const query = search.normalize('NFC').toLocaleLowerCase();
   const visible = (manifest?.members ?? [])
     .filter((member) =>
-      search
-        ? member.path.toLocaleLowerCase().includes(search.toLocaleLowerCase())
+      query
+        ? member.path.normalize('NFC').toLocaleLowerCase().includes(query)
         : parentPath(member.path) === folder,
     )
     .sort((a, b) => {
@@ -501,7 +502,11 @@ export function ArchiveDialog({
                   </li>
                 ))}
               </ul>
-              {!visible.length ? <p>{t('files.archives.empty')}</p> : null}
+              <p role="status" className={visible.length ? 'sr-only' : undefined}>
+                {visible.length
+                  ? null
+                  : t(search ? 'files.archives.searchEmpty' : 'files.archives.empty')}
+              </p>
               {preview ? (
                 <ArchiveMemberPreview
                   key={preview.member.path + ':' + preview.kind}

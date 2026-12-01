@@ -116,6 +116,17 @@ func (unit *Unit) AccountByID(ctx context.Context, value string) (AccountRecord,
 	return record, err
 }
 
+// LockAccount 在写事务中锁账号；即使该账号尚无下游记录也可串行变更。
+func (unit *Unit) LockAccount(ctx context.Context, accountID string) (AccountRecord, error) {
+	var account AccountRecord
+	err := unit.useDB(ctx, func(db *gorm.DB) error { return lockAccount(db, accountID, &account) })
+	return account, err
+}
+
+func lockAccount(db *gorm.DB, accountID string, account *AccountRecord) error {
+	return db.Table(accountTable).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", accountID).Take(account).Error
+}
+
 func (unit *Unit) ListAccounts(ctx context.Context, offset, limit int, filter AccountFilter) ([]AccountRecord, error) {
 	var records []AccountRecord
 	err := unit.useDB(ctx, func(db *gorm.DB) error {
@@ -341,16 +352,10 @@ func (unit *Unit) TouchApiTokenUsage(ctx context.Context, id string, now time.Ti
 	return unit.update(ctx, apiTokenTable, "id = ?", []any{id}, map[string]any{"last_used_at": &now})
 }
 
-// UpsertMFASecret 覆盖账号的 TOTP 种子（重新绑定时替换已有 pending/确认记录）。
-func (unit *Unit) UpsertMFASecret(ctx context.Context, value *MFASecretRecord) error {
+// CreatePendingMFASecret 只创建新登记；主键冲突不会覆盖已有绑定。
+func (unit *Unit) CreatePendingMFASecret(ctx context.Context, value *MFASecretRecord) error {
 	return unit.useDB(ctx, func(db *gorm.DB) error {
-		return db.Table(mfaSecretTable).Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "account_id"}},
-			DoUpdates: clause.Assignments(map[string]any{
-				"secret": value.Secret, "confirmed": value.Confirmed,
-				"created_at": value.CreatedAt, "confirmed_at": value.ConfirmedAt,
-			}),
-		}).Create(value).Error
+		return db.Table(mfaSecretTable).Create(value).Error
 	})
 }
 
@@ -365,7 +370,7 @@ func (unit *Unit) MFASecretByAccount(ctx context.Context, accountID string) (MFA
 
 // ConfirmMFASecret 把 pending 种子置为已确认（绑定激活）。
 func (unit *Unit) ConfirmMFASecret(ctx context.Context, accountID string, now time.Time) error {
-	return unit.update(ctx, mfaSecretTable, "account_id = ?", []any{accountID}, map[string]any{"confirmed": true, "confirmed_at": &now})
+	return unit.updateVersioned(ctx, mfaSecretTable, "account_id = ? AND confirmed = ?", []any{accountID, false}, map[string]any{"confirmed": true, "confirmed_at": &now})
 }
 
 // DeleteMFASecret 删除种子（与恢复码由调用方一并处理）。
@@ -643,11 +648,10 @@ func (unit *Unit) LockAccountSession(ctx context.Context, accountID string, hash
 	var account AccountRecord
 	var session SessionRecord
 	err := unit.useDB(ctx, func(db *gorm.DB) error {
-		lock := clause.Locking{Strength: "UPDATE"}
-		if err := db.Table(accountTable).Clauses(lock).Where("id = ?", accountID).Take(&account).Error; err != nil {
+		if err := lockAccount(db, accountID, &account); err != nil {
 			return err
 		}
-		return db.Table(sessionTable).Clauses(lock).Where("id_hash = ? AND account_id = ?", hash, accountID).Take(&session).Error
+		return db.Table(sessionTable).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id_hash = ? AND account_id = ?", hash, accountID).Take(&session).Error
 	})
 	return account, session, err
 }

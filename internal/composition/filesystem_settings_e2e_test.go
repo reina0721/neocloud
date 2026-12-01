@@ -317,7 +317,13 @@ func TestFilesystemSettingsApplyAfterRestart(t *testing.T) {
 	if active["pendingRestart"] != false || active["blobSchedulerAvailable"] != false || active["trashSchedulerAvailable"] != false {
 		t.Fatalf("新实例未应用设置或越过部署调度权限: %v", active)
 	}
+	if active["configured"].(map[string]any)["automaticBlob"] != true {
+		t.Fatalf("部署禁用调度时丢失已保存的自动回收选择: %v", active)
+	}
 	for name, expected := range overrides {
+		if name == "automaticBlob" {
+			expected = false
+		}
 		if integer, ok := expected.(int); ok {
 			expected = float64(integer)
 		}

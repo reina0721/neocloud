@@ -254,17 +254,23 @@ export function createAdministrationPort(
     dashboard: async () => dashboardSchema.parse(await json('/dashboard')),
     mfaStatus: async () =>
       z.object({ registered: z.boolean() }).parse(await json(`${native}/iam/self/mfa`)).registered,
-    beginMfa: async () =>
-      z
-        .object({ secret: z.string(), uri: z.string() })
-        .parse(await write(`${native}/iam/self/mfa`)),
-    confirmMfa: async (code) =>
-      z
-        .object({ recoveryCodes: z.array(z.string()) })
-        .parse(await write(`${native}/iam/self/mfa/confirm`, { code })).recoveryCodes,
-    disableMfa: async (code) => {
-      await write(`${native}/iam/self/mfa/disable`, { code });
-    },
+    beginMfa: () =>
+      securityOperation(async () =>
+        z
+          .object({ secret: z.string(), uri: z.string() })
+          .parse(await write(`${native}/iam/self/mfa`)),
+      ),
+    confirmMfa: (code) =>
+      securityOperation(
+        async () =>
+          z
+            .object({ recoveryCodes: z.array(z.string()) })
+            .parse(await write(`${native}/iam/self/mfa/confirm`, { code })).recoveryCodes,
+      ),
+    disableMfa: (code) =>
+      securityOperation(async () => {
+        await write(`${native}/iam/self/mfa/disable`, { code });
+      }),
     tokens: () => securityOperation(() => all(`${native}/iam/api-tokens?status=all`, tokenSchema)),
     createToken: async (name, scopes, description = '', expiresAt) =>
       securityOperation(async () =>

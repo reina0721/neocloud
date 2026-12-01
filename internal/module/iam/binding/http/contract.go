@@ -445,6 +445,8 @@ func serviceError(err error) error {
 		return statusError(http.StatusConflict, "idempotency_conflict", err)
 	case errors.Is(err, service.ErrIdempotencyInProgress):
 		return statusError(http.StatusConflict, "idempotency_in_progress", err)
+	case errors.Is(err, service.ErrMFAStateConflict):
+		return statusError(http.StatusConflict, "conflict", err)
 	case errors.Is(err, service.ErrSetupClosed), errors.Is(err, model.ErrOwnerInvariant), errors.Is(err, service.ErrImmutableOwner), errors.Is(err, service.ErrUnknownPermission), errors.Is(err, service.ErrVersionConflict), errors.Is(err, service.ErrPasswordReused), errors.Is(err, service.ErrMFANotBound), errors.Is(err, service.ErrApiTokenLimit), repo.IsDuplicate(err), repo.IsConflict(err):
 		return statusError(http.StatusConflict, "conflict", err)
 	case repo.IsNotFound(err):
