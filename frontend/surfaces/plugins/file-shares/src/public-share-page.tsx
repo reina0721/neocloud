@@ -583,6 +583,7 @@ export function PublicSharePage() {
               ) : null}
               {preview ? (
                 <PublicPreviewDialog
+                  key={preview.entry.id}
                   entry={preview.entry}
                   edit={preview.edit}
                   maxBytes={limits.maxPreviewBytes}

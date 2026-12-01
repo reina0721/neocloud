@@ -48,6 +48,8 @@ export type TreeProps = Readonly<{
   nodes: readonly TreeNode[];
   selectionMode?: 'none' | 'single' | 'multiple';
   selectionBehavior?: 'toggle' | 'replace';
+  /** 由当前路由控制选择的树可让 Escape 交由上层处理。 */
+  escapeKeyBehavior?: 'clearSelection' | 'none';
   /** 导航树以完整press激活；普通集合保留RAC动作语义。 */
   activationBehavior?: 'action' | 'press';
   selectedIds?: ReadonlySet<string>;
@@ -170,6 +172,7 @@ export function Tree({
   collapseLabel,
   selectionMode = 'none',
   selectionBehavior,
+  escapeKeyBehavior,
   activationBehavior = 'action',
   selectedIds,
   defaultExpandedIds,
@@ -188,6 +191,7 @@ export function Tree({
       className="ui-tree outline-none focus-visible:ring-2 focus-visible:ring-focus"
       selectionMode={selectionMode}
       {...(selectionBehavior ? { selectionBehavior } : {})}
+      {...(escapeKeyBehavior ? { escapeKeyBehavior } : {})}
       {...(onAction && activationBehavior === 'action'
         ? { onAction: (key: Key) => onAction(String(key)) }
         : {})}

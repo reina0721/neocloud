@@ -143,7 +143,7 @@ test('匿名访客文字预览、CAS冲突保留草稿、创建与目录整理',
   await expect(edit.getByLabel('文字内容', { exact: true })).toHaveValue('保留的草稿');
   await edit.getByRole('button', { name: '读取最新内容，保留草稿', exact: true }).click();
   await expect(edit.locator('pre')).toHaveText('另一访客已修改');
-  await confirm(edit, '保存');
+  await confirm(edit, '用草稿替换此版本');
   await visitor.getByRole('button', { name: '新建 Markdown', exact: true }).click();
   const create = visitor.getByRole('dialog', { name: '新建 Markdown', exact: true });
   await create.getByLabel('名称', { exact: true }).fill('new.md');

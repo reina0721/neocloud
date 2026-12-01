@@ -162,6 +162,7 @@ export function DirectoryTree({
             density="compact"
             selectionMode="single"
             selectionBehavior="replace"
+            escapeKeyBehavior="none"
             activationBehavior="press"
             selectedIds={new Set(currentParent ? [currentParent] : [])}
             expandedIds={snapshot.expanded}

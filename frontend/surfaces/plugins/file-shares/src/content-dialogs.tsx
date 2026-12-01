@@ -1,11 +1,12 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextField, TextAreaField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { FileMedia, usePublicFiles } from '../../../src/files/runtime';
-import { FilesError, type PublicFileEntry } from '../../../src/files/model';
+import { FilesError, type FilesErrorCode, type PublicFileEntry } from '../../../src/files/model';
+import type { PublicText } from '../../../src/files/sharing';
 import { publicMediaEntry, publicTextEntry } from './public-entry';
 
 export function PublicCreateDialog({
@@ -91,39 +92,79 @@ export function PublicPreviewDialog({
 }>) {
   const port = usePublicFiles(),
     { t } = useFrontendTranslation();
-  const [current, setCurrent] = useState(entry),
-    [draft, setDraft] = useState(''),
-    [latest, setLatest] = useState<string>(),
-    [loading, setLoading] = useState(publicTextEntry(entry)),
-    [failure, setFailure] = useState(''),
-    [notice, setNotice] = useState(''),
-    [revision, setRevision] = useState(0);
+  const textEntry = publicTextEntry(entry);
+  const [content, setContent] = useState<{
+    latest: PublicText;
+    draft: { text: string; revision: number };
+  }>();
+  const [loading, setLoading] = useState(textEntry),
+    [saving, setSaving] = useState(false),
+    [failure, setFailure] = useState<{ operation: 'read' | 'save'; code: FilesErrorCode }>(),
+    [readAttempt, setReadAttempt] = useState(0);
+  const active = useRef(false);
   useEffect(() => {
-    if (!publicTextEntry(entry)) return;
+    if (!textEntry) return;
     const controller = new AbortController();
     void port
       .readText(entry, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setCurrent(result.entry);
-        setLatest(result.text);
-        if (revision === 0) setDraft(result.text);
-        else setNotice(t('publicFiles.collaboration.latestRead'));
-        setFailure('');
+        setContent((previous) => ({
+          latest: result,
+          draft:
+            previous && previous.draft.text !== previous.latest.text
+              ? previous.draft
+              : { text: result.text, revision: result.entry.contentRevision },
+        }));
+        setFailure(undefined);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
-          setFailure(
-            t(`publicFiles.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-          );
+          setFailure({
+            operation: 'read',
+            code: error instanceof FilesError ? error.code : 'unavailable',
+          });
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (controller.signal.aborted) return;
+        active.current = false;
+        setLoading(false);
       });
     return () => controller.abort();
-  }, [port, entry, revision, t]);
-  const textEntry = publicTextEntry(entry),
-    title = t(`publicFiles.collaboration.${edit ? 'edit' : 'preview'}`);
+  }, [port, entry, readAttempt, textEntry]);
+
+  const requiresRead = failure?.operation === 'read' || failure?.code === 'conflict';
+  const comparison =
+    edit && content && content.latest.entry.contentRevision !== content.draft.revision
+      ? content.latest
+      : undefined;
+  const title = t(`publicFiles.collaboration.${edit ? 'edit' : 'preview'}`);
+  const readLatest = () => {
+    if (active.current || loading) return;
+    active.current = true;
+    setFailure(undefined);
+    setLoading(true);
+    setReadAttempt((attempt) => attempt + 1);
+  };
+  const save = async () => {
+    if (active.current || loading || requiresRead || !content) throw new FilesError('canceled');
+    active.current = true;
+    setSaving(true);
+    setFailure(undefined);
+    try {
+      await port.replaceText(content.latest.entry, content.draft.text);
+      onSaved();
+    } catch (error) {
+      setFailure({
+        operation: 'save',
+        code: error instanceof FilesError ? error.code : 'unavailable',
+      });
+      throw error;
+    } finally {
+      active.current = false;
+      setSaving(false);
+    }
+  };
   return (
     <DialogSurface
       triggerLabel={title}
@@ -136,45 +177,43 @@ export function PublicPreviewDialog({
       cancelLabel={t('publicFiles.collaboration.close')}
       {...(edit && textEntry
         ? {
-            confirmLabel: t('publicFiles.collaboration.save'),
-            confirmDisabled: loading || latest === undefined,
-            onConfirm: async () => {
-              try {
-                await port.replaceText(current, draft);
-                onSaved();
-              } catch (error) {
-                setFailure(
-                  t(
-                    `publicFiles.errors.${error instanceof FilesError ? error.code : 'unavailable'}`,
-                  ),
-                );
-                throw error;
-              }
-            },
+            confirmLabel: t(
+              comparison
+                ? 'publicFiles.collaboration.replaceLatest'
+                : 'publicFiles.collaboration.save',
+            ),
+            confirmDisabled: loading || saving || requiresRead || !content,
+            onConfirm: save,
           }
         : {})}
-      failureMessage={failure}
     >
       <div className="space-y-4">
         {failure ? (
           <p role="alert" className="text-danger">
-            {failure}
+            {t(
+              failure.code === 'conflict'
+                ? 'publicFiles.collaboration.textConflict'
+                : `publicFiles.errors.${failure.code}`,
+            )}
           </p>
         ) : null}
-        {notice ? <p role="status">{notice}</p> : null}
-        {loading ? (
-          <p role="status">{t('publicFiles.collaboration.loadingText')}</p>
-        ) : textEntry ? (
-          edit ? (
+        {loading ? <p role="status">{t('publicFiles.collaboration.loadingText')}</p> : null}
+        {textEntry ? (
+          !content ? null : edit ? (
             <TextAreaField
               label={t('publicFiles.collaboration.text')}
-              value={draft}
+              value={content.draft.text}
+              disabled={loading || saving}
               rows={14}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                const text = event.target.value;
+                if (active.current) return;
+                setContent((value) => value && { ...value, draft: { ...value.draft, text } });
+              }}
             />
           ) : (
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-control bg-surface-muted p-4 text-sm">
-              {latest || t('publicFiles.collaboration.emptyPreview')}
+              {content.latest.text || t('publicFiles.collaboration.emptyPreview')}
             </pre>
           )
         ) : publicMediaEntry(entry) ? (
@@ -193,21 +232,25 @@ export function PublicPreviewDialog({
           <p>{t('publicFiles.collaboration.previewUnavailable')}</p>
         )}
         {textEntry ? (
-          <Action
-            variant="quiet"
-            disabled={loading}
-            onPress={() => {
-              setLoading(true);
-              setRevision((value) => value + 1);
-            }}
-          >
-            {t('publicFiles.collaboration.readLatest')}
+          <Action variant="quiet" disabled={loading || saving} onPress={readLatest}>
+            {t(
+              !content && failure
+                ? 'publicFiles.collaboration.retry'
+                : edit
+                  ? 'publicFiles.collaboration.readLatest'
+                  : 'publicFiles.refresh',
+            )}
           </Action>
         ) : null}
-        {edit && latest !== undefined && notice ? (
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-surface-muted p-3 text-sm">
-            {latest}
-          </pre>
+        {comparison && !loading && !requiresRead ? (
+          <section className="space-y-2" aria-label={t('publicFiles.collaboration.latestText')}>
+            <p role="status" className="text-sm text-ink-muted">
+              {t('publicFiles.collaboration.latestRead')}
+            </p>
+            <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-surface-muted p-3 text-sm">
+              {comparison.text || t('publicFiles.collaboration.emptyPreview')}
+            </pre>
+          </section>
         ) : null}
       </div>
     </DialogSurface>
