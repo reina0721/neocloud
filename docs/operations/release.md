@@ -2,7 +2,7 @@
 
 ## 版本与变更记录
 
-产品采用 `v0.MINOR.PATCH` annotated tag。修复递增 PATCH，新增能力或不兼容变化递增 MINOR。0.x 仍须说明不兼容影响并保留已有数据。预发布使用 `-rc.N`；本地快照从当前版本派生为下一 PATCH 的 `-next.<commit>`，不能当成正式发布。前端私有包版本是包元数据，不表示独立产品发布。
+产品采用 `v0.MINOR.PATCH` annotated tag。修复递增 PATCH，新增能力或不兼容变化递增 MINOR。0.x 仍须说明不兼容影响并保留已有数据。通用预发布使用 `-rc.N`。Demo 专用预发布使用数字格式标签供托管宿主指定下载。本地快照从当前版本派生为下一 PATCH 的 `-next.<commit>`，不能当成正式发布。前端私有包版本是包元数据，不表示独立产品发布。
 
 [GitHub Releases](https://github.com/reina0721/neocloud/releases) 是产品版本变更的唯一来源。正式版由 GoReleaser 从上一公开正式版至当前 tag 的真实 Git 提交生成记录，分为功能、修复和其他维护，包含直接提交；维护者须审阅用户影响、迁移、升级和已知限制。不维护重复的 CHANGELOG，不补写未经核验的历史发布内容。
 
@@ -12,7 +12,7 @@
 
 发布使用 GitHub 的 `release` environment。人工审批取决于仓库实际配置。维护者确认目标提交的本地验收结果后，按现有授权推送发布标签。
 
-发布前在本地对 main 目标提交执行[完整验收](../development/validation.md#准备与完整回归)，记录通过的提交 SHA，审阅版本差异、发布说明、许可和迁移恢复步骤。已发布的 tag 保持原位。源码修复使用新版本，本地准备阶段只生成候选产物。
+全平台发布前在本地对 main 目标提交执行[完整验收](../development/validation.md#准备与完整回归)，记录通过的提交 SHA，审阅版本差异、发布说明、许可和迁移恢复步骤。已发布的 tag 保持原位。源码修复使用新版本，本地准备阶段只生成候选产物。
 
 维护者可将候选 SHA 推送到 `release-candidate/**` 分支，触发与手动入口相同的完整 `Quality`。核对通过记录的提交 SHA 后，再按正式发布流程处理标签。[候选分支命令与验证范围](../development/validation.md#ci)
 
@@ -33,7 +33,13 @@ Linux 使用 `scripts/install-tools.sh` 与 `scripts/release-local.sh`。工具�
 
 ## 正式发布
 
-正式流程由指向本地已验收提交的 annotated `v*` tag 触发。工作流核对标签指向的 SHA、提交属于 `main` 的历史，以及上一正式版的提交关系。运行摘要记录实际构建的 tag 与 SHA。正式包发布前还执行 Linux Go 测试和发布控制脚本测试。
+稳定版通过 `release.yml` 手动发布。先在 `main` 合入包含手动发布定义的提交，并为已验收的提交推送 annotated tag。推送标签后，使用该标签手动运行工作流，明确选择 `full` 才会构建全平台附件。
+
+```bash
+gh workflow run release.yml --ref "$TARGET_TAG" -f scope=full
+```
+
+工作流核对标签指向的 SHA、提交属于 `main` 的历史，以及上一正式版的提交关系。运行摘要记录实际构建的 tag 与 SHA。正式包发布前还执行 Linux Go 测试和发布控制脚本测试。
 
 应在同一 tag 和源提交上核对以下证据。
 
@@ -43,7 +49,7 @@ Linux 使用 `scripts/install-tools.sh` 与 `scripts/release-local.sh`。工具�
 - OpenAPI 兼容性、迁移和回滚说明以及已知限制已审阅。
 - 项目源码和 Dockerfile 的 OCI `org.opencontainers.image.licenses` 均声明 `Apache-2.0`，与根 `LICENSE`、`NOTICE` 和 README 对齐；仍应在发布验收中确认最终镜像携带该 label。
 
-正式 tag 的完整附件汇总后，在 `release.yml` 用 GitHub OIDC 身份对最终 SHA-256 清单签名一次。目标平台分别用签名包执行最小安装或启动检查。最终 `publish` 重新下载草稿附件，校对包清单、版本和签名，随后将正式版设为 latest。附件缺失、摘要或签名错误、启动失败都会阻止公开。预发布保持草稿。发布后检查公开安装直链和原生包下载路径，传播失败作为公开后的状态报告。
+正式 tag 的完整附件汇总后，在 `release.yml` 用 GitHub OIDC 身份对最终 SHA-256 清单签名一次。目标平台分别用签名包执行最小安装或启动检查。最终 `publish` 重新下载草稿附件，校对包清单、版本和签名，随后将正式版设为 latest。附件缺失、摘要或签名错误、启动失败都会阻止公开。`full` 范围内的预发布保持草稿。发布后检查公开安装直链和原生包下载路径，传播失败作为公开后的状态报告。
 
 `scripts/verify-release.mjs` 核对草稿附件的完整性，拒绝缺少任一架构、SBOM 或签名，以及未受校验清单保护、摘要错误或源提交不符的附件。签名由固定版本的 cosign 验证。
 
@@ -52,6 +58,21 @@ Linux 使用 `scripts/install-tools.sh` 与 `scripts/release-local.sh`。工具�
 完整 `Quality` 保留 govulncheck、gosec 与完整 Git 历史的 Gitleaks。协议规定的 SHA-1、随机 nonce API、公开权限标识和工具生成源码权限等静态误报，必须在对应语句说明依据，规则仍按全局范围执行。Gitleaks 对公开迁移摘要、RFC 测试向量与固定测试 UUID 的例外同时约束路径和值。
 
 发布包含独立 Go、原生 Go 与 Web 整包、Docker 托管镜像和配对的 Docker 镜像。构建和迁移分别见 [原生部署](backend-archive.md) 和 [Docker 安装](neocloud-deployment.md)。
+
+## 演示站发布
+
+功能闭环完成并确认发布后，从现有 Demo 的运行状态读取 Go 与 Web 对应的版本和完整提交。推送一个包含当前工作流定义的数字格式 annotated tag，再以该 tag 手动运行 `release.yml`。`demo` 是默认范围。
+
+```bash
+gh workflow run release.yml --ref "$TARGET_TAG" \
+  -f scope=demo -f baseline="$DEMO_VERSION" -f baseline_commit="$DEMO_COMMIT"
+```
+
+工作流核对 Demo 基线的标签和完整 SHA、目标提交与 `main` 的关系，以及基线已公开的 Linux amd64 托管整包和签名附件。它生成 `neocloud_<tag>_linux_amd64_managed-full.zip`、配套 SPDX、`checksums.txt` 和 `checksums.txt.sigstore.json`。签名仍使用 `release.yml@refs/tags/<tag>` 的 GitHub OIDC 身份。目标整包清单须声明对应的 Demo 版本与提交。
+
+Demo 包公开为 GitHub 预发布并保留通用 latest。公开前后核对通用 latest 仍指向原完整发布。现有完整发布的附件继续用于通用在线安装和各平台部署。Demo 在系统更新中指定目标标签，也可由实例维护者使用原生 `update apply --version <tag>`。宿主仍检查签名、平台和当前版本的兼容清单。
+
+Demo 应用换版沿用原托管容器。若需要更换 `neocloud-host` 或基础镜像，使用包含新托管镜像的完整发布和部署手册中的 `update-runtime`。恢复全平台发版时，检查 Demo 和通用最新版各自的前序版本与提交。签名整包目前只绑定一条升级关系。[托管容器说明](neocloud-deployment.md#托管容器)
 
 ## 原生 Go 托管包
 

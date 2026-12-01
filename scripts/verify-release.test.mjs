@@ -95,9 +95,25 @@ test("真实文件工作区验收使用独立分支和隔离预览", async () =>
 });
 
 test("正式 tag 先验证源码，再构建和检查实际附件", async () => {
-  const release = await readWorkflow("release");
-  assert.deepEqual(triggers(release), ["push"]);
-  assert.match(release, /^    tags:\n      - "v\*"$/m);
+  const workflow = await readWorkflow("release");
+  assert.deepEqual(triggers(workflow), ["workflow_dispatch"]);
+  assert.match(workflow, /options:\n          - demo\n          - full\n        default: demo/);
+
+  const demo = /^  demo:\n([\s\S]+?)(?=^  release:\n)/m.exec(workflow)?.[1];
+  const release = /^  release:\n([\s\S]+)$/m.exec(workflow)?.[1];
+  assert.ok(demo, "缺少 Linux amd64 Demo 发布任务");
+  assert.ok(release, "缺少全平台发布任务");
+  assert.match(demo, /^    if: github\.repository == 'reina0721\/neocloud' && inputs\.scope == 'demo'$/m);
+  assert.match(release, /^    if: github\.repository == 'reina0721\/neocloud' && inputs\.scope == 'full'$/m);
+  assert.match(demo, /test "\$\(git rev-parse "\$baseline\^\{commit\}"\)" = "\$DEMO_BASELINE_COMMIT"/);
+  assert.match(demo, /gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$DEMO_BASELINE"/);
+  assert.match(demo, /build-managed-go-release\.mjs[\s\S]+--os linux --arch amd64[^\n]+--web-dir/);
+  assert.match(demo, /--base-version "\$DEMO_BASELINE" --base-commit "\$DEMO_BASELINE_COMMIT"/);
+  assert.equal([...demo.matchAll(/\bsign-blob\b/g)].length, 1);
+  assert.match(demo, /--certificate-identity "https:\/\/github\.com\/\$GITHUB_REPOSITORY\/\.github\/workflows\/release\.yml@\$GITHUB_REF"/);
+  assert.match(demo, /gh release edit "\$GITHUB_REF_NAME" --draft=false --prerelease --latest=false/);
+  assert.match(demo, /releases\/latest" --jq \.tag_name\)" = "\$GENERAL_LATEST"/);
+  assert.doesNotMatch(demo, /go test|goreleaser release|build-docker-|--apply-public-update/);
   assert.match(release, /git cat-file -t/);
   assert.match(release, /git merge-base --is-ancestor[^\n]+refs\/remotes\/origin\/main/);
   assert.match(release, /"\$GITHUB_REF_NAME" "\$GITHUB_SHA" >> "\$GITHUB_STEP_SUMMARY"/);

@@ -1,17 +1,164 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 发布范围
+        type: choice
+        options:
+          - demo
+          - full
+        default: demo
+        required: true
+      baseline:
+        description: Demo 当前运行的已发布版本标签（full 留空）
+        type: string
+      baseline_commit:
+        description: Demo 当前运行的完整提交 SHA（full 留空）
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  demo:
+    name: Sign and publish the Linux amd64 Demo package
+    if: github.repository == 'reina0721/neocloud' && inputs.scope == 'demo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release
+    concurrency:
+      group: stable-release-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEMO_BASELINE: ${{ inputs.baseline }}
+      DEMO_BASELINE_COMMIT: ${{ inputs.baseline_commit }}
+      DEMO_RELEASE_DIR: ${{ runner.temp }}/demo-release
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the target tag and published Demo baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stable='^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$'
+          [[ "$GITHUB_REF" == "refs/tags/$GITHUB_REF_NAME" && "$GITHUB_REF_NAME" =~ $stable ]]
+          [[ "$DEMO_BASELINE" =~ $stable && "$DEMO_BASELINE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          target="refs/tags/$GITHUB_REF_NAME"
+          baseline="refs/tags/$DEMO_BASELINE"
+          test "$(git cat-file -t "$target")" = tag
+          test "$(git cat-file -t "$baseline")" = tag
+          test "$(git rev-parse "$target^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse "$baseline^{commit}")" = "$DEMO_BASELINE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$DEMO_BASELINE_COMMIT" != "$GITHUB_SHA"
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          git merge-base --is-ancestor "$DEMO_BASELINE_COMMIT" "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$DEMO_BASELINE" |
+            jq -e --arg tag "$DEMO_BASELINE" --arg archive "neocloud_${DEMO_BASELINE}_linux_amd64_managed-full.zip" '
+              .tag_name == $tag and .draft == false and .published_at != null and
+              ([.assets[] | select(.state == "uploaded") | .name] |
+                index($archive) != null and index("checksums.txt") != null and index("checksums.txt.sigstore.json") != null)
+            ' >/dev/null
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [[ "$latest" =~ $stable ]]
+          for version in "$DEMO_BASELINE" "$latest"; do
+            [[ "$version" != "$GITHUB_REF_NAME" ]]
+            test "$(printf '%s\n' "$version" "$GITHUB_REF_NAME" | sort -V | tail -n1)" = "$GITHUB_REF_NAME"
+          done
+          printf 'GENERAL_LATEST=%s\n' "$latest" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.11.1
+      - name: Build the Linux amd64 managed full package and SBOM
+        run: |
+          npm install --global pnpm@10.22.0
+          pnpm --dir frontend install --frozen-lockfile
+          node scripts/build-static-web.mjs --output "$RUNNER_TEMP/demo-web" --commit "$GITHUB_SHA"
+          export GOBIN="$RUNNER_TEMP/demo-tools"
+          go install github.com/google/go-licenses/v2@v2.0.1
+          go install github.com/anchore/syft/cmd/syft@v1.50.0
+          export PATH="$GOBIN:$PATH"
+          node scripts/build-managed-go-release.mjs --version "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" \
+            --os linux --arch amd64 --out "$DEMO_RELEASE_DIR" --web-dir "$RUNNER_TEMP/demo-web" \
+            --base-version "$DEMO_BASELINE" --base-commit "$DEMO_BASELINE_COMMIT"
+          archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
+          unzip -p "$DEMO_RELEASE_DIR/$archive" manifest.json |
+            jq -e --arg version "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" \
+              --arg baseline "$DEMO_BASELINE" --arg baselineCommit "$DEMO_BASELINE_COMMIT" '
+                .version == $version and .commit == $commit and .webId == $commit and
+                .fromVersion == $baseline and .fromCommit == $baselineCommit and
+                .os == "linux" and .arch == "amd64" and .profile == "managed-full" and .hostProtocol == 2
+              ' >/dev/null
+          syft "file:$DEMO_RELEASE_DIR/$archive" --output "spdx-json=$DEMO_RELEASE_DIR/$archive.spdx.json"
+      - name: Sign and verify the Demo checksum set
+        working-directory: ${{ env.DEMO_RELEASE_DIR }}
+        run: |
+          GOBIN="$RUNNER_TEMP/demo-tools" go install github.com/sigstore/cosign/v2/cmd/cosign@v2.6.5
+          cosign="$RUNNER_TEMP/demo-tools/cosign"
+          archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
+          sha256sum -- "$archive" "$archive.spdx.json" > checksums.txt
+          "$cosign" sign-blob --yes --new-bundle-format --bundle checksums.txt.sigstore.json checksums.txt
+          "$cosign" verify-blob --new-bundle-format --bundle checksums.txt.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+      - name: Verify the draft assets and publish without changing latest
+        working-directory: ${{ env.DEMO_RELEASE_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
+          files=("$archive" "$archive.spdx.json" checksums.txt checksums.txt.sigstore.json)
+          release_rows() {
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+              jq -c --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)]'
+          }
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          matches="$(release_rows)"
+          if jq -e 'length == 0' <<< "$matches" >/dev/null; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --latest=false \
+              --title "NeoCloud $GITHUB_REF_NAME · Linux amd64 Demo" \
+              --notes "仅用于从 $DEMO_BASELINE（$DEMO_BASELINE_COMMIT）更新现有 Linux amd64 托管 Demo。请指定目标标签。"
+          fi
+          release_rows | jq -e --arg archive "$archive" '
+            length == 1 and (.[0] | .draft == true and .prerelease == true and
+              all(.assets[]; .name == $archive or .name == ($archive + ".spdx.json") or
+                .name == "checksums.txt" or .name == "checksums.txt.sigstore.json"))
+          ' >/dev/null
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          matches="$(release_rows)"
+          jq -e 'length == 1 and (.[0] | .draft == true and .prerelease == true and (.assets | length == 4))' \
+            <<< "$matches" >/dev/null
+          for file in "${files[@]}"; do
+            digest="$(sha256sum -- "$file" | cut -d ' ' -f1)"
+            jq -e --arg name "$file" --arg digest "sha256:$digest" '
+              [.[0].assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1
+            ' <<< "$matches" >/dev/null
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" |
+            jq -e --arg tag "$GITHUB_REF_NAME" '.tag_name == $tag and .draft == false and .prerelease == true' >/dev/null
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          printf 'Demo：%s (%s) → %s (%s)\n通用最新版本：%s\n' \
+            "$DEMO_BASELINE" "$DEMO_BASELINE_COMMIT" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GENERAL_LATEST" >> "$GITHUB_STEP_SUMMARY"
+
   release:
     name: Verify source and build standalone release archives
-    if: github.repository == 'reina0721/neocloud'
+    if: github.repository == 'reina0721/neocloud' && inputs.scope == 'full'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -39,6 +186,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ref="refs/tags/${GITHUB_REF_NAME}"
+          test "$GITHUB_REF" = "$ref"
           test "$(git cat-file -t "$ref")" = tag
           test "$(git rev-parse "$ref^{commit}")" = "$GITHUB_SHA"
           git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'

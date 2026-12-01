@@ -76,7 +76,7 @@ SQLite 等私有数据夹具使用 `testkit.PrivateTempDir`，不依赖测试进
 
 推送到 `main` 或 `release-candidate/**` 会运行完整 `Quality`，覆盖 Windows 与 Linux 的后端、前端和文档检查，以及仓库与发布控制、fuzz 和安全扫描。PR 执行工作流语法、文档链接和仓库产物检查，涉及 OpenAPI 时比较基分支契约。其他日常分支的检查由对应 PR 触发。
 
-在 Actions 的手动入口可以运行完整 `Quality`、`Database`、`Container` 和 `Visual review`。它们保留原有平台矩阵、业务用例、fuzz、浏览器和安全扫描。本机工具版本见 `scripts/tool-versions.env`。发布 tag 核对经过本地完整验收的源提交并启动 [Release 产物检查](../operations/release.md#正式发布)。
+在 Actions 的手动入口可以运行完整 `Quality`、`Database`、`Container` 和 `Visual review`。它们保留原有平台矩阵、业务用例、fuzz、浏览器和安全扫描。本机工具版本见 `scripts/tool-versions.env`。源提交验收完成后，可用对应标签手动运行 `Release`，选择所需的发布范围。[发布流程](../operations/release.md#正式发布)
 
 维护者也可用 Git 推送待验收的提交到 `release-candidate/**`，运行与手动入口相同的完整 `Quality`。将 `COMMIT_SHA` 换成包含此工作流定义的候选提交完整 SHA，将 `CANDIDATE_NAME` 换成本轮候选分支名。
 
@@ -84,7 +84,7 @@ SQLite 等私有数据夹具使用 `testkit.PrivateTempDir`，不依赖测试进
 git push --no-follow-tags origin COMMIT_SHA:refs/heads/release-candidate/CANDIDATE_NAME
 ```
 
-在 `Quality` 运行记录中核对提交 SHA 和 `Validation summary`。候选分支推送运行源码门禁，签名产物仍由正式发布标签的流程生成。
+在 `Quality` 运行记录中核对提交 SHA 和 `Validation summary`。候选分支推送运行源码门禁，签名产物由指定发布标签的 `Release` 手动流程生成。
 
 公开 HTTP 升级申请通过 `Container` 的专用分支验收，使用固定的 v0.4.3 签名安装包和本次运行开始时选定的最新正式版。[公开 HTTP 维护验收](../operations/release.md#网页运维附件与验收)
 
