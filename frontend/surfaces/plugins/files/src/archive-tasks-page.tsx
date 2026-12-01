@@ -228,7 +228,10 @@ export function ArchiveTasksPage() {
                 submitLabel={t('files.downloads.searchAction')}
                 value={search}
                 maxLength={120}
-                onValueChange={setSearch}
+                onValueChange={(value) => {
+                  if (!value && query.search) updateQuery({ search: '' });
+                  setSearch(value);
+                }}
               />
             </div>
             {filtered || search ? (

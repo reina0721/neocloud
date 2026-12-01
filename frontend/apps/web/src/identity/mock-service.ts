@@ -425,8 +425,9 @@ export function createMockIdentityService(currentUserId: () => string | null): I
         };
       });
     },
-    readRole: async (id) => {
+    readRole: async (id, signal) => {
       const database = await readMockDatabase();
+      signal?.throwIfAborted();
       actor(database, currentUserId(), 'roles.read');
       const role = database.roles.find((item) => item.id === id);
       if (!role) throw new IdentityError('not-found');

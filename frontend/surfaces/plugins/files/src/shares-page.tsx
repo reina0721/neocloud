@@ -228,7 +228,10 @@ export function MySharesPage() {
                   placeholder={t('files.collaboration.search')}
                   submitLabel={t('files.collaboration.searchAction')}
                   value={search}
-                  onValueChange={setSearch}
+                  onValueChange={(value) => {
+                    if (!value && query.search) filter({ search: '' });
+                    setSearch(value);
+                  }}
                 />
               </div>
             }

@@ -446,7 +446,10 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
                   placeholder={t('files.downloads.search')}
                   submitLabel={t('files.downloads.searchAction')}
                   value={search}
-                  onValueChange={setSearch}
+                  onValueChange={(value) => {
+                    if (!value && query.search) filter({ search: '' });
+                    setSearch(value);
+                  }}
                 />
               </div>
               <div className="w-full sm:w-52">

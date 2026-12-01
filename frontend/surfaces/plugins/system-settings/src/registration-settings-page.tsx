@@ -2,7 +2,7 @@
 import { formatDate } from '@neocloud/i18n';
 import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
 import type { Preferences } from '@neocloud/surface/preferences-model';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FoundationForm,
   FoundationControlledField,
@@ -52,8 +52,17 @@ function SettingsForm({
   const { roleOptions } = reloaded?.previous === configuration ? reloaded.current : configuration;
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<IdentityError | null>(null);
+  const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
+  const reloadRequest = useRef<symbol | null>(null);
   const [invalidRole, setInvalidRole] = useState(false);
   const [confirmation, setConfirmation] = useState<RegistrationSettingsInput | null>(null);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
+  useEffect(
+    () => () => {
+      reloadRequest.current = null;
+    },
+    [],
+  );
   const form = useFoundationForm<RegistrationSettingsInput>({
     schema: () =>
       import('../../../src/identity/model').then(
@@ -90,20 +99,30 @@ function SettingsForm({
       description: t('systemSettings.roleReasons.missing-role'),
       disabled: true,
     });
-  function roleCouldHaveChanged() {
-    return (
-      failure?.reason === 'protected-role' ||
-      failure?.reason === 'inactive-role' ||
-      failure?.reason === 'missing-role' ||
-      failure?.reason === 'restricted-permissions'
-    );
-  }
+  const reason = failure?.reason;
+  const requiresReload =
+    reason === 'stale-version' ||
+    reason === 'protected-role' ||
+    reason === 'inactive-role' ||
+    reason === 'missing-role' ||
+    reason === 'restricted-permissions';
   async function reload() {
-    if (pending) return;
+    if (!requiresReload || !allowed || pending || reloadRequest.current) return;
+    const request = Symbol();
+    reloadRequest.current = request;
     setPending(true);
+    setReloadFailure(null);
     try {
       const current = await port.registrationConfiguration();
+      if (reloadRequest.current !== request) return;
       const latest = current.settings;
+      if (
+        latest.version < baseline.version ||
+        (reason === 'stale-version' && latest.version === baseline.version)
+      ) {
+        setReloadFailure(new IdentityError('conflict', 'stale-version'));
+        return;
+      }
       setReloaded({ previous: configuration, current });
       setBaseline(latest);
       form.reset({
@@ -113,14 +132,20 @@ function SettingsForm({
       });
       setInvalidRole(false);
       setFailure(null);
+      setConfirmation(null);
     } catch (error) {
-      setFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
+      if (reloadRequest.current === request)
+        setReloadFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
     } finally {
-      setPending(false);
+      if (reloadRequest.current === request) {
+        reloadRequest.current = null;
+        setPending(false);
+      }
     }
   }
   async function save() {
-    if (!confirmation || pending) return;
+    if (!confirmation || !allowed || pending || requiresReload || reloadRequest.current)
+      throw failure ?? new IdentityError(allowed ? 'unavailable' : 'forbidden');
     setPending(true);
     try {
       const saved = await port.updateRegistrationSettings(confirmation);
@@ -141,6 +166,27 @@ function SettingsForm({
       setPending(false);
     }
   }
+  const recovery =
+    requiresReload && allowed ? (
+      <div className="grid justify-items-start gap-2">
+        {reloadFailure?.reason === 'stale-version' ? (
+          <p role="alert" className="text-danger">
+            {t('systemSettings.policyStillOutdated')}
+          </p>
+        ) : (
+          <IdentityMutationError error={reloadFailure} />
+        )}
+        <Action
+          variant="secondary"
+          size="sm"
+          disabled={pending}
+          loading={pending}
+          onPress={() => void reload()}
+        >
+          {t('systemSettings.replacePolicyDraft')}
+        </Action>
+      </div>
+    ) : null;
   return (
     <Section
       title={t('systemSettings.title')}
@@ -164,8 +210,12 @@ function SettingsForm({
         form={form}
         className="grid gap-6 p-5 sm:p-6"
         onSubmit={(values) => {
+          if (!allowed || pending || requiresReload || reloadRequest.current) return;
+          const needsEligibleRole =
+            values.enabled ||
+            (values.defaultRoleId !== '' && values.defaultRoleId !== baseline.defaultRoleId);
           if (
-            values.enabled &&
+            needsEligibleRole &&
             !roleOptions.some((role) => role.id === values.defaultRoleId && role.eligible)
           ) {
             setInvalidRole(true);
@@ -173,19 +223,15 @@ function SettingsForm({
           }
           setFailure(null);
           setConfirmation(values);
+          setReviewAttempt((attempt) => attempt + 1);
         }}
       >
         {!allowed ? <p className="text-sm text-ink-muted">{t('systemSettings.readonly')}</p> : null}
-        <IdentityMutationError
-          error={failure}
-          reload={() => {
-            void reload();
-          }}
-        />
-        {roleCouldHaveChanged() ? (
-          <Action variant="secondary" size="sm" disabled={pending} onPress={() => void reload()}>
-            {t('identityProduct.refresh')}
-          </Action>
+        {!confirmation ? (
+          <>
+            <IdentityMutationError error={failure} />
+            {recovery}
+          </>
         ) : null}
         <FoundationControlledField form={form} name="enabled">
           {(field) => (
@@ -250,15 +296,16 @@ function SettingsForm({
         </FoundationControlledField>
         <FormActions
           primary={
-            <Action type="submit" disabled={!allowed || !form.isDirty || pending}>
+            <Action type="submit" disabled={!allowed || !form.isDirty || pending || requiresReload}>
               {t('systemSettings.save')}
             </Action>
           }
           secondary={
             <Action
               variant="quiet"
-              disabled={pending}
+              disabled={pending || requiresReload}
               onPress={() => {
+                if (requiresReload || reloadRequest.current) return;
                 form.reset({
                   enabled: baseline.enabled,
                   defaultRoleId: baseline.defaultRoleId,
@@ -274,17 +321,36 @@ function SettingsForm({
         />
       </FoundationForm>
       <ConfirmDialog
+        key={reviewAttempt}
         triggerLabel=""
         title={t('systemSettings.confirm')}
         description={t('systemSettings.description')}
-        impact={t('systemSettings.impact')}
+        impact={
+          <div className="grid gap-3">
+            <p>{t('systemSettings.impact')}</p>
+            {recovery}
+          </div>
+        }
         cancelLabel={t('systemSettings.cancel')}
         confirmLabel={t('systemSettings.save')}
-        failureMessage={t('systemSettings.failure')}
+        failureMessage={
+          requiresReload && failure
+            ? t('identityProduct.failureWithReason', {
+                error: t(`identityProduct.errors.${failure.code}`),
+                reason: t(`identityProduct.reasons.${reason}`),
+              })
+            : t('systemSettings.failure')
+        }
         isOpen={confirmation !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
+          if (open) return;
+          if (reloadRequest.current) {
+            reloadRequest.current = null;
+            setPending(false);
+          }
+          setConfirmation(null);
         }}
+        confirmDisabled={!allowed || pending || requiresReload}
         onConfirm={save}
       />
     </Section>

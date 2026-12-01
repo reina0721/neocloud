@@ -218,11 +218,11 @@ export function createBackendIdentityService(
     },
     roles: async (selfOnly = false) =>
       parseIdentity(rolePageSchema, await call(selfOnly ? '/roles?scope=self' : '/roles')).items,
-    readRole: async (id) => {
+    readRole: async (id, signal) => {
       if (!identifierSchema.safeParse(id).success) throw new IdentityError('validation');
       const role = parseIdentity(
         roleResponseSchema,
-        await call(`/roles/${encodeURIComponent(id)}`),
+        await call(`/roles/${encodeURIComponent(id)}`, 'GET', undefined, signal),
       ).role;
       if (role.id !== id) throw new IdentityError('protocol');
       return role;

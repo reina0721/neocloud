@@ -175,7 +175,7 @@ export interface IdentityPort {
   registrationConfiguration(): Promise<RegistrationConfiguration>;
   updateRegistrationSettings(input: RegistrationSettingsInput): Promise<RegistrationSettings>;
   roles(selfOnly?: boolean): Promise<readonly DirectoryRole[]>;
-  readRole(id: string): Promise<DirectoryRole>;
+  readRole(id: string, signal?: AbortSignal): Promise<DirectoryRole>;
   createRole(input: RoleInput): Promise<DirectoryRole>;
   updateRole(id: string, input: RoleInput & { version: number }): Promise<DirectoryRole>;
   inbox(): Promise<readonly ProductNotification[]>;

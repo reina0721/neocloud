@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FoundationForm,
   FoundationControlledField,
@@ -50,8 +50,19 @@ function RoleForm({
   const committed = useRef(false);
   const [baseline, setBaseline] = useState(role);
   const [failure, setFailure] = useState<IdentityError | null>(null);
+  const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
   const [confirmation, setConfirmation] = useState<RoleInput | null>(null);
+  const [reviewAttempt, setReviewAttempt] = useState(0);
   const [pending, setPending] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [reloaded, setReloaded] = useState(false);
+  const reloadRequest = useRef<AbortController>(null);
+  useEffect(() => () => reloadRequest.current?.abort(), [port]);
+  const busy = pending || reloading;
+  const stale =
+    Boolean(baseline) &&
+    failure?.code === 'conflict' &&
+    (nameOnly || failure.reason === 'stale-version');
   const added =
     confirmation?.permissions.filter((permission) => !baseline?.permissions.includes(permission)) ??
     [];
@@ -59,9 +70,9 @@ function RoleForm({
     baseline?.permissions.filter((permission) => !confirmation?.permissions.includes(permission)) ??
     [];
   const allowed =
-    access.permissions.includes(role ? 'roles.update' : 'roles.create') &&
-    !role?.protected &&
-    !access.user.roleIds.includes(role?.id ?? '');
+    access.permissions.includes(baseline ? 'roles.update' : 'roles.create') &&
+    !baseline?.protected &&
+    !access.user.roleIds.includes(baseline?.id ?? '');
   const defaults: RoleInput = {
     name: baseline?.name ?? '',
     permissions: baseline?.permissions ?? [],
@@ -75,10 +86,11 @@ function RoleForm({
     pageId: `roles.edit:${role?.id ?? 'create'}`,
     message: () => t('identityProduct.unsaved'),
     isDirty: () => form.isDirty && !committed.current,
-    isSubmitting: () => pending,
+    isSubmitting: () => busy,
   });
   async function save() {
-    if (!confirmation || !allowed || pending) return;
+    if (!confirmation || !allowed || busy || stale || reloadRequest.current)
+      throw failure ?? new IdentityError('unavailable');
     setPending(true);
     setFailure(null);
     try {
@@ -107,19 +119,53 @@ function RoleForm({
     }
   }
   async function reload() {
-    if (!baseline || pending) return;
-    setPending(true);
+    if (!baseline || !stale || !allowed || busy || reloadRequest.current) return;
+    const controller = new AbortController();
+    reloadRequest.current = controller;
+    setReloading(true);
+    setReloadFailure(null);
     try {
-      const latest = await port.readRole(baseline.id);
+      const latest = await port.readRole(baseline.id, controller.signal);
+      if (controller.signal.aborted) return;
+      if (latest.id !== baseline.id || latest.version <= baseline.version)
+        throw new IdentityError('protocol');
       setBaseline(latest);
       form.reset({ name: latest.name, permissions: latest.permissions });
+      committed.current = false;
       setFailure(null);
+      setConfirmation(null);
+      setReloaded(true);
     } catch (error) {
-      setFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
+      if (!controller.signal.aborted)
+        setReloadFailure(error instanceof IdentityError ? error : new IdentityError('unavailable'));
     } finally {
-      setPending(false);
+      if (reloadRequest.current === controller) {
+        reloadRequest.current = null;
+        setReloading(false);
+      }
     }
   }
+  const recovery =
+    stale && allowed ? (
+      <>
+        {reloadFailure ? (
+          <p>
+            {t('roles.reloadFailed', {
+              error: t(`identityProduct.errors.${reloadFailure.code}`),
+            })}
+          </p>
+        ) : null}
+        <Action
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          loading={reloading}
+          onPress={() => void reload()}
+        >
+          {t('roles.replaceDraft')}
+        </Action>
+      </>
+    ) : null;
   return (
     <Section
       title={t(nameOnly ? 'roles.editName' : role ? 'roles.edit' : 'roles.create')}
@@ -128,23 +174,26 @@ function RoleForm({
       <FoundationForm
         form={form}
         onSubmit={(values) => {
+          if (!allowed || busy || stale || reloadRequest.current) return;
           committed.current = false;
           setFailure(null);
+          setReloaded(false);
           setConfirmation(values);
+          setReviewAttempt((attempt) => attempt + 1);
         }}
         className="grid gap-5 p-5"
       >
         {!allowed ? (
           <p className="text-sm text-ink-muted">
-            {t(role?.protected ? 'roles.protected' : 'identityProduct.readonly')}
+            {t(baseline?.protected ? 'roles.protected' : 'identityProduct.readonly')}
           </p>
         ) : null}
-        <IdentityMutationError
-          error={failure}
-          reload={() => {
-            void reload();
-          }}
-        />
+        <IdentityMutationError error={failure} recovery={recovery} />
+        {reloaded ? (
+          <p role="status" className="text-sm text-ink-muted">
+            {t('roles.draftReplaced')}
+          </p>
+        ) : null}
         <FoundationControlledField form={form} name="name">
           {(field) => (
             <TextField
@@ -155,7 +204,7 @@ function RoleForm({
               ref={(instance) => {
                 field.ref(instance);
               }}
-              disabled={!allowed || pending}
+              disabled={!allowed || busy}
               onChange={(event) => field.onChange(event.target.value)}
               {...(form.hasError('name') ? { error: t('identityProduct.invalidName') } : {})}
             />
@@ -181,7 +230,7 @@ function RoleForm({
                             checked={field.value.includes(permission)}
                             disabled={
                               !allowed ||
-                              pending ||
+                              busy ||
                               (!access.permissions.includes(permission) &&
                                 !field.value.includes(permission))
                             }
@@ -203,17 +252,19 @@ function RoleForm({
         )}
         <FormActions
           primary={
-            <Action type="submit" disabled={!allowed || pending || !form.isDirty}>
+            <Action type="submit" disabled={!allowed || busy || stale || !form.isDirty}>
               {t('identityProduct.save')}
             </Action>
           }
           secondary={
             <Action
               variant="quiet"
-              disabled={pending}
+              disabled={busy || stale}
               onPress={() => {
+                if (stale || reloadRequest.current) return;
                 form.reset(defaults);
                 setFailure(null);
+                setReloaded(false);
               }}
             >
               {t('identityProduct.reset')}
@@ -222,6 +273,7 @@ function RoleForm({
         />
       </FoundationForm>
       <ConfirmDialog
+        key={reviewAttempt}
         triggerLabel={t('identityProduct.save')}
         title={t(nameOnly ? 'roles.editName' : 'roles.confirm')}
         description={t(nameOnly ? 'roles.renameDescription' : 'roles.impact')}
@@ -229,18 +281,7 @@ function RoleForm({
           nameOnly ? (
             <div className="grid gap-3">
               <p>{confirmation?.name}</p>
-              {failure?.code === 'conflict' ? (
-                <Action
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => {
-                    setConfirmation(null);
-                    void reload();
-                  }}
-                >
-                  {t('identityProduct.refresh')}
-                </Action>
-              ) : null}
+              {recovery}
             </div>
           ) : (
             <div className="grid gap-3">
@@ -273,6 +314,7 @@ function RoleForm({
                       .join(' / ')
                   : t('roles.noChanges')}
               </p>
+              {recovery}
             </div>
           )
         }
@@ -283,9 +325,12 @@ function RoleForm({
         }
         isOpen={confirmation !== null}
         onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
+          if (!open) {
+            reloadRequest.current?.abort();
+            setConfirmation(null);
+          }
         }}
-        confirmDisabled={!allowed || pending || (nameOnly && failure?.code === 'conflict')}
+        confirmDisabled={!allowed || busy || stale}
         onConfirm={save}
       />
     </Section>

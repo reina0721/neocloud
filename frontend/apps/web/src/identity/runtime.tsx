@@ -120,7 +120,7 @@ export function IdentityRuntime({ children }: Readonly<{ children: ReactNode }>)
       registrationConfiguration: () => call((service) => service.registrationConfiguration()),
       updateRegistrationSettings: (input) =>
         call((service) => service.updateRegistrationSettings(input), true, false),
-      readRole: (id) => call((service) => service.readRole(id)),
+      readRole: (id, signal) => call((service) => service.readRole(id, signal)),
       createRole: (input) => call((service) => service.createRole(input), true),
       updateRole: (id, input) => call((service) => service.updateRole(id, input), true),
       inbox: () =>

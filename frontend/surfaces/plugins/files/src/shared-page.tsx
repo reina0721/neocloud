@@ -143,7 +143,10 @@ export function SharedPage() {
                     placeholder={t('files.navigation.search')}
                     submitLabel={t('files.navigation.search')}
                     value={searchText}
-                    onValueChange={setSearchText}
+                    onValueChange={(value) => {
+                      if (!value && query.search) filter({ search: '' });
+                      setSearchText(value);
+                    }}
                   />
                 </div>
                 <SelectField

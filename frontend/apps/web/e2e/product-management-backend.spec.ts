@@ -121,11 +121,12 @@ test('Backend M2–M6 uses proposed REST/CSRF contracts, preserves conflict draf
     exact: true,
   });
   await policyConfirmation.getByRole('button', { name: '保存策略', exact: true }).click();
-  await expect(policyConfirmation).toContainText('策略保存失败，请检查错误并重试。');
-  await policyConfirmation.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(page.getByRole('main')).toContainText('数据发生冲突');
-  await expect(registrationSwitch).not.toBeChecked();
-  await page.locator('form').first().getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(policyConfirmation).toContainText('数据发生冲突');
+  await expect(page.getByLabel('开放公开注册', { exact: true })).not.toBeChecked();
+  await policyConfirmation
+    .getByRole('button', { name: '读取最新策略并替换草稿', exact: true })
+    .click();
+  await expect(policyConfirmation).toBeHidden();
   await expect(registrationSwitch).toBeChecked();
   await registrationSwitch.press('Space');
   await page.getByRole('button', { name: '保存策略', exact: true }).click();
