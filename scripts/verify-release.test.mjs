@@ -117,6 +117,8 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(demoSource, /标签未声明 Demo 基线，跳过发布。\\n'\s+exit 0/);
   assert.doesNotMatch(demoSource, /build-managed-go-release|sign-blob|gh release/);
   assert.match(demo, /^    needs: demo-source\n    if: needs\.demo-source\.outputs\.baseline != ''$/m);
+  assert.doesNotMatch(demo, /^      DEMO_RELEASE_DIR: .*runner\.temp/m);
+  assert.match(demo, /DEMO_RELEASE_DIR=%s\\n' "\$latest" "\$RUNNER_TEMP\/demo-release" >> "\$GITHUB_ENV"/);
   assert.match(demo, /test "\$\(git rev-parse "\$target"\)" = "\$DEMO_TAG_OBJECT"/);
   assert.match(
     release,

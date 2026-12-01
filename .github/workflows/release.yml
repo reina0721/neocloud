@@ -112,7 +112,6 @@ jobs:
       DEMO_BASELINE: ${{ needs.demo-source.outputs.baseline }}
       DEMO_BASELINE_COMMIT: ${{ needs.demo-source.outputs.baseline_commit }}
       DEMO_TAG_OBJECT: ${{ needs.demo-source.outputs.tag_object }}
-      DEMO_RELEASE_DIR: ${{ runner.temp }}/demo-release
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -149,7 +148,7 @@ jobs:
             [[ "$version" != "$GITHUB_REF_NAME" ]]
             test "$(printf '%s\n' "$version" "$GITHUB_REF_NAME" | sort -V | tail -n1)" = "$GITHUB_REF_NAME"
           done
-          printf 'GENERAL_LATEST=%s\n' "$latest" >> "$GITHUB_ENV"
+          printf 'GENERAL_LATEST=%s\nDEMO_RELEASE_DIR=%s\n' "$latest" "$RUNNER_TEMP/demo-release" >> "$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
           go-version-file: go.mod
