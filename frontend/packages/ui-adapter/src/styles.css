@@ -52,7 +52,7 @@
     .ui-navigation-item:hover {
       background: var(--color-surface-muted);
     }
-    .ui-navigation-item[aria-current='page'] {
+    .ui-navigation-item:is([aria-current='page'], [aria-current='location']) {
       color: var(--color-brand);
       background: var(--color-brand-soft);
     }

@@ -44,6 +44,16 @@ type AccessFailure = Readonly<{
   error: IdentityError;
 }>;
 
+function statusOutcomeUnknown(error: IdentityError) {
+  return (
+    error.code === 'network' ||
+    error.code === 'timeout' ||
+    error.code === 'protocol' ||
+    error.code === 'unavailable' ||
+    error.code === 'persistence'
+  );
+}
+
 function UserAccessActions({
   user,
   roles,
@@ -70,13 +80,13 @@ function UserAccessActions({
     intent: AccessIntent;
     open: boolean;
     attempt: number;
+    statusRechecked?: boolean;
   }> | null>(null);
   const [failure, setFailure] = useState<AccessFailure | null>(null);
   const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
   const [pending, setPending] = useState(false);
   const [reloading, setReloading] = useState(false);
   const reloadRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => reloadRequest.current?.abort(), []);
   const busy = pending || refreshing || reloading;
   const roleLabel = (id: string) =>
     ['administrator', 'operator', 'viewer'].includes(id)
@@ -90,12 +100,22 @@ function UserAccessActions({
     access.permissions.includes('users.roles') &&
     access.permissions.includes('roles.read');
   const canStatus = !self && access.permissions.includes('users.status');
+  useEffect(
+    () => () => reloadRequest.current?.abort(),
+    [port, access.user.id, user.id, canRoles, canStatus],
+  );
   const confirmation = review?.open ? review.intent : null;
+  const unconfirmedStatus =
+    failure?.kind === 'status' &&
+    review?.intent.kind === 'status' &&
+    statusOutcomeUnknown(failure.error)
+      ? review.intent
+      : null;
   const expectedVersion = confirmation?.user.version ?? draft?.version;
   const conflict: AccessFailure | null =
     failure?.error.reason === 'stale-version'
       ? failure
-      : expectedVersion !== undefined && expectedVersion !== user.version
+      : !unconfirmedStatus && expectedVersion !== undefined && expectedVersion !== user.version
         ? {
             kind: confirmation?.kind ?? 'roles',
             version: expectedVersion,
@@ -103,7 +123,7 @@ function UserAccessActions({
           }
         : null;
   const actionFailure = conflict ?? failure;
-  const editsBlocked = busy || conflict !== null;
+  const editsBlocked = busy || conflict !== null || unconfirmedStatus !== null;
   const statusNext = user.status === 'active' ? 'disabled' : 'active';
   useRegisterDirtySource({
     pageId: `users.detail.roles:${user.id}`,
@@ -112,7 +132,7 @@ function UserAccessActions({
     isSubmitting: () => pending || reloading,
   });
   function openReview(intent: AccessIntent) {
-    if (busy || conflict || reloadRequest.current) return;
+    if (editsBlocked || reloadRequest.current) return;
     setFailure(null);
     setReview((current) => ({ intent, open: true, attempt: (current?.attempt ?? 0) + 1 }));
   }
@@ -129,8 +149,8 @@ function UserAccessActions({
     closeReview();
   }
   async function mutate() {
-    if (!confirmation || busy || conflict || reloadRequest.current)
-      throw conflict?.error ?? new IdentityError('unavailable');
+    if (!confirmation || editsBlocked || reloadRequest.current)
+      throw actionFailure?.error ?? new IdentityError('unavailable');
     if (confirmation.kind === 'roles' ? !canRoles : !canStatus || dirty)
       throw new IdentityError('forbidden');
     const { kind, user: target } = confirmation;
@@ -155,38 +175,82 @@ function UserAccessActions({
       setPending(false);
     }
   }
-  const canRecover = conflict && (conflict.kind === 'roles' ? canRoles : canStatus);
+  const canRecover = unconfirmedStatus
+    ? canStatus
+    : conflict && (conflict.kind === 'roles' ? canRoles : canStatus);
   async function reload() {
-    if (!conflict || !canRecover || busy || reloadRequest.current) return;
+    if (!canRecover || busy || reloadRequest.current || port.currentUserId() !== access.user.id)
+      return;
     const request = new AbortController();
     reloadRequest.current = request;
     setReloading(true);
     setReloadFailure(null);
     try {
       const latest = await port.read(user.id, request.signal);
-      if (request.signal.aborted || reloadRequest.current !== request) return;
-      if (latest.version <= conflict.version || latest.version < user.version) {
+      if (
+        request.signal.aborted ||
+        reloadRequest.current !== request ||
+        port.currentUserId() !== access.user.id
+      )
+        return;
+      if (latest.id !== user.id) throw new IdentityError('protocol');
+      if (
+        latest.version < user.version ||
+        (conflict && latest.version <= conflict.version) ||
+        (unconfirmedStatus && latest.version < unconfirmedStatus.user.version)
+      ) {
         setReloadFailure(new IdentityError('conflict', 'stale-version'));
         return;
       }
+      if (
+        unconfirmedStatus &&
+        ((latest.version === unconfirmedStatus.user.version &&
+          latest.status !== unconfirmedStatus.user.status) ||
+          (latest.version === user.version && latest.status !== user.status))
+      )
+        throw new IdentityError('protocol');
       adoptUser(latest);
       setDraft(null);
       setFailure(null);
-      closeReview();
+      if (unconfirmedStatus && latest.status !== unconfirmedStatus.status) {
+        setReview((current) =>
+          current?.intent === unconfirmedStatus
+            ? {
+                ...current,
+                intent: { ...unconfirmedStatus, user: latest },
+                attempt: current.attempt + 1,
+                statusRechecked: true,
+              }
+            : current,
+        );
+      } else {
+        closeReview();
+        if (unconfirmedStatus)
+          notify({
+            title: t('users.statusVerified', { status: t(`identityProduct.${latest.status}`) }),
+            tone: 'success',
+          });
+      }
     } catch (error) {
-      if (request.signal.aborted || reloadRequest.current !== request) return;
+      if (
+        request.signal.aborted ||
+        reloadRequest.current !== request ||
+        port.currentUserId() !== access.user.id
+      )
+        return;
       const issue = error instanceof IdentityError ? error : new IdentityError('unavailable');
       if (issue.code === 'forbidden' || issue.code === 'not-found') denyDetail(issue);
       else setReloadFailure(issue);
     } finally {
       if (reloadRequest.current === request) {
         reloadRequest.current = null;
-        if (!request.signal.aborted) setReloading(false);
+        setReloading(false);
       }
     }
   }
   const recovery = canRecover ? (
     <>
+      {unconfirmedStatus ? <p>{t('users.checkStatusBeforeRetry')}</p> : null}
       {reloadFailure?.reason === 'stale-version' ? (
         <p role="alert" className="text-danger">
           {t('users.recordStillOutdated')}
@@ -202,7 +266,13 @@ function UserAccessActions({
           loading={reloading}
           onPress={() => void reload()}
         >
-          {t(conflict.kind === 'roles' ? 'users.replaceRoleDraft' : 'users.readLatestAccount')}
+          {t(
+            unconfirmedStatus
+              ? 'users.checkCurrentStatus'
+              : conflict?.kind === 'roles'
+                ? 'users.replaceRoleDraft'
+                : 'users.readLatestAccount',
+          )}
         </Action>
       </div>
     </>
@@ -242,7 +312,7 @@ function UserAccessActions({
                       ))
                   }
                   onCheckedChange={(checked) => {
-                    if (busy || conflict || reloadRequest.current) return;
+                    if (editsBlocked || reloadRequest.current) return;
                     const roleIds = checked
                       ? [...selected, role.id]
                       : selected.filter((id) => id !== role.id);
@@ -274,7 +344,7 @@ function UserAccessActions({
                 variant="quiet"
                 disabled={!draft || editsBlocked}
                 onPress={() => {
-                  if (busy || conflict || reloadRequest.current) return;
+                  if (editsBlocked || reloadRequest.current) return;
                   setDraft(null);
                   setFailure(null);
                 }}
@@ -329,6 +399,13 @@ function UserAccessActions({
                     })
                   : t('users.rolesImpact', { email: intent.user.email, roles: intent.roleNames })}
               </p>
+              {statusReview && review?.statusRechecked && !unconfirmedStatus && !conflict ? (
+                <p role="status">
+                  {t('users.statusReconfirm', {
+                    status: t(`identityProduct.${intent.user.status}`),
+                  })}
+                </p>
+              ) : null}
               {confirmation ? feedback : null}
             </div>
           ) : null
@@ -336,7 +413,13 @@ function UserAccessActions({
         tone={statusReview && intent.status === 'disabled' ? 'danger' : 'primary'}
         cancelLabel={t('identityProduct.cancel')}
         confirmLabel={t('identityProduct.save')}
-        failureMessage={t(conflict ? 'users.accountChanged' : 'users.failure')}
+        failureMessage={t(
+          unconfirmedStatus
+            ? 'users.statusOutcomeUnknown'
+            : conflict
+              ? 'users.accountChanged'
+              : 'users.failure',
+        )}
         isOpen={confirmation !== null}
         onOpenChange={(open) => {
           if (!open) cancelReview();

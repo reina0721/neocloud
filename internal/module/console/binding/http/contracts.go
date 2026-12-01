@@ -35,6 +35,7 @@ type IdentityAccess interface {
 	WriteConsoleRole(context.Context, string, uint64, string, []permission.Key) (string, error)
 	ListSessions(context.Context, string, int, int, string) (SessionList, error)
 	RevokeSessions(context.Context, string, []string) (int, error)
+	RevokeOtherSessions(context.Context, string, string) error
 	RequireConsolePermission(context.Context, string, permission.Key) error
 }
 type SessionIdentity struct {

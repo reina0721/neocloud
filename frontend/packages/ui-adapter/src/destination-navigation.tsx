@@ -25,6 +25,7 @@ export type NavigationItemProps = Readonly<{
   label: string;
   icon: ReactNode;
   selected?: boolean;
+  currentLocation?: boolean;
   compact?: boolean;
   onNavigate: () => void;
 }>;
@@ -35,15 +36,17 @@ export function NavigationItem({
   label,
   icon,
   selected = false,
+  currentLocation = false,
   compact = false,
   onNavigate,
 }: NavigationItemProps) {
+  const current = currentLocation ? 'location' : selected ? 'page' : undefined;
   const item = (
     <ListItemButton
       component="a"
       href={href}
-      selected={selected}
-      aria-current={selected ? 'page' : undefined}
+      selected={current !== undefined}
+      aria-current={current}
       aria-label={label}
       className="ui-navigation-item"
       data-compact={compact}

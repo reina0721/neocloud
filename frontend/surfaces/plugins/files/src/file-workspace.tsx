@@ -368,6 +368,12 @@ export function FileWorkspace({
                 query.trash !== 'true' &&
                 (query.category ?? '') === item.key &&
                 (item.key !== '' || !query.parent);
+              const currentLocation =
+                !mobile &&
+                !item.key &&
+                isFiles &&
+                !isTrash &&
+                Boolean(query.category || (rail && query.parent));
               const link = (
                 <NavigationItem
                   key={item.key}
@@ -375,6 +381,7 @@ export function FileWorkspace({
                   label={t(item.label)}
                   icon={item.icon}
                   selected={active}
+                  currentLocation={currentLocation}
                   compact={rail}
                   onNavigate={() => {
                     port.navigate('files', { category: item.key });

@@ -206,6 +206,9 @@ func (port consoleIAMPort) RevokeSessions(ctx context.Context, id string, hashes
 	value, err := port.service.RevokeSessions(ctx, id, hashes)
 	return value, consoleError(err)
 }
+func (port consoleIAMPort) RevokeOtherSessions(ctx context.Context, accountID, currentSessionID string) error {
+	return consoleError(port.service.RevokeOtherSessions(ctx, accountID, currentSessionID))
+}
 func (port consoleIAMPort) RequireConsolePermission(ctx context.Context, id string, key permission.Key) error {
 	return consoleError(port.service.RequireConsolePermission(ctx, id, key))
 }

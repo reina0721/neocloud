@@ -2200,6 +2200,42 @@ func (s *Service) RevokeSessions(ctx context.Context, accountID string, idHashes
 	return revoked, nil
 }
 
+// RevokeOtherSessions 核对当前会话后，撤销同一账号的其余有效会话。
+func (s *Service) RevokeOtherSessions(ctx context.Context, accountID, currentSessionID string) error {
+	if strings.TrimSpace(accountID) == "" || currentSessionID == "" {
+		return ErrSessionInvalid
+	}
+	currentHash := digest(currentSessionID)
+	return s.store.WithinTx(ctx, func(txCtx context.Context, r *repo.Unit) error {
+		account, session, err := r.LockAccountSession(txCtx, accountID, currentHash)
+		if repo.IsNotFound(err) {
+			return ErrSessionInvalid
+		}
+		if err != nil {
+			return err
+		}
+		now := s.clock.Now().UTC()
+		if account.Status != string(model.AccountActive) || account.Archived {
+			return ErrAccountDisabled
+		}
+		if session.SecurityRevision != account.SecurityRevision || session.RevokedAt != nil ||
+			!now.Before(session.IdleExpiresAt) || !now.Before(session.AbsoluteExpiresAt) {
+			return ErrSessionInvalid
+		}
+		credential, err := r.CredentialByAccount(txCtx, accountID)
+		if repo.IsNotFound(err) {
+			return ErrSessionInvalid
+		}
+		if err != nil {
+			return err
+		}
+		if account.MustChangePassword || s.passwordExpired(now, credential.PasswordChangedAt) {
+			return ErrAccountDisabled
+		}
+		return r.RevokeOtherAccountSessions(txCtx, accountID, currentHash, account.SecurityRevision, now)
+	})
+}
+
 // createSession 在事务内创建会话记录；Permissions 投影由调用方在事务外
 // 通过 projectSession 填充（evaluator 同 revision 导出）。
 func (s *Service) createSession(ctx context.Context, r *repo.Unit, account model.Account, mfaVerified bool) (Session, error) {

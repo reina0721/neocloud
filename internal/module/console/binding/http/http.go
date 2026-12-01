@@ -357,7 +357,7 @@ func (h *Handler) routes() {
 		}
 		reply(w, map[string]any{"user": u, "permissions": projectedPermissions(nativeKeys), "nativePermissions": nativeKeys})
 	})
-	h.mux.HandleFunc("POST "+Prefix+"/auth/sessions/revoke-others", h.revokeSession)
+	h.mux.HandleFunc("POST "+Prefix+"/auth/sessions/revoke-others", h.revokeOtherSessions)
 	h.mux.HandleFunc("GET "+Prefix+"/auth/sessions", h.sessions)
 	h.mux.HandleFunc("DELETE "+Prefix+"/auth/sessions/{id}", h.revokeSession)
 	h.mux.HandleFunc(NativePrefix, h.forwardNative)
@@ -425,7 +425,7 @@ func (h *Handler) authenticate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "sessions/revoke-others" {
-		h.revokeSession(w, r)
+		h.revokeOtherSessions(w, r)
 		return
 	}
 	var body struct {
@@ -509,29 +509,21 @@ func (h *Handler) sessions(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"items": items})
 }
 func (h *Handler) revokeSession(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	ids := []string{id}
-	if id == "" {
-		list, err := h.iam.ListSessions(r.Context(), current(r).Identity.AccountID, 0, 100, SessionListActive)
-		if err != nil {
-			problem(w, err)
-			return
-		}
-		sessionID, _, _ := SessionFromContext(r.Context())
-		sum := sha256.Sum256([]byte(sessionID))
-		currentHash := hex.EncodeToString(sum[:])
-		ids = []string{}
-		for _, s := range list.Items {
-			if s.IDHash != currentHash {
-				ids = append(ids, s.IDHash)
-			}
-		}
+	if _, err := h.iam.RevokeSessions(r.Context(), current(r).Identity.AccountID, []string{r.PathValue("id")}); err != nil {
+		problem(w, err)
+		return
 	}
-	if len(ids) > 0 {
-		if _, err := h.iam.RevokeSessions(r.Context(), current(r).Identity.AccountID, ids); err != nil {
-			problem(w, err)
-			return
-		}
+	w.WriteHeader(204)
+}
+func (h *Handler) revokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	sessionID, session, ok := SessionFromContext(r.Context())
+	if !ok || sessionID == "" || session.Identity.AccountID == "" {
+		problem(w, ErrSessionInvalid)
+		return
+	}
+	if err := h.iam.RevokeOtherSessions(r.Context(), session.Identity.AccountID, sessionID); err != nil {
+		problem(w, err)
+		return
 	}
 	w.WriteHeader(204)
 }

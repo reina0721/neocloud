@@ -57,7 +57,7 @@ Host 在 `FrontendI18nProvider` 内把当前应用语言与周起始偏好传给
 - `Avatar` 统一 image、fallback、size 与 presence；`UserIdentity` 只组合 Avatar、名称和说明，不承担用户菜单、权限或在线状态推导。Shell 账号入口与 DataTable/详情身份展示共享该契约。
 - `DescriptionList` 负责 term/description 关系、缺失值与窄屏重排，不把详情键值对伪装成表格，也不拥有业务字段格式化。
 - `TextLink` 保留 anchor 语义与可访问导航；SPA 路由由 Host Router Link 注入，UI Adapter 不依赖 React Router。Action 不承担导航。
-- `NavigationItem` 使用 MUI ListItemButton/ListItemIcon，统一展开导航与图标侧轨的图标槽、文字基线及选中态；`NavigationTabs` 使用 MUI Nav Tabs，表达同级路由目的地并保留链接修饰键。收缩和目录展开动作使用独立的方形 IconButton 触控区，目录动作放在行尾，避免给首行增加一列缩进。
+- `NavigationItem` 使用 MUI ListItemButton/ListItemIcon，统一展开导航与图标侧轨的图标槽、文字基线和选中态。当前页使用 `aria-current="page"`，需要标记所属分区时可使用 `currentLocation` 和 `aria-current="location"`。`NavigationTabs` 使用 MUI Nav Tabs，表达同级路由目的地并保留链接修饰键。收缩和目录展开动作使用独立的方形 IconButton 触控区，目录动作放在行尾，避免给首行增加一列缩进。
 - `BreadcrumbTrail` 表达层级和当前位置；`PaginationControl` 表达 current、previous/next、ellipsis 与总页数。筛选、排序、页码归一和远端请求属于集合 Pattern。
 - `TabsView` 只表达同一内容域中的视图选择，并以稳定 tab ID 接入 `ContentSwapTransition`；键盘、Selection 与 Focus 仍由 MUI 主持。应用级 Workspace Tabs 需要保活、关闭和恢复生命周期，当前没有该场景，不与 Content Tabs 合并。
 - `TabsView` 按三个正交维度组合，页面不得用局部 CSS 改写公共 Tabs，也不暴露 MUI visual variant 或通用 className 逃生口：
@@ -162,6 +162,8 @@ Dialog 的外层不叠加 vendor padding 或相邻 slot margin，Header / Body /
 DialogSurface 的 `footerAction` 用于由业务拥有的提交或结果操作，保留统一取消入口与 Footer 布局。Action 的 `form` 指向正文中的原生 form，不能以额外的点击处理模拟提交。外部 `busy` 与确认中的 pending 共同阻止 Escape、背景和关闭按钮提前丢失结果；业务同时禁用提交以避免重复操作，完成后决定展示结果或关闭。权威示例为 `/ui-elements/overlays` 的固定操作表单，真实消费者为文件分享。
 
 `MenuButton` 使用互斥的平铺 `items` 或分组 `groups`。分组可放普通动作、一层动作子菜单或单选偏好子菜单。普通子项使用 `menuitem`，单选项携带所选值并使用 `menuitemradio`。身份摘要组合在首组 Header，装饰头像隐藏重复名称。
+
+在相邻操作组之间切换时，键盘焦点随当前子菜单更新。Escape 或方向返回键先关闭当前子菜单并聚焦其父项。
 Section/Header/Separator、SubmenuTrigger、单选Menu和ItemIndicator使用MUI公开
 anatomy。`submenuLayout` adjacent用于桌面、stacked用于窄屏触摸，Host提供尺寸判断。
 两者都在同一Dropdown浮层树，碰撞处理、外部关闭、Escape层级返回、焦点及指针跨层

@@ -247,6 +247,7 @@ export function MenuButton({
       >
         <Paper className="ui-overlay-surface ui-menu-surface min-w-44">
           <MenuList
+            key={submenuItem?.id}
             id={submenuId}
             autoFocusItem
             aria-label={submenuItem?.label}

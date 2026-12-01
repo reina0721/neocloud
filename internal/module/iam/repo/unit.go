@@ -638,6 +638,20 @@ func (unit *Unit) SessionByHash(ctx context.Context, hash []byte) (SessionRecord
 	return record, err
 }
 
+// LockAccountSession 在写事务中先锁账号，再锁属于该账号的当前会话。
+func (unit *Unit) LockAccountSession(ctx context.Context, accountID string, hash []byte) (AccountRecord, SessionRecord, error) {
+	var account AccountRecord
+	var session SessionRecord
+	err := unit.useDB(ctx, func(db *gorm.DB) error {
+		lock := clause.Locking{Strength: "UPDATE"}
+		if err := db.Table(accountTable).Clauses(lock).Where("id = ?", accountID).Take(&account).Error; err != nil {
+			return err
+		}
+		return db.Table(sessionTable).Clauses(lock).Where("id_hash = ? AND account_id = ?", hash, accountID).Take(&session).Error
+	})
+	return account, session, err
+}
+
 func (unit *Unit) TouchSession(ctx context.Context, hash, csrf []byte, lastSeen, idle time.Time) error {
 	values := map[string]any{}
 	if csrf != nil {
@@ -659,6 +673,14 @@ func (unit *Unit) RevokeSession(ctx context.Context, hash []byte, now time.Time)
 
 func (unit *Unit) RevokeAccountSessions(ctx context.Context, accountID string, now time.Time) error {
 	return unit.update(ctx, sessionTable, "account_id = ? AND revoked_at IS NULL", []any{accountID}, map[string]any{"revoked_at": &now})
+}
+
+func (unit *Unit) RevokeOtherAccountSessions(ctx context.Context, accountID string, currentHash []byte, securityRevision uint64, now time.Time) error {
+	return unit.useDB(ctx, func(db *gorm.DB) error {
+		return unit.sessionScope(ctx, db, accountID, now, true, false).
+			Where("id_hash <> ? AND security_revision = ?", currentHash, securityRevision).
+			Update("revoked_at", now).Error
+	})
 }
 
 // CountSessionsByAccount 统计账号会话数（分页 total 用）。activeOnly 表示
