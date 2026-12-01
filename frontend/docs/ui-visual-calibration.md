@@ -53,7 +53,7 @@ NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层�
 
 需要提交关键词的页面使用共享 `SearchBox`。输入后可按 Enter 或点击放大镜，提交时保留当前筛选。参考资源列表示例按「搜索时机」偏好显示相应交互，自动模式随输入更新结果。
 
-文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级。`SearchBox` 的顶栏模式在文本输入获焦时只绘制一道内嵌中性轮廓。系统强制配色下，用系统高亮替换同一轮廓的静止边界，提交和清除按钮各自显示键盘焦点。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。借鉴 KiraKira 用少量真实动作组织搜索入口的做法，文件搜索继续在工作区内返回结果。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 搜索表单](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/pages/search.vue#L283-L301)
+文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级。`SearchBox` 顶栏模式在文本输入获焦时用一道中性底线标出编辑态。高对比度和增强焦点模式使用完整内嵌轮廓，系统强制配色使用系统高亮，提交和清除按钮各自显示键盘焦点。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。KiraKira 的文本框也把日常编辑反馈集中在底边。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 文本框焦点样式](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/components/TextBox.vue#L360-L431)
 
 组织分配使用即时搜索筛选账号。个人设置随输入查找各分类，清除关键词后焦点回到搜索框。后台文件清单在筛选弹窗内输入文件名，按 Enter 或点击「应用」提交整组筛选条件。
 快速跳转弹窗打开后将焦点交给命令输入框，按 Escape 关闭并恢复打开前的焦点。
@@ -66,7 +66,7 @@ NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层�
 
 低于 `48rem` 时使用 56px 品牌任务栏、紧凑搜索行和带安全区的 56px 底部目的地导航。抽屉与入口共用此断点，随浏览器初始字号同步切换。分类入口打开完整导航抽屉，抽屉标题下直接进入文件导航。进入离线下载或后台任务时，底栏「传输中心」标出所属分区，进入传输中心时标出当前页面。目录路径有独立一行，类型、当前视图与更多操作集中在下一行。手机网格为两列，640px 起使用三列，目录使用紧凑图标与名称。主内容与导航分别拥有滚动边界。[KiraKira 移动目的地导航](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/components/SideBar.vue#L144-L152)
 
-搜索已限定当前目录、目录及子目录或回收站时，顶栏输入的提示与无障碍名称在提交前标出该范围。个人文件搜索完成后，窄屏工具栏下方显示实际搜索范围和命中总数。在子目录提交普通关键词时仍会显示该次搜索实际覆盖的个人文件范围。
+搜索已限定当前目录、目录及子目录或回收站时，顶栏输入的提示与无障碍名称在提交前标出该范围。个人文件搜索完成后，工具栏内容较窄或正在批选时，下方显示实际搜索范围和命中总数。在子目录提交普通关键词时仍会显示该次搜索实际覆盖的个人文件范围。
 
 手机设置使用自己的 56px 分类任务栏，关闭动作回到文件工作区；隐藏全局 Shell 导航和页面 Tab。主题与强调色按独立章节呈现，横向预览行保留真正的 RadioGroup 选择语义。普通任务 Dialog 与表单 Drawer 使用完整手机视口；导航 Drawer 保留边缘上下文。PDF 工作区在手机和短横屏使用全屏阅读布局，编辑工具按需展开，查找输入独占可用行；默认按页宽显示，放大、缩小和文档导航始终可达。
 
