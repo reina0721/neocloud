@@ -29,6 +29,7 @@ export type MenuChoice = Readonly<{
   id: string;
   label: string;
   icon?: ReactNode;
+  disabled?: boolean;
   value: string;
   selectedId: string;
   options: readonly MenuAction[];
@@ -38,6 +39,7 @@ export type MenuSubmenu = Readonly<{
   id: string;
   label: string;
   icon?: ReactNode;
+  disabled?: boolean;
   value?: never;
   selectedId?: never;
   options: readonly MenuAction[];
@@ -141,8 +143,9 @@ export function MenuButton({
   const closeSubmenu = () => {
     if (submenu) setBranch({ returnTo: submenu.id });
   };
-  const openSubmenu = (item: MenuChoice | MenuSubmenu, element: HTMLElement) =>
-    setBranch({ id: item.id, anchor: element, layout: submenuLayout });
+  const openSubmenu = (item: MenuChoice | MenuSubmenu, element: HTMLElement) => {
+    if (!item.disabled) setBranch({ id: item.id, anchor: element, layout: submenuLayout });
+  };
   const act = (id: string) => {
     setOpen(false);
     onAction(id);
@@ -184,6 +187,7 @@ export function MenuButton({
       <MenuItem
         key={item.id}
         id={`${id}-trigger-${item.id}`}
+        disabled={item.disabled}
         aria-haspopup="menu"
         aria-expanded={submenuItem?.id === item.id}
         aria-controls={adjacentSubmenu?.id === item.id ? submenuId : undefined}

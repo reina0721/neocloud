@@ -1020,36 +1020,38 @@ export function FilesPage({
       disabled: loading || navigating || !visibleIds.length,
     },
   ];
-  const sortGroups = [
-    {
-      id: 'field',
-      label: t('files.explorer.sortField'),
-      items: (['name', 'size', 'updated', 'created'] as const).map((sort) => ({
-        id: sort,
-        label: t('files.' + sort + 'Sort'),
-        selected: preferences.sort === sort,
-        disabled: preferenceBusy || !preferenceSnapshot,
-      })),
-    },
-    {
-      id: 'order',
-      label: t('files.explorer.sortOrder'),
-      items: [
-        {
-          id: 'asc',
-          label: t('files.explorer.ascending'),
-          selected: !preferences.desc,
-          disabled: preferenceBusy || !preferenceSnapshot,
-        },
-        {
-          id: 'desc',
-          label: t('files.explorer.descending'),
-          selected: preferences.desc,
-          disabled: preferenceBusy || !preferenceSnapshot,
-        },
-      ],
-    },
-  ];
+  const sortDisabled = preferenceBusy || !preferenceSnapshot;
+  const ascending = t('files.explorer.ascending');
+  const descending = t('files.explorer.descending');
+  const sortGroup: MenuGroup = {
+    id: 'sort',
+    label: t('files.sort'),
+    items: [
+      {
+        id: 'sort-field',
+        label: t('files.explorer.sortField'),
+        value: t('files.' + preferences.sort + 'Sort'),
+        selectedId: preferences.sort,
+        disabled: sortDisabled,
+        options: (['name', 'size', 'updated', 'created'] as const).map((sort) => ({
+          id: sort,
+          label: t('files.' + sort + 'Sort'),
+          disabled: sortDisabled,
+        })),
+      },
+      {
+        id: 'sort-order',
+        label: t('files.explorer.sortOrder'),
+        value: preferences.desc ? descending : ascending,
+        selectedId: preferences.desc ? 'desc' : 'asc',
+        disabled: sortDisabled,
+        options: [
+          { id: 'asc', label: ascending, disabled: sortDisabled },
+          { id: 'desc', label: descending, disabled: sortDisabled },
+        ],
+      },
+    ],
+  };
   function runFolderAction(action: string) {
     if (action === 'version-retention') setHistorySettingsOpen(true);
     else if (action === 'copy-path' && folderBreadcrumbs)
@@ -1875,7 +1877,7 @@ export function FilesPage({
                                   label: t('files.discovery.folderActions'),
                                   items: folderActions,
                                 },
-                                ...sortGroups,
+                                sortGroup,
                               ],
                             })}
                         onAction={runToolbarAction}
