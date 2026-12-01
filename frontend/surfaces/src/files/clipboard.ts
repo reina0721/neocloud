@@ -10,6 +10,7 @@ export type FileClipboardSnapshot = Readonly<{
 }>;
 export type FilePasteResult = Readonly<{
   completed: number;
+  alreadyAtDestination: number;
   failures: readonly { entry: FileClipboardEntry; error: unknown }[];
 }>;
 export type FileClipboardPort = Readonly<{

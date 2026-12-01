@@ -88,20 +88,38 @@ describe('账号内文件待处理剪贴板', () => {
       expect(r.detail).toHaveBeenCalledTimes(3);
       return Promise.resolve({ ...entry(id, parentId), name });
     });
-    expect(await r.port.paste('dest')).toEqual({ completed: 2, failures: [] });
+    expect(await r.port.paste('dest')).toEqual({
+      completed: 2,
+      alreadyAtDestination: 0,
+      failures: [],
+    });
     expect(r.copy).toHaveBeenCalledWith('a', 'dest', 'fresh-a');
     expect(r.port.getSnapshot().entries).toHaveLength(2);
     expect(r.port.getSnapshot().pending).toBe(false);
   });
-  it('移动部分失败保留失败原原因与待处理项，不伪造原子成功', async () => {
+  it('移动部分失败保留原原因，重试时独立核对响应丢失的项目', async () => {
     const r = setup(),
+      timeout = new FilesError('timeout'),
       cause = new FilesError('conflict');
-    r.port.set('cut', [entry('a'), entry('b')]);
-    r.update.mockRejectedValueOnce(cause);
+    r.port.set('cut', [entry('a'), entry('b'), entry('c')]);
+    r.update.mockRejectedValueOnce(timeout).mockRejectedValueOnce(cause);
     const result = await r.port.paste('dest');
     expect(result.completed).toBe(1);
-    expect(result.failures[0]?.error).toBe(cause);
-    expect(r.port.getSnapshot().entries.map((e) => e.id)).toEqual(['a']);
+    expect(result.alreadyAtDestination).toBe(0);
+    expect(result.failures.map(({ error }) => error)).toEqual([timeout, cause]);
+    expect(r.port.getSnapshot().entries.map((e) => e.id)).toEqual(['a', 'b']);
+
+    r.detail
+      .mockResolvedValueOnce({ entry: entry('dest', '', 'folder'), breadcrumbs: [] })
+      .mockResolvedValueOnce({ entry: entry('a', 'dest'), breadcrumbs: [] });
+    r.update.mockClear();
+    expect(await r.port.paste('dest')).toEqual({
+      completed: 1,
+      alreadyAtDestination: 1,
+      failures: [],
+    });
+    expect(r.update).toHaveBeenCalledExactlyOnceWith('b', { parentId: 'dest' });
+    expect(r.port.getSnapshot().entries).toHaveLength(0);
     expect(r.copy).not.toHaveBeenCalled();
   });
   it('源预检失败时无写入且草稿不丢失', async () => {
@@ -114,16 +132,13 @@ describe('账号内文件待处理剪贴板', () => {
     expect(r.port.getSnapshot().entries).toHaveLength(2);
     expect(r.port.getSnapshot().pending).toBe(false);
   });
-  it('拒绝移到同父、复制到自身或后代及重叠源', async () => {
-    for (const mode of ['same', 'self', 'descendant', 'overlap'] as const) {
+  it('拒绝复制到自身或后代及重叠源', async () => {
+    for (const mode of ['self', 'descendant', 'overlap'] as const) {
       const r = setup();
-      r.port.set(
-        mode === 'same' ? 'cut' : 'copy',
-        mode === 'overlap' ? [entry('a'), entry('b')] : [entry('a')],
-      );
+      r.port.set('copy', mode === 'overlap' ? [entry('a'), entry('b')] : [entry('a')]);
       r.detail.mockImplementation((id) =>
         Promise.resolve({
-          entry: entry(id, mode === 'same' ? 'dest' : 'source', id === 'dest' ? 'folder' : 'file'),
+          entry: entry(id, 'source', id === 'dest' ? 'folder' : 'file'),
           breadcrumbs:
             (mode === 'descendant' && id === 'dest') || (mode === 'overlap' && id === 'b')
               ? [entry('a', 'source', 'folder')]

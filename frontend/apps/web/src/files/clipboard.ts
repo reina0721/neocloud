@@ -92,6 +92,7 @@ export function createFileClipboard(
         check();
         if (target && target.entry.kind !== 'folder') throw new FilesError('invalid');
         const sources = [];
+        const alreadyAtDestination = new Set<string>();
         for (const item of original.entries) {
           const current = await operations.detail(item.id);
           check();
@@ -112,9 +113,17 @@ export function createFileClipboard(
             )
           )
             throw new FilesError('invalid');
-          if (original.mode === 'cut' && current.entry.parentId === destination)
-            throw new FilesError('invalid');
-          sources.push(current.entry);
+          if (original.mode === 'cut' && current.entry.parentId === destination) {
+            alreadyAtDestination.add(item.id);
+          } else {
+            sources.push(current.entry);
+          }
+        }
+        if (alreadyAtDestination.size) {
+          publish({
+            ...snapshot,
+            entries: snapshot.entries.filter((item) => !alreadyAtDestination.has(item.id)),
+          });
         }
         for (const source of sources) {
           check();
@@ -138,7 +147,11 @@ export function createFileClipboard(
             });
           }
         }
-        return { completed, failures } satisfies FilePasteResult;
+        return {
+          completed,
+          alreadyAtDestination: alreadyAtDestination.size,
+          failures,
+        } satisfies FilePasteResult;
       } finally {
         // dispose会先清空；旧异步调用不能把旧账号队列重新写回。
         if (!disposed && epoch === currentEpoch) publish({ ...snapshot, pending: false });

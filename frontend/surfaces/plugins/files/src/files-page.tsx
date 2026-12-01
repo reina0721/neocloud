@@ -536,7 +536,14 @@ export function FilesPage({
     setNotice('');
     try {
       const result = await port.clipboard.paste(parent);
-      setNotice(t('files.explorer.pasteDone', { count: result.completed }));
+      const receipt = [];
+      if (result.completed || !result.alreadyAtDestination)
+        receipt.push(t('files.explorer.pasteDone', { count: result.completed }));
+      if (result.alreadyAtDestination)
+        receipt.push(
+          t('files.explorer.pasteAlreadyAtDestination', { count: result.alreadyAtDestination }),
+        );
+      setNotice(receipt.join(' · '));
       setPasteFailures(
         result.failures.map((item) => ({ name: item.entry.name, reason: errorText(item.error) })),
       );
