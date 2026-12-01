@@ -9,6 +9,7 @@ import {
   sharedTransferSchema,
   shareUnlockSchema,
   shareDownloadGrantSchema,
+  type PublicFileQuery,
   type PublicFilesPort,
   type PublicUploadCandidate,
   type PublicShare,
@@ -42,7 +43,7 @@ export function createPublicFilesRuntime(
 ) {
   const subject = binding.subject;
   const audience = binding.current;
-  let directory: Readonly<{ id: string; upload: boolean }> | undefined;
+  let currentDirectory: Readonly<{ id: string; upload: boolean }> | undefined;
   let ticket = '';
   let disposed = false;
   let metadata: PublicShare | undefined;
@@ -53,7 +54,7 @@ export function createPublicFilesRuntime(
     disposed = true;
     ticket = '';
     metadata = undefined;
-    directory = undefined;
+    currentDirectory = undefined;
     for (const controller of controllers) controller.abort();
     for (const cancel of [...pickers]) cancel();
     candidates.clear();
@@ -144,16 +145,43 @@ export function createPublicFilesRuntime(
     const value = publicShareSchema.parse(await call('', signal ? { signal } : {}));
     if (signal?.aborted) throw new FilesError('canceled');
     metadata = value;
-    directory = undefined;
+    currentDirectory = undefined;
     return metadata;
+  }
+  async function readEntries(
+    query: PublicFileQuery,
+    signal: AbortSignal | undefined,
+    updateCurrentDirectory: boolean,
+  ) {
+    const listing = publicFileListingSchema.parse(
+      await call(
+        '/entries?' +
+          new URLSearchParams({
+            parent: query.parent,
+            search: query.search,
+            sort: query.sort,
+            desc: String(query.desc),
+            scope: query.scope,
+            page: String(query.page),
+          }).toString(),
+        signal ? { signal } : {},
+      ),
+    );
+    const current = listing.breadcrumbs.at(-1);
+    if (signal?.aborted) throw new FilesError('canceled');
+    if (!current || (query.parent && current.id !== query.parent))
+      throw new FilesError('unavailable');
+    if (updateCurrentDirectory)
+      currentDirectory = { id: current.id, upload: listing.permissions.upload };
+    return listing;
   }
   function chooseUploads(parent: string): Promise<readonly PublicUploadCandidate[]> {
     assertActive();
     const limit = metadata?.limits?.batchEntries;
     if (
       !limit ||
-      !(directory?.id === parent
-        ? directory.upload
+      !(currentDirectory?.id === parent
+        ? currentDirectory.upload
         : metadata?.root?.id === parent && metadata.permissions?.upload)
     )
       return Promise.reject(new FilesError('forbidden'));
@@ -379,30 +407,10 @@ export function createPublicFilesRuntime(
       if (signal?.aborted) throw new FilesError('canceled');
       ticket = result.ticket;
       metadata = undefined;
-      directory = undefined;
+      currentDirectory = undefined;
     },
-    entries: async (query, signal) => {
-      const value = publicFileListingSchema.parse(
-        await call(
-          '/entries?' +
-            new URLSearchParams({
-              parent: query.parent,
-              search: query.search,
-              sort: query.sort,
-              desc: String(query.desc),
-              scope: query.scope,
-              page: String(query.page),
-            }).toString(),
-          signal ? { signal } : {},
-        ),
-      );
-      const current = value.breadcrumbs.at(-1);
-      if (signal?.aborted) throw new FilesError('canceled');
-      if (!current || (query.parent && current.id !== query.parent))
-        throw new FilesError('unavailable');
-      directory = { id: current.id, upload: value.permissions.upload };
-      return value;
-    },
+    entries: (query, signal) => readEntries(query, signal, true),
+    destinationEntries: (query, signal) => readEntries(query, signal, false),
     readText: async (entry, signal) =>
       publicTextSchema.parse(
         await call('/text/' + encodeURIComponent(entry.id), signal ? { signal } : {}),

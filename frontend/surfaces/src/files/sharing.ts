@@ -312,6 +312,7 @@ export type PublicFilesPort = Readonly<{
   metadata(signal?: AbortSignal): Promise<PublicShare>;
   unlock(password: string, signal?: AbortSignal): Promise<void>;
   entries(query: PublicFileQuery, signal?: AbortSignal): Promise<PublicFileListing>;
+  destinationEntries(query: PublicFileQuery, signal?: AbortSignal): Promise<PublicFileListing>;
   readText(entry: PublicFileEntry, signal?: AbortSignal): Promise<PublicText>;
   createFolder(parent: string, name: string): Promise<PublicFileEntry>;
   createText(

@@ -27,7 +27,7 @@ export function PublicFolderPicker({
     const controller = new AbortController();
     onAllowedChange(false);
     void port
-      .entries({ ...initialPublicQuery, parent: value, page }, controller.signal)
+      .destinationEntries({ ...initialPublicQuery, parent: value, page }, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
           setListing(result);
