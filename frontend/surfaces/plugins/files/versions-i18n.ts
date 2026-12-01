@@ -10,6 +10,7 @@ export const zhVersions = {
   order: '版本顺序',
   loading: '正在读取版本记录',
   refresh: '放弃选择并刷新',
+  historyChanged: '版本历史已变化或不可用。刷新后，请重新选择要恢复或删除的版本。',
   page: '第 {{page}} / {{pages}} 页，共 {{count}} 个版本',
   previous: '上一页版本',
   next: '下一页版本',
@@ -63,6 +64,8 @@ export const enVersions = {
   order: 'Version order',
   loading: 'Loading version history',
   refresh: 'Discard selection and refresh',
+  historyChanged:
+    'Version history has changed or is unavailable. Refresh it, then choose what to restore or delete.',
   page: 'Page {{page}} / {{pages}}, {{count}} versions',
   previous: 'Previous versions',
   next: 'Next versions',

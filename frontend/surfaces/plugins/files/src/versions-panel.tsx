@@ -51,6 +51,7 @@ function VersionPanelContent({
     [order, setOrder] = useState<VersionOrder>('newest'),
     [reading, setReading] = useState(true),
     [failure, setFailure] = useState<unknown>(),
+    [historyStale, setHistoryStale] = useState(false),
     [selected, setSelected] = useState<number[]>([]),
     [confirmation, setConfirmation] = useState<Confirmation>(),
     [preview, setPreview] = useState<Preview>(),
@@ -82,6 +83,8 @@ function VersionPanelContent({
     return () => controller.abort();
   }, [entry.id, port, page, order]);
   const chosen = confirmation;
+  const selectionStale = historyStale && chosen !== undefined && chosen.kind !== 'copy';
+  const historyChanged = t('files.versions.historyChanged');
   const pages = snapshot ? Math.max(1, Math.ceil(snapshot.total / snapshot.pageSize)) : 1;
   const rowEntries = snapshot?.items.filter((item) => !item.current) ?? [];
   const mutation = snapshot
@@ -91,7 +94,9 @@ function VersionPanelContent({
       }
     : undefined;
   async function confirm() {
-    if (!chosen || !mutation || !snapshot || pending.current) return;
+    if (!chosen || !mutation || !snapshot) throw new FilesError('invalid');
+    if (pending.current) throw new FilesError('busy');
+    if (selectionStale) throw new FilesError('conflict');
     pending.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -109,7 +114,15 @@ function VersionPanelContent({
       onSaved();
       onRefresh();
     } catch (error) {
-      setFailure(error);
+      if (
+        chosen.kind !== 'copy' &&
+        error instanceof FilesError &&
+        (error.code === 'conflict' || error.code === 'missing')
+      ) {
+        setHistoryStale(true);
+      } else {
+        setFailure(error);
+      }
       throw error;
     } finally {
       pending.current = false;
@@ -135,6 +148,11 @@ function VersionPanelContent({
       >
         <div className="min-w-0 space-y-4">
           <h2 className="text-lg font-semibold">{t('files.versions.title')}</h2>
+          {historyStale ? (
+            <p role="status" className="text-sm text-ink-muted">
+              {historyChanged}
+            </p>
+          ) : null}
           {failure !== undefined ? (
             <p role="alert" className="text-sm text-danger">
               {errorText(failure)}
@@ -192,7 +210,7 @@ function VersionPanelContent({
               />
               <CheckboxField
                 label={t('files.versions.selectPage')}
-                disabled={reading || !rowEntries.length}
+                disabled={reading || historyStale || !rowEntries.length}
                 checked={
                   !!rowEntries.length &&
                   rowEntries.every((item) => selected.includes(item.revision))
@@ -214,7 +232,7 @@ function VersionPanelContent({
                 <Action
                   size="sm"
                   variant="danger"
-                  disabled={reading || !selected.length}
+                  disabled={reading || historyStale || !selected.length}
                   onPress={() => {
                     setFailure(undefined);
                     setConfirmation({ kind: 'delete', mode: 'selected', revisions: [...selected] });
@@ -225,7 +243,7 @@ function VersionPanelContent({
                 <Action
                   size="sm"
                   variant="quiet"
-                  disabled={reading || snapshot.total < 2}
+                  disabled={reading || historyStale || snapshot.total < 2}
                   onPress={() => {
                     setFailure(undefined);
                     setConfirmation({ kind: 'delete', mode: 'all-history', revisions: [] });
@@ -254,7 +272,7 @@ function VersionPanelContent({
                           label={t('files.versions.select', { revision: version.revision })}
                           presentation="control-only"
                           checked={selected.includes(version.revision)}
-                          disabled={reading}
+                          disabled={reading || historyStale}
                           onCheckedChange={(checked) =>
                             setSelected((current) =>
                               checked
@@ -310,7 +328,7 @@ function VersionPanelContent({
                           <Action
                             size="sm"
                             variant="quiet"
-                            disabled={reading}
+                            disabled={reading || historyStale}
                             onPress={() => {
                               setFailure(undefined);
                               setConfirmation({ kind: 'restore', version });
@@ -329,7 +347,7 @@ function VersionPanelContent({
                           <Action
                             size="sm"
                             variant="danger"
-                            disabled={reading}
+                            disabled={reading || historyStale}
                             onPress={() => {
                               setFailure(undefined);
                               setConfirmation({
@@ -407,7 +425,8 @@ function VersionPanelContent({
           )}
           cancelLabel={t('files.cancel')}
           confirmLabel={t('files.confirm')}
-          failureMessage={errorText(failure)}
+          confirmDisabled={selectionStale}
+          failureMessage={selectionStale ? historyChanged : errorText(failure)}
           isOpen
           onOpenChange={(open) => {
             if (!open && !pending.current) setConfirmation(undefined);
@@ -431,6 +450,11 @@ function VersionPanelContent({
                       .join('、')}
             </p>
           )}
+          {selectionStale ? (
+            <Action size="sm" variant="secondary" disabled={busy} onPress={onRefresh}>
+              {t('files.versions.refresh')}
+            </Action>
+          ) : null}
         </DialogSurface>
       ) : null}
       {preview?.mode === 'pdf' && snapshot ? (
