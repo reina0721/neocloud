@@ -53,7 +53,7 @@ NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层�
 
 需要提交关键词的页面使用共享 `SearchBox`。输入后可按 Enter 或点击放大镜，提交时保留当前筛选。参考资源列表示例按「搜索时机」偏好显示相应交互，自动模式随输入更新结果。
 
-文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级，品牌色用于聚焦指示。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。借鉴 KiraKira 用少量真实动作组织搜索入口的做法，文件搜索继续在工作区内返回结果。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 搜索表单](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/pages/search.vue#L283-L301)
+文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级。`SearchBox` 的顶栏模式独立管理输入框的背景与内嵌中性焦点轮廓，系统强制配色时使用系统高亮。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。借鉴 KiraKira 用少量真实动作组织搜索入口的做法，文件搜索继续在工作区内返回结果。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 搜索表单](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/pages/search.vue#L283-L301)
 
 组织分配使用即时搜索筛选账号。文件清单在筛选弹窗内输入文件名，按 Enter、点击搜索按钮或点击「应用」都会提交整组筛选条件。
 快速跳转弹窗打开后将焦点交给命令输入框，按 Escape 关闭并恢复打开前的焦点。
