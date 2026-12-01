@@ -9,6 +9,10 @@ import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
 import type { Preferences } from '@neocloud/surface/preferences-model';
 import { WorkspaceBrand, WorkspaceHeader } from '@neocloud/surface-foundation/layout';
 import { ShellRoot } from '@neocloud/surface-foundation/shell-navigation';
+import {
+  resolveActiveNavigation,
+  type ActiveNavigation,
+} from '@neocloud/surface-foundation/active-navigation';
 import type { NavigationGroup, NavigationNode } from '@neocloud/types';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
 import { MobileNavigation } from '@neocloud/ui-adapter/mobile-navigation';
@@ -81,11 +85,13 @@ const QuickPreferencesDrawer = dynamic(
 
 function NavigationContent({
   groups: navigationGroups,
+  activeNavigation,
   onNavigate,
   compact = false,
   labelOverrides,
 }: {
   groups: readonly NavigationGroup[];
+  activeNavigation: ActiveNavigation | null;
   onNavigate?: () => void;
   compact?: boolean;
   labelOverrides?: Readonly<Record<string, string>>;
@@ -119,6 +125,7 @@ function NavigationContent({
         <NavigationTree
           compact={compact}
           groups={navigationGroups}
+          activeNavigation={activeNavigation}
           {...(labelOverrides ? { labelOverrides } : {})}
           {...(onNavigate ? { onNavigate } : {})}
         />
@@ -158,16 +165,11 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
   // 菜单管理的标题覆盖与导航同源（页签/命令面板/侧栏共享同一份解析）。
   const labelOverrides = useNavigationLabelOverrides();
   // 当前路由所属分组（顶部/混合布局的分组切换与高亮依据）。
-  const activeGroupId = useMemo(() => {
-    const match = navigationGroups.find((group) =>
-      flattenNavigationLeaves(group.items as readonly NavigationNode[]).some(({ leaf }) =>
-        leaf.href === '/'
-          ? pathname === '/'
-          : pathname === leaf.href || pathname.startsWith(`${leaf.href}/`),
-      ),
-    );
-    return match?.id ?? navigationGroups[0]?.id ?? null;
-  }, [navigationGroups, pathname]);
+  const activeNavigation = useMemo(
+    () => resolveActiveNavigation(navigationGroups, pathname),
+    [navigationGroups, pathname],
+  );
+  const activeGroupId = activeNavigation?.groupId ?? navigationGroups[0]?.id ?? null;
   const [groupChoice, setGroupChoice] = useState<{ pathname: string; groupId: string } | null>(
     null,
   );
@@ -295,6 +297,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
         <aside className="surface-management-sidebar sticky top-0 hidden h-screen min-w-0 flex-col bg-surface lg:flex">
           <NavigationContent
             groups={sidebarGroups}
+            activeNavigation={activeNavigation}
             compact={sidebarCollapsed}
             labelOverrides={labelOverrides}
           />
@@ -314,6 +317,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
         <div className="flex h-full min-h-0 flex-col">
           <NavigationContent
             groups={navigationGroups}
+            activeNavigation={activeNavigation}
             labelOverrides={labelOverrides}
             onNavigate={() => setMobileNavigationOpen(false)}
           />

@@ -554,7 +554,8 @@
       border-radius: var(--surface-navigation-radius);
       font-weight: 500;
     }
-    .surface-management-sidebar .ui-navigation-focus[aria-current='page']::after {
+    .surface-management-sidebar
+      .ui-navigation-focus:is([aria-current='page'], [aria-current='location'])::after {
       content: '';
       position: absolute;
       inset-block: 25%;

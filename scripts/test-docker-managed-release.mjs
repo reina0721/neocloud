@@ -134,7 +134,7 @@ async function fixture(label) {
   const cookies = new Map();
   let csrf = "";
 
-  async function request(path, method = "GET", json) {
+  async function request(path, method = "GET", json, timeoutMs = 10_000) {
     const response = await fetch(origin + path, {
       method,
       headers: {
@@ -145,7 +145,7 @@ async function fixture(label) {
         ...(json === undefined ? {} : { "Content-Type": "application/json" }),
       },
       ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     for (const cookie of response.headers.getSetCookie()) {
       const pair = cookie.split(";", 1)[0];
@@ -542,6 +542,119 @@ async function verifyFixtureFile(f, file) {
   return sha256;
 }
 
+const updateFailureStages = new Set(["preparing", "migrating", "handoff"]);
+const updatePhases = new Set([
+  ...updateFailureStages,
+  "committed",
+  "succeeded",
+  "canceled",
+  "failed",
+  "interrupted",
+]);
+
+function publicJobEvidence(job) {
+  return {
+    jobPhase: updatePhases.has(job.phase) ? job.phase : "unknown",
+    ...(updateFailureStages.has(job.failureStage)
+      ? { failureStage: job.failureStage }
+      : {}),
+    targetRecorded: typeof job.target === "string" && job.target !== "",
+  };
+}
+
+function classifyHostJobResult(result) {
+  if (typeof result !== "string") return { category: "unclassified" };
+  const status = /^正式产物请求失败，HTTP ([45]\d{2})\r?$/m.exec(result);
+  if (status)
+    return { category: "release-http", httpStatus: Number(status[1]) };
+  if (/^初始化 Sigstore 原生升级信任失败:/m.test(result))
+    return { category: "trust-initialization" };
+  if (/^正式(?:产物离线|发布)签名验证失败:/m.test(result))
+    return { category: "signature-verification" };
+  if (
+    /^(?:已检查的发行包未声明从当前构建在线升级|上一个版本未通过当前发行版的兼容契约核对)/m.test(
+      result,
+    )
+  )
+    return { category: "compatibility" };
+  if (
+    /context deadline exceeded|i\/o timeout|TLS handshake timeout/.test(result)
+  )
+    return { category: "timeout" };
+  if (/connection reset by peer|connection refused|no such host/.test(result))
+    return { category: "transport" };
+  return { category: "unclassified" };
+}
+
+function readHostJobDiagnostic(container, source, id) {
+  try {
+    // 只查询这次操作前核对过的容器，当前版本的 CLI 通过本机 socket 读取任务。
+    const result = spawnSync(
+      "docker",
+      [
+        "exec",
+        container.id,
+        `/app/.native-upgrade/versions/managed-full/${source.version}/neocloud`,
+        "update",
+        "status",
+        "--root",
+        "/app",
+      ],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 8_000,
+        maxBuffer: 64 * 1024,
+        killSignal: "SIGKILL",
+      },
+    );
+    if (result.status !== 0 || result.error) return { status: "unavailable" };
+    const job = JSON.parse(result.stdout)?.job;
+    if (job?.id !== id) return { status: "job-mismatch" };
+    return {
+      status: "matched",
+      ...publicJobEvidence(job),
+      ...classifyHostJobResult(job.result),
+    };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+async function waitForUpdateJob(f, id) {
+  const deadline = performance.now() + 180_000;
+  for (;;) {
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) break;
+    let response;
+    let state;
+    try {
+      response = await f.request(
+        update,
+        "GET",
+        undefined,
+        Math.min(remaining, 10_000),
+      );
+      if (response.ok) state = await response.json();
+      else await response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (
+        !(error instanceof TypeError) &&
+        error?.name !== "TimeoutError" &&
+        error?.name !== "AbortError"
+      )
+        throw new Error("无法读取有效的原生更新状态");
+    }
+    // 交接期间允许短暂的传输中断或网关不可用，但失败仅在等待时限内重试。
+    if (response && !response.ok && ![502, 503, 504].includes(response.status))
+      throw new Error(`读取原生更新状态失败，HTTP ${response.status}`);
+    if (state?.job?.id === id && state.job.done === true) return state;
+    const pause = Math.min(1000, Math.ceil(deadline - performance.now()));
+    if (pause > 0) await delay(pause);
+  }
+  throw new Error("未能在验收时限内读到匹配任务的结束状态");
+}
+
 async function exerciseBrowserUpdate(f, originalContainer, verifyRetainedData) {
   const fromFrontend = createRequire(
     new URL("../frontend/package.json", import.meta.url),
@@ -593,31 +706,46 @@ async function exerciseBrowserUpdate(f, originalContainer, verifyRetainedData) {
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toBeVisible();
       const [response] = await Promise.all([
-        page.waitForResponse(
-          (res) =>
-            new URL(res.url()).pathname === update + "/jobs" &&
-            res.request().method() === "POST",
-        ),
+        page.waitForResponse((res) => {
+          const address = new URL(res.url());
+          return (
+            address.origin === f.origin &&
+            address.pathname === update + "/jobs" &&
+            res.request().method() === "POST"
+          );
+        }),
         dialog.getByRole("button", { name: label }).click(),
       ]);
       assert.equal(response.status(), 202);
-      const { id } = await response.json();
+      const accepted = await response.json().catch(() => null);
+      const id = accepted?.id;
+      assert.ok(
+        typeof id === "string" && /^[a-f0-9]{32}$/.test(id),
+        "更新提交未返回有效任务 ID",
+      );
+      try {
+        const state = await waitForUpdateJob(f, id);
+        Object.assign(evidence, publicJobEvidence(state.job));
+        assert.equal(
+          evidence.jobPhase,
+          "succeeded",
+          `${operation} 任务执行失败`,
+        );
+        assert.ok(
+          state.current === target.version &&
+            state.job.target === target.version &&
+            state.job.action ===
+              (operation === "upgrade" ? "apply" : "rollback"),
+          `${operation} 完成后的任务或当前版本与预期不符`,
+        );
+      } catch (error) {
+        evidence.hostDiagnostic = readHostJobDiagnostic(before, source, id);
+        throw error;
+      }
       await expect(versionLabel(target.version)).toBeVisible({
         timeout: 180_000,
       });
       assert.ok((await session()) === originalSession, "浏览器会话发生变化");
-      await expect
-        .poll(
-          async () => {
-            const state = await (await f.checked(update)).json();
-            return [state.job?.id, state.job?.done, state.current];
-          },
-          { timeout: 180_000 },
-        )
-        .toEqual([id, true, target.version]);
-      const state = await (await f.checked(update)).json();
-      assert.equal(state.job?.phase, "succeeded", `${operation} 任务执行失败`);
-      evidence.jobPhase = state.job.phase;
       const after = containerIdentity(f);
       evidence.after = recordIdentity(after);
       verifyContainerIdentity(before, after);

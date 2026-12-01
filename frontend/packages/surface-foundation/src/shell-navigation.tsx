@@ -1,6 +1,5 @@
 'use client';
 
-import { flattenNavigationLeaves, isNavigationHrefActive } from '@neocloud/core';
 import type {
   NavigationBranch,
   NavigationGroup,
@@ -9,6 +8,11 @@ import type {
 } from '@neocloud/types';
 import { NavigationFlyout, NavigationHint } from '@neocloud/ui-adapter/navigation-flyout';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  resolveActiveNavigation,
+  type ActiveNavigation,
+  type NavigationCurrent,
+} from './active-navigation';
 
 import {
   accordionRootScope,
@@ -28,7 +32,7 @@ export type NavigationLink = Readonly<{
   children: ReactNode;
   ariaLabel?: string;
   title?: string;
-  current?: boolean;
+  current?: NavigationCurrent | undefined;
   onNavigate?: () => void;
 }>;
 
@@ -45,7 +49,7 @@ export type NavigationPresenter = Readonly<{
 
 type TreeNodeProps = Readonly<{
   node: NavigationNode;
-  activeLeafId?: string | undefined;
+  activeNavigation: ActiveNavigation | null;
   activeAncestorIds: ReadonlySet<string>;
   /** 当前节点所属 Accordion scopeKey：顶层 'root'，branch 子级 = 该 branch navigationId。 */
   scopeKey: string;
@@ -59,7 +63,7 @@ type TreeNodeProps = Readonly<{
 
 function ExpandedNode({
   node,
-  activeLeafId,
+  activeNavigation,
   activeAncestorIds,
   scopeKey,
   exploration,
@@ -68,7 +72,8 @@ function ExpandedNode({
   onToggle,
   onNavigate,
 }: TreeNodeProps) {
-  const active = node.kind === 'leaf' ? node.id === activeLeafId : activeAncestorIds.has(node.id);
+  const current = activeNavigation?.leaf.id === node.id ? activeNavigation.current : undefined;
+  const active = node.kind === 'leaf' ? current !== undefined : activeAncestorIds.has(node.id);
   const linkClassName = `ui-navigation-focus group flex min-h-control items-center gap-3 ${scopeKey === accordionRootScope ? 'surface-shell-navigation-root-item' : 'px-3'} py-2 text-sm font-semibold transition-colors active:bg-surface-inset ${
     active ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:bg-surface-muted hover:text-ink'
   }`;
@@ -78,7 +83,7 @@ function ExpandedNode({
       <li>
         {router.renderLink({
           href: node.href,
-          current: active,
+          current,
           className: linkClassName,
           children: (
             <>
@@ -141,7 +146,7 @@ function ExpandedNode({
           {node.children.map((child) => (
             <ExpandedNode
               activeAncestorIds={activeAncestorIds}
-              activeLeafId={activeLeafId}
+              activeNavigation={activeNavigation}
               exploration={exploration}
               key={child.id}
               node={child}
@@ -160,24 +165,25 @@ function ExpandedNode({
 
 function CompactLeaf({
   leaf,
-  active,
+  current,
   presenter,
   router,
   onNavigate,
 }: Readonly<{
   leaf: NavigationLeaf;
-  active: boolean;
+  current: NavigationCurrent | undefined;
   presenter: NavigationPresenter;
   router: RouterPort;
   onNavigate?: (() => void) | undefined;
 }>) {
   const label = presenter.translate(leaf.labelKey);
+  const active = current !== undefined;
   return (
     <NavigationHint label={label}>
       {router.renderLink({
         href: leaf.href,
         ariaLabel: label,
-        current: active,
+        current,
         className: `ui-navigation-icon-trigger ${active ? 'bg-brand-soft text-brand' : ''}`,
         children: (
           <span aria-hidden="true" className="ui-navigation-icon">
@@ -193,7 +199,7 @@ function CompactLeaf({
 function CompactBranch({
   branch,
   active,
-  activeLeafId,
+  activeNavigation,
   activeAncestorIds,
   exploration,
   presenter,
@@ -205,7 +211,7 @@ function CompactBranch({
 }: Readonly<{
   branch: NavigationBranch;
   active: boolean;
-  activeLeafId?: string | undefined;
+  activeNavigation: ActiveNavigation | null;
   activeAncestorIds: ReadonlySet<string>;
   /** routeKey 门控后的有效 exploration（Flyout 内嵌套 branch 的展开判定）。 */
   exploration: AccordionExploration;
@@ -228,7 +234,7 @@ function CompactBranch({
         {branch.children.map((child) => (
           <ExpandedNode
             activeAncestorIds={activeAncestorIds}
-            activeLeafId={activeLeafId}
+            activeNavigation={activeNavigation}
             exploration={exploration}
             key={child.id}
             node={child}
@@ -275,6 +281,7 @@ function collectDescendantBranchIds(nodes: readonly NavigationNode[]): Map<strin
 /** ShellNavigation 只消费 Router Port，不感知 Next、History 或 Desktop Runtime。 */
 export function ShellNavigation({
   groups,
+  activeNavigation,
   router,
   presenter,
   compact = false,
@@ -282,6 +289,7 @@ export function ShellNavigation({
   menuMemory = false,
 }: Readonly<{
   groups: readonly NavigationGroup[];
+  activeNavigation?: ActiveNavigation | null;
   router: RouterPort;
   presenter: NavigationPresenter;
   compact?: boolean;
@@ -301,10 +309,10 @@ export function ShellNavigation({
   // openBranchId = Compact Flyout disclosure；exploration = Expanded Tree accordion exploration。
   const [openBranchId, setOpenBranchId] = useState<string | null>(null);
 
-  const paths = flattenNavigationLeaves(groups.flatMap((group) => group.items));
-  const activePath = paths.find(({ leaf }) =>
-    isNavigationHrefActive(leaf.href, router.currentPath),
-  );
+  const activePath =
+    activeNavigation === undefined
+      ? resolveActiveNavigation(groups, router.currentPath)
+      : activeNavigation;
   const activeAncestorIds = new Set(activePath?.ancestors.map(({ id }) => id));
 
   const descendantBranchIds = useMemo(
@@ -366,14 +374,13 @@ export function ShellNavigation({
       )}
       <ul className="space-y-1" aria-label={presenter.translate(group.labelKey)}>
         {group.items.map((node) => {
-          const active =
-            node.kind === 'leaf' ? node.id === activePath?.leaf.id : activeAncestorIds.has(node.id);
+          const current = activePath?.leaf.id === node.id ? activePath.current : undefined;
           if (compact) {
             return (
               <li key={node.id}>
                 {node.kind === 'leaf' ? (
                   <CompactLeaf
-                    active={active}
+                    current={current}
                     leaf={node}
                     onNavigate={onNavigate}
                     presenter={presenter}
@@ -381,9 +388,9 @@ export function ShellNavigation({
                   />
                 ) : (
                   <CompactBranch
-                    active={active}
+                    active={activeAncestorIds.has(node.id)}
                     activeAncestorIds={activeAncestorIds}
-                    activeLeafId={activePath?.leaf.id}
+                    activeNavigation={activePath}
                     branch={node}
                     exploration={effectiveExploration}
                     isOpen={openBranchId === node.id}
@@ -404,7 +411,7 @@ export function ShellNavigation({
           return (
             <ExpandedNode
               activeAncestorIds={activeAncestorIds}
-              activeLeafId={activePath?.leaf.id}
+              activeNavigation={activePath}
               exploration={effectiveExploration}
               key={node.id}
               node={node}

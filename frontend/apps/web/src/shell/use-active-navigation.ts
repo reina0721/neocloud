@@ -28,7 +28,7 @@ export function useActiveNavigation(
       frame = 0;
       if (done || !viewport.clientHeight) return;
       const current =
-        viewport.querySelector<HTMLElement>('[aria-current="page"]') ??
+        viewport.querySelector<HTMLElement>('[aria-current="page"], [aria-current="location"]') ??
         viewport.querySelector<HTMLElement>('button[data-active="true"]');
       if (!current) return;
       const item = current.getBoundingClientRect();

@@ -80,9 +80,13 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 
 在线首次安装导入托管镜像后，还需准备对应版本的应用整包，必要时从 GitHub 下载。验签后初始化数据库。终端会报告整包准备和等待托管容器就绪的阶段。
 
+已有安装记录的在线新装可用相同目录和正式版本重试。安装器重新核验签名和已保存镜像归档的摘要。本地镜像身份相符时跳过展开镜像数据和重复导入。安装完成后清理安装缓存。
+
 系统所有者在「系统更新」检查、升级或兼容回退。容器内的 `neocloud-host` 下载并验签 `managed-full` 附件，排空旧请求并成对切换 Go 和 Web。应用升级期间沿用容器，交接超出等待预算的请求可能收到带重试提示的 503。`install.sh status` 分别显示托管镜像和实际程序版本。需要换宿主程序或基础镜像时，执行 `install.sh update-runtime --version vX.Y.Z`。[原生整包的升级与回退](backend-archive.md#更新与备份恢复)
 
 版本已写入更新记录且当前任务已经结束时，面板会提示核对运行版本。可在同页对照 Go 与 Web 当前版本和该任务的目标版本，并打开「服务运行状态」查看就绪状态。
+
+升级失败时，面板可显示准备目标版本、备份与迁移或服务交接阶段。具体错误可通过当前宿主的本机更新状态查看。较早的宿主没有保存失败阶段时，未记录目标版本的升级仍会显示准备阶段提示。
 
 指定托管正式标签可用 `bash scripts/deploy-docker.sh up --version vX.Y.Z --dir /opt/neocloud`。断网安装时，在发布附件目录准备与架构匹配的 `_docker-managed.tar.gz`、`_managed-full.zip`、`install.sh`、`version.txt`、`checksums.txt` 和 `checksums.txt.sigstore.json`，独立准备 Sigstore 信任目录。先按下面的离线流程核验安装器，再执行 `install.sh install --runtime managed --release-dir <附件目录> --trust-dir <信任目录>`。已有验签缓存的容器可离线重启。
 

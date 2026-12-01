@@ -116,6 +116,7 @@ export const nativeUpdateJobSchema = z.object({
     'interrupted',
   ]),
   done: z.boolean(),
+  failureStage: z.enum(['preparing', 'migrating', 'handoff']).optional(),
 });
 export const nativeUpdateStatusSchema = z.object({
   current: z.string(),

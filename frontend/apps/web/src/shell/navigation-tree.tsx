@@ -5,6 +5,7 @@ import {
   type NavigationPresenter,
   type RouterPort,
 } from '@neocloud/surface-foundation/shell-navigation';
+import type { ActiveNavigation } from '@neocloud/surface-foundation/active-navigation';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import type { NavigationGroup } from '@neocloud/types';
 import Link from 'next/link';
@@ -19,11 +20,13 @@ import { resolveNavigationIcon } from './navigation-icon-resolver';
 
 export function NavigationTree({
   groups,
+  activeNavigation,
   compact = false,
   onNavigate,
   labelOverrides,
 }: Readonly<{
   groups: readonly NavigationGroup[];
+  activeNavigation: ActiveNavigation | null;
   compact?: boolean;
   onNavigate?: (() => void) | undefined;
   labelOverrides?: Readonly<Record<string, string>>;
@@ -47,8 +50,8 @@ export function NavigationTree({
       <Link
         className={className}
         href={href}
-        aria-current={current ? 'page' : undefined}
-        data-active={current || undefined}
+        aria-current={current}
+        data-active={current !== undefined || undefined}
         transitionTypes={[pageTransitionTypes.forward]}
         {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
         {...(title ? { title } : {})}
@@ -97,6 +100,7 @@ export function NavigationTree({
     <ShellNavigation
       compact={compact}
       groups={groups}
+      activeNavigation={activeNavigation}
       menuMemory={menuMemory}
       presenter={presenter}
       router={router}

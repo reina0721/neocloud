@@ -44,6 +44,12 @@ export const systemUpdateMessages = {
           noUpdate: '没有较新的兼容整包',
           committedEnded: '版本已登记，任务已结束',
           checkCurrentVersion: '请核对上方当前运行的 Go 和 Web 版本。',
+          checkLocalStatus: '可查看本机更新状态了解错误详情。',
+          failureStages: {
+            preparing: '准备目标版本时失败',
+            migrating: '备份或迁移阶段失败',
+            handoff: '交接服务时失败',
+          },
           submitFailed: '请求未确认。请先查看当前任务，再决定是否重试。',
           confirm: {
             apply: '下载并验签兼容的正式整包，再一起切换 Go 和 Web。交接期间部分请求可能短暂等待。',
@@ -135,6 +141,12 @@ export const systemUpdateMessages = {
           noUpdate: 'No newer compatible release',
           committedEnded: 'Version recorded, task ended',
           checkCurrentVersion: 'Check the current Go and Web versions above.',
+          checkLocalStatus: 'Check the local update status for details.',
+          failureStages: {
+            preparing: 'Failed while preparing the target version',
+            migrating: 'Failed during backup or migration',
+            handoff: 'Failed while switching services',
+          },
           submitFailed: 'The request was not confirmed. Check the current task before retrying.',
           confirm: {
             apply:

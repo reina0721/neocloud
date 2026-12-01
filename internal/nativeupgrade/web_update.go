@@ -132,13 +132,18 @@ type webUpdateStatus struct {
 }
 
 type webJob struct {
-	ID     string `json:"id"`
-	Action string `json:"action"`
-	Target string `json:"target"`
-	Phase  string `json:"phase"`
-	Done   bool   `json:"done"`
+	ID           string `json:"id"`
+	Action       string `json:"action"`
+	Target       string `json:"target"`
+	Phase        string `json:"phase"`
+	Done         bool   `json:"done"`
+	FailureStage string `json:"failureStage,omitempty"`
 }
 
 func publicJob(job Job) *webJob {
-	return &webJob{ID: job.ID, Action: job.Action, Target: job.Target, Phase: job.Phase, Done: job.EndedAt != nil}
+	result := &webJob{ID: job.ID, Action: job.Action, Target: job.Target, Phase: job.Phase, Done: job.EndedAt != nil}
+	if result.Done && job.Phase == "failed" {
+		result.FailureStage = failureStage(job.FailureStage)
+	}
+	return result
 }

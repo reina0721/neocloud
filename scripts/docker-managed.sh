@@ -6,34 +6,106 @@ managed_lock() {
   flock -n 9 || fail '另一个实例管理操作正在执行'
 }
 
+# 只在初装记录已经提交后发布一份完整的已验签归档。
+managed_save_install_archive() {
+  local source=$1 cache=$2 staged="$2.new"
+  [[ -f $managed_root/install.pending && ! -L $managed_root/install.pending ]] || return 1
+  [[ $source != "$cache" ]] || return 0
+  if [[ -L $cache || -L $staged || ( -e $cache && ! -f $cache ) || ( -e $staged && ! -f $staged ) ]]; then
+    progress '托管镜像安装缓存路径无效，本次仍使用已校验的归档'
+    return 1
+  fi
+  if ! rm -f -- "$staged" || ! { ln -- "$source" "$staged" 2>/dev/null || cp --reflink=auto -- "$source" "$staged"; } ||
+     ! mv -T -- "$staged" "$cache"; then
+    rm -f -- "$staged" || true
+    progress '无法保留托管镜像安装缓存，本次仍使用已校验的归档'
+    return 1
+  fi
+  return 0
+}
+
+managed_clear_install_archive() {
+  local path
+  for path in "$1" "$1.new"; do
+    if [[ -f $path && ! -L $path ]] && ! rm -- "$path"; then
+      progress "无法清理托管镜像安装缓存：$path"
+    fi
+  done
+}
+
 managed_prepare_image() {
+  local fresh_phase=${1:-} resume=false
   resolve_version
   [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail '托管容器需要正式版本'
   managed_image_version=$version
   managed_image_dir="$managed_root/images/$managed_image_version"
   local archive="neocloud_${version}_linux_${arch}_docker-managed.tar.gz" member manifest ref listing
+  local archive_path expected actual inspect_manifest
   if [[ -n $work ]]; then rm -rf -- "$work"; fi
   work=$(release_work_dir)
   fetch_asset checksums.txt "$work/checksums.txt"
   verify_release_signature
-  fetch_asset "$archive" "$work/$archive"
-  verify_asset_file "$archive" "$work/$archive"
+  archive_path="$work/$archive"
+  if [[ -n $fresh_phase ]]; then managed_install_cache="$managed_root/install-$archive"; fi
+  if [[ -n $fresh_phase && $offline == false && -z $release_source ]]; then
+    if [[ $fresh_phase == first ]]; then managed_install_archive=$archive_path; fi
+    if [[ $fresh_phase == resume && -f $managed_root/install.pending && ! -L $managed_root/install.pending ]]; then
+      resume=true
+      if [[ -e $managed_install_cache || -L $managed_install_cache ]]; then
+        expected=$(asset_digest "$archive")
+        if [[ -f $managed_install_cache && ! -L $managed_install_cache ]] &&
+           actual=$(sha256sum < "$managed_install_cache") && [[ ${actual%% *} == "$expected" ]]; then
+          archive_path=$managed_install_cache
+          progress "复用已校验的托管镜像归档 $archive"
+        else
+          progress "托管镜像缓存校验失败，重新下载 $archive"
+        fi
+      fi
+    fi
+  fi
+  if [[ $archive_path == "$work/$archive" ]]; then
+    fetch_asset "$archive" "$archive_path"
+    verify_asset_file "$archive" "$archive_path"
+  fi
   fetch_asset install.sh "$work/install.sh"
   verify_asset_file install.sh "$work/install.sh"
-  listing=$(tar -tzf "$work/$archive" | LC_ALL=C sort)
+  listing=$(tar -tzf "$archive_path" | LC_ALL=C sort)
   [[ $listing == $'compose.yaml\nimages.env\nimages.tar\nmanifest.txt' ]] || fail '托管镜像包文件列表不符合规范'
-  tar -tvzf "$work/$archive" | awk 'substr($1,1,1) != "-" {exit 1}' || fail '托管镜像包只能包含普通文件'
+  tar -tvzf "$archive_path" | awk 'substr($1,1,1) != "-" {exit 1}' || fail '托管镜像包只能包含普通文件'
   mkdir -- "$work/image"
-  tar -xzf "$work/$archive" --directory "$work/image" --no-same-owner --no-same-permissions || fail '解包托管镜像失败'
+  local -a members=()
+  if [[ $resume == true ]]; then members=(compose.yaml images.env manifest.txt); fi
+  tar -xzf "$archive_path" --directory "$work/image" --no-same-owner --no-same-permissions "${members[@]}" || fail '解包托管镜像失败'
   manifest="$work/image/manifest.txt"
   ref="neocloud-managed:$version-$arch"
   [[ $(read_manifest FORMAT "$manifest") == 1 && $(read_manifest VERSION "$manifest") == "$version" &&
      $(read_manifest ARCH "$manifest") == "$arch" && $(read_manifest MANAGED_IMAGE "$manifest") == "$ref" ]] || fail '托管镜像清单与目标不匹配'
   cmp -s -- "$work/image/images.env" <(printf 'MANAGED_IMAGE=%s\n' "$ref") || fail '托管镜像引用无效'
+  inspect_manifest=$manifest
+  if [[ $resume == true && ( -L $managed_root/images || -L $managed_image_dir ) ]]; then fail '托管镜像元数据目录不能是符号链接'; fi
   if [[ -d $managed_image_dir ]]; then
     for member in compose.yaml images.env manifest.txt; do
+      if [[ $resume == true && ( ! -f $managed_image_dir/$member || -L $managed_image_dir/$member ) ]]; then
+        fail '已保存的托管镜像元数据须为普通文件'
+      fi
       cmp -s -- "$managed_image_dir/$member" "$work/image/$member" || fail '同版本托管镜像元数据发生变化'
     done
+    if [[ $resume == true ]]; then
+      for member in daemon-id daemon-id.new; do
+        if [[ -L $managed_image_dir/$member || ( -e $managed_image_dir/$member && ! -f $managed_image_dir/$member ) ]]; then
+          fail '已保存的 Docker 镜像身份记录须为普通文件'
+        fi
+      done
+      inspect_manifest="$managed_image_dir/manifest.txt"
+    fi
+  fi
+  if [[ $resume == true ]]; then
+    if managed_save_install_archive "$archive_path" "$managed_install_cache"; then archive_path=$managed_install_cache; fi
+    if managed_daemon_id=$(managed_image_id "$inspect_manifest" false 2>/dev/null); then
+      progress "本地托管镜像已通过身份核对，复用 $ref"
+      return
+    fi
+    tar -xzf "$archive_path" --directory "$work/image" --no-same-owner --no-same-permissions images.tar || fail '解包托管镜像失败'
   fi
   progress "导入已验签的托管镜像 $ref"
   docker image load --input "$work/image/images.tar" || fail '托管镜像导入失败'
@@ -56,7 +128,7 @@ managed_store_image() {
 }
 
 managed_image_id() {
-  local manifest=$1 ref expected actual commit tag
+  local manifest=$1 allow_export=${2:-true} ref expected actual commit tag
   tag=$(read_manifest VERSION "$manifest")
   ref="neocloud-managed:$tag-$arch"
   commit=$(read_manifest COMMIT "$manifest")
@@ -67,6 +139,7 @@ managed_image_id() {
   if [[ ${actual%%|*} != "$expected" ]]; then
     # containerd 返回 manifest 身份。首次导入校验原始配置，并保留已核对的 daemon 身份。
     if [[ $manifest == "$work/image/manifest.txt" && -n $work ]]; then
+      [[ $allow_export == true ]] || return 1
       verify_config_identity "$ref" "$expected" MANAGED
     else
       [[ -f ${manifest%/*}/daemon-id && $(cat -- "${manifest%/*}/daemon-id") == "${actual%%|*}" ]] || return 1
@@ -224,8 +297,10 @@ managed_start() {
 }
 
 managed_commit() {
+  local install_archive=${1:-}
   managed_install_manager
   printf '%s\n' "$managed_image_version" > "$managed_active.new"
+  if [[ -n $install_archive ]]; then managed_clear_install_archive "$install_archive"; fi
   mv -T -- "$managed_active.new" "$managed_active"
   rm -f -- "$managed_root/install.pending"
 }
@@ -300,6 +375,7 @@ managed_network_configuration() {
 
 managed_fresh_install() {
   local token recorded saved_proxy staging=first managed_defer_image_store=true
+  local managed_install_archive= managed_install_cache=
   local pending="$managed_root/install.pending"
   [[ $enable_web == false ]] || fail '托管容器自带网页升级入口，请省略 --enable-web-management'
   if [[ -f $pending ]]; then
@@ -325,7 +401,7 @@ managed_fresh_install() {
   if [[ $staging == first ]]; then
     preflight
   fi
-  managed_prepare_image
+  managed_prepare_image "$staging"
   if [[ $staging == first ]]; then
     managed_network_configuration
     mkdir -p -- "$managed_root"
@@ -335,6 +411,9 @@ managed_fresh_install() {
       cat "$work/network.env"
     } > "$pending.new"
     mv -T -- "$pending.new" "$pending"
+  fi
+  if [[ -n $managed_install_archive ]]; then
+    managed_save_install_archive "$managed_install_archive" "$managed_install_cache" || true
   fi
   [[ ! -f $root/.control/project || $(cat -- "$root/.control/project") == "$project" ]] || fail '托管安装记录与实例名冲突'
   mkdir -p -- "$root/backups"
@@ -369,7 +448,7 @@ managed_fresh_install() {
     progress '启动托管容器并等待服务就绪'
   fi
   managed_start "$managed_image_version" || fail '托管容器就绪检查失败；请沿用实例目录重试'
-  managed_commit
+  managed_commit "$managed_install_cache"
   [[ $staging == first ]] || { port=$(sed -n 's/^WEB_PORT=//p' "$root/runtime.env"); bind=$(sed -n 's/^WEB_BIND=//p' "$root/runtime.env"); public_origin=$(sed -n 's/^PUBLIC_ORIGIN=//p' "$root/runtime.env"); }
   printf '安装完成。访问 %s/setup，设置令牌保存在 %s/.control/setup-token\n' "$(access_origin)" "$root"
 }

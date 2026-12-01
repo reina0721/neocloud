@@ -133,6 +133,7 @@ func (h *host) perform(ctx context.Context, cancel context.CancelFunc, job Job) 
 	default:
 		state.Job.Result = err.Error()
 		if state.Job.Phase != "committed" {
+			state.Job.FailureStage = failureStage(state.Job.Phase)
 			state.Job.Phase = "failed"
 		}
 	}

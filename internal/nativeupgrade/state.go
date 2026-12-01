@@ -14,14 +14,25 @@ import (
 )
 
 type Job struct {
-	ID        string     `json:"id"`
-	Action    string     `json:"action"`
-	Target    string     `json:"target"`
-	Phase     string     `json:"phase"`
-	Result    string     `json:"result,omitempty"`
-	Backup    string     `json:"backup,omitempty"`
-	StartedAt time.Time  `json:"startedAt"`
-	EndedAt   *time.Time `json:"endedAt,omitempty"`
+	ID           string     `json:"id"`
+	Action       string     `json:"action"`
+	Target       string     `json:"target"`
+	Phase        string     `json:"phase"`
+	FailureStage string     `json:"failureStage,omitempty"`
+	Result       string     `json:"result,omitempty"`
+	Backup       string     `json:"backup,omitempty"`
+	StartedAt    time.Time  `json:"startedAt"`
+	EndedAt      *time.Time `json:"endedAt,omitempty"`
+}
+
+// failureStage 只保留可向系统所有者公开的更新阶段。
+func failureStage(phase string) string {
+	switch phase {
+	case "preparing", "migrating", "handoff":
+		return phase
+	default:
+		return ""
+	}
 }
 
 type State struct {
