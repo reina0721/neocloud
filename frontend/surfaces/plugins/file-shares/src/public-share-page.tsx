@@ -481,6 +481,7 @@ export function PublicSharePage() {
                 >
                   <div className="w-full min-w-0 sm:w-64">
                     <SearchBox
+                      presentation="bar"
                       label={t('publicFiles.collaboration.search')}
                       placeholder={t('publicFiles.collaboration.search')}
                       submitLabel={t('publicFiles.collaboration.searchAction')}

@@ -449,6 +449,7 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
             >
               <div className="min-w-48 flex-1">
                 <SearchBox
+                  presentation="bar"
                   label={t('files.downloads.search')}
                   placeholder={t('files.downloads.search')}
                   submitLabel={t('files.downloads.searchAction')}

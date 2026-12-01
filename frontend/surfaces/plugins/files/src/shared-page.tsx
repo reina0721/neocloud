@@ -154,6 +154,7 @@ export function SharedPage() {
               <>
                 <div className="w-full min-w-0 sm:w-auto sm:min-w-48 sm:flex-1">
                   <SearchBox
+                    presentation="bar"
                     label={t('files.navigation.search')}
                     placeholder={t('files.navigation.search')}
                     submitLabel={t('files.navigation.search')}

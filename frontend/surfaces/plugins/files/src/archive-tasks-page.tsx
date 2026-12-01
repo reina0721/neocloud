@@ -238,6 +238,7 @@ export function ArchiveTasksPage() {
             </div>
             <div className="min-w-48 flex-1">
               <SearchBox
+                presentation="bar"
                 label={t('files.archives.tasks.search')}
                 placeholder={t('files.archives.tasks.search')}
                 submitLabel={t('files.downloads.searchAction')}

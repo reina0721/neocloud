@@ -276,6 +276,7 @@ export function MySharesPage() {
             primary={
               <div className="min-w-48 flex-1">
                 <SearchBox
+                  presentation="bar"
                   label={t('files.collaboration.search')}
                   placeholder={t('files.collaboration.search')}
                   submitLabel={t('files.collaboration.searchAction')}
