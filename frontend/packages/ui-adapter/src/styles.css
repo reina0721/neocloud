@@ -443,10 +443,27 @@
     }
 
     .ui-menu-surface {
+      --ui-menu-available-width: max(0px, calc(100dvw - var(--spacing) * 8));
       max-height: calc(100dvh - var(--spacing) * 8);
-      max-width: calc(100dvw - var(--spacing) * 8);
+      max-width: var(--ui-menu-available-width);
       overflow-y: auto;
       will-change: opacity;
+    }
+
+    .ui-menu-button-surface {
+      min-width: min(
+        calc(var(--spacing) * var(--ui-menu-min-width, 56)),
+        var(--ui-menu-available-width)
+      );
+      overflow-wrap: anywhere;
+    }
+
+    .ui-menu-button-adjacent {
+      --ui-menu-min-width: 44;
+    }
+
+    .ui-menu-button-surface .ui-option {
+      white-space: normal;
     }
 
     .ui-listbox {

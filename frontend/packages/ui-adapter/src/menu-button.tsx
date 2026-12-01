@@ -204,10 +204,18 @@ export function MenuButton({
         }}
         className="ui-option"
       >
-        {item.icon ? <span aria-hidden="true">{item.icon}</span> : null}
-        <span className="flex-1">{item.label}</span>
-        {'value' in item ? <span className="text-xs text-ink-muted">{item.value}</span> : null}
-        <span aria-hidden="true">›</span>
+        {item.icon ? (
+          <span aria-hidden="true" className="shrink-0">
+            {item.icon}
+          </span>
+        ) : null}
+        <span className="min-w-0 grow">{item.label}</span>
+        {'value' in item ? (
+          <span className="min-w-0 text-xs text-ink-muted">{item.value}</span>
+        ) : null}
+        <span aria-hidden="true" className="shrink-0">
+          ›
+        </span>
       </MenuItem>
     ) : (
       renderAction(item)
@@ -265,7 +273,7 @@ export function MenuButton({
         }}
         slotProps={{
           paper: {
-            className: `ui-overlay-surface ui-menu-surface min-w-56 ${groups ? 'ui-menu-surface-grouped' : ''}`,
+            className: `ui-overlay-surface ui-menu-surface ui-menu-button-surface ${groups ? 'ui-menu-surface-grouped' : ''}`,
             role: 'region',
             'aria-label': stackedSubmenu?.label ?? menuLabel,
             tabIndex: 0,
@@ -286,8 +294,10 @@ export function MenuButton({
         {stackedSubmenu
           ? [
               <MenuItem key="submenu-back" id={backId} className="ui-option" onClick={closeSubmenu}>
-                <span aria-hidden="true">‹</span>
-                <span className="flex-1">{submenuBackLabel}</span>
+                <span aria-hidden="true" className="shrink-0">
+                  ‹
+                </span>
+                <span className="min-w-0 flex-1">{submenuBackLabel}</span>
               </MenuItem>,
               <ListSubheader
                 key="submenu-title"
@@ -307,7 +317,7 @@ export function MenuButton({
         placement="right-start"
         sx={{ zIndex: (theme) => theme.zIndex.modal + 1 }}
       >
-        <Paper className="ui-overlay-surface ui-menu-surface min-w-44">
+        <Paper className="ui-overlay-surface ui-menu-surface ui-menu-button-surface ui-menu-button-adjacent">
           <MenuList
             key={adjacentSubmenu?.id}
             id={submenuId}
