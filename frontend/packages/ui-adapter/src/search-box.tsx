@@ -11,6 +11,7 @@ export type SearchBoxProps = Readonly<{
   placeholder: string;
   /** 在消费方的搜索表单内显示原生提交动作。 */
   submitLabel?: string;
+  presentation?: 'field' | 'bar';
   value?: string;
   maxLength?: number;
   disabled?: boolean;
@@ -18,11 +19,11 @@ export type SearchBoxProps = Readonly<{
   onValueChange?: (value: string) => void;
 }>;
 
-function SearchGlyph() {
+function SearchGlyph({ bar }: Readonly<{ bar: boolean }>) {
   return (
     <svg
       aria-hidden="true"
-      className="size-icon-sm"
+      className={bar ? 'size-icon' : 'size-icon-sm'}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -38,6 +39,7 @@ export function SearchBox({
   label,
   placeholder,
   submitLabel,
+  presentation = 'field',
   value,
   maxLength,
   disabled = false,
@@ -50,6 +52,7 @@ export function SearchBox({
   const clearLabel =
     (locale.startsWith('zh') ? zhCN : enUS).components?.MuiAutocomplete?.defaultProps?.clearText ??
     'Clear';
+  const bar = presentation === 'bar';
   const hasTrailingActions = Boolean(value || submitLabel);
   return (
     <MuiTextField
@@ -57,7 +60,7 @@ export function SearchBox({
       variant="filled"
       hiddenLabel
       size="small"
-      className="ui-search-field min-w-0 w-full"
+      className={`ui-search-field min-w-0 w-full${bar ? ' ui-search-bar' : ''}`}
       fullWidth
       placeholder={placeholder}
       value={value}
@@ -75,18 +78,20 @@ export function SearchBox({
           disableUnderline: true,
           startAdornment: submitLabel ? undefined : (
             <InputAdornment position="start" className="text-ink-muted" sx={{ mt: 0 }}>
-              <SearchGlyph />
+              <SearchGlyph bar={bar} />
             </InputAdornment>
           ),
           endAdornment: hasTrailingActions ? (
-            <InputAdornment position="end">
+            <InputAdornment position="end" className={bar ? 'contents' : undefined}>
               {value ? (
                 <IconButton
                   type="button"
                   aria-label={clearLabel}
                   size="small"
                   className={
-                    submitLabel ? 'ui-action size-control-sm shrink-0 rounded-action' : undefined
+                    bar || submitLabel
+                      ? 'ui-action size-control-sm shrink-0 rounded-action'
+                      : undefined
                   }
                   disabled={disabled}
                   onClick={() => {
@@ -101,10 +106,10 @@ export function SearchBox({
                 <IconButton
                   type="submit"
                   aria-label={submitLabel}
-                  className="ui-action size-control shrink-0 rounded-action"
+                  className={`ui-action size-control shrink-0 rounded-action${bar ? ' order-first text-ink-muted' : ''}`}
                   disabled={disabled}
                 >
-                  <SearchGlyph />
+                  <SearchGlyph bar={bar} />
                 </IconButton>
               ) : null}
             </InputAdornment>

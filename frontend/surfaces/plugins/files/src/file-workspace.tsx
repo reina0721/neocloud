@@ -631,7 +631,7 @@ export function FileWorkspace({
                     data-file-workspace-search
                     role="search"
                     aria-label={t('files.search')}
-                    className="flex min-w-0 flex-1 items-center gap-1.5 md:max-w-lg"
+                    className="min-w-0 flex-1 md:max-w-md"
                     onKeyDownCapture={(event) => {
                       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                         event.preventDefault();
@@ -646,6 +646,7 @@ export function FileWorkspace({
                     }}
                   >
                     <SearchBox
+                      presentation="bar"
                       label={t('files.search')}
                       placeholder={t('files.searchPlaceholder')}
                       submitLabel={t('files.search')}

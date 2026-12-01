@@ -212,6 +212,7 @@ export function FormElementsPage({
                     }}
                   >
                     <SearchBox
+                      presentation="bar"
                       label={t('uiElements.catalog.submittedSearch')}
                       submitLabel={t('uiElements.catalog.submitSearch')}
                       placeholder={t('uiElements.searchPlaceholder')}

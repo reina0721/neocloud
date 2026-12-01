@@ -229,7 +229,7 @@ Hover/Focus 与 Selected 不得合并为同一种状态；Selected 不能只依�
 ## 响应式空间、配置行与可调整数据列
 
 - SearchBox 根、输入组与所在 Grid 必须允许收缩；清除和图标保留命中区。Field 的说明和错误占独立区域，不由父 Grid 拉长单行输入。 TextField 的 `presentation="control-only"` 仅供紧凑工具栏，label 仍必填并作为无障碍名称保留；不隐藏表单所需说明。SearchBox 的 inputRef 和 IconAction 的 ref 用于明确的用户操作焦点，不在普通刷新时抢焦点。 SelectField 的 toolbar 呈现受父容器宽度约束，长选中值只在关闭态省略；无障碍名称和弹出选项保留全文。在 `/ui-elements/forms` 的窄容器示例与分享管理筛选中共同验证。
-- 提交型搜索给 `SearchBox` 传入 `submitLabel`，并在外层 form 处理查询。点击末端图标与 Enter 共用原生提交，清空动作恢复输入焦点。输入草稿、已应用条件和分页由使用方维护。可在 `/ui-elements/forms` 体验即时筛选与提交型搜索。
+- 提交型搜索给 `SearchBox` 传入 `submitLabel`，并在外层 form 处理查询。点击图标与 Enter 共用原生提交，清空动作恢复输入焦点。工作区主要入口使用 `presentation="bar"`，由左侧放大镜提交。有文本时在末端提供清除。筛选字段沿用默认样式。输入草稿、已应用条件和分页由使用方维护。可在 `/ui-elements/forms` 体验即时筛选和工作区搜索样式。
 - RadioGroupField 的 cards 默认保留解释型选项表面；rows 用于短配置选项。SwitchField 的 card 默认不变，row 适用于已有容器内的紧凑配置行。TextField 的 ref 指向输入控件，供 Form Foundation 注册、首错定位和显式用户偏好焦点使用。
 - TextField 的 `inputMode=numeric|decimal` 仅提示虚拟键盘，不替代业务 Schema 校验。小数输入与其他字段共用 Label、Hint、Error 和焦点契约；在 `/ui-elements/forms` 和存储限额编辑中验证。
 - RadioGroupField 的 tiles 用于少量互斥模式的图标选择卡片：分组可通过 labelIcon 提供装饰图标，标题与 hint 先于选项；容器空间充足时 icon 在上、label 在下，三列等宽；窄容器回退单列“图标＋标题”，避免英文大字号逐字竖排。长文字允许合理换行。保留 RadioGroup/Radio.Content 的原生单选、整卡点击、方向键、焦点与禁用语义，不使用 Tabs 内容切换替代表单值选择。内层图标透明且 aria-hidden，选中表面由外层卡片承担，沿用语义 brand Token。cards/rows 默认视觉与行为不变。权威示例为 /ui-elements/forms 的 RadioGroupField，真实消费者为 /settings 的主题模式。
