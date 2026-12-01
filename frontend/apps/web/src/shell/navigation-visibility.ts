@@ -51,6 +51,9 @@ export function visibleProductNavigation(
   permissions: readonly string[],
   nativePermissions: readonly string[],
 ): NavigationGroup[] {
+  const hasPresentationPermission = (permission: string | null | undefined) =>
+    !permission || permissions.includes(permission) || nativePermissions.includes(permission);
+
   function visible(node: NavigationNode): NavigationNode | null {
     // 真实产品根路径已进入文件工作区；演示 Host 仍保留自己的概览。
     if (backend && node.id === 'overview') return null;
@@ -78,12 +81,8 @@ export function visibleProductNavigation(
       return null;
     const override = overrides[node.id];
     if (override?.hidden === true) return null;
-    const permission =
-      override?.permission === null || override?.permission === undefined
-        ? requiredNavigationPermission(node.id, backend)
-        : override.permission;
-    if (permission && !permissions.includes(permission) && !nativePermissions.includes(permission))
-      return null;
+    const permission = override?.permission ?? requiredNavigationPermission(node.id, backend);
+    if (!hasPresentationPermission(permission)) return null;
     if (node.kind === 'leaf') return node;
     const children = node.children
       .map(visible)
@@ -106,6 +105,7 @@ export function visibleProductNavigation(
   for (const group of regroupNavigation(sourceGroups, overrides)) {
     // 生产/真实后端默认隐藏内部开发文档与组件展示页（不阻断直达路由与验收测试）。
     if (backend && group.id === 'development' && !showDevelopmentNav) continue;
+    if (!hasPresentationPermission(overrides['group:' + group.id]?.permission)) continue;
     const visibleItems = group.items
       .map(visible)
       .filter((item): item is NavigationNode => item !== null)
