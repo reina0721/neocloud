@@ -191,6 +191,7 @@ jobs:
         working-directory: ${{ env.DEMO_RELEASE_DIR }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
           files=("$archive" "$archive.spdx.json" checksums.txt checksums.txt.sigstore.json)
