@@ -53,8 +53,13 @@ func (r *Repository) CreateShare(ctx context.Context, owner string, activeLimit,
 			if err := db.Create(&record).Error; err != nil {
 				return err
 			}
-			result = created
-			return nil
+			// 在提交前读取数据库实际保存的时间等字段。回执无法读取时回滚创建。
+			var persisted shareRecord
+			if err := db.Take(&persisted, "id = ? AND owner_id = ?", created.ID, owner).Error; err != nil {
+				return fmt.Errorf("read created share: %w", err)
+			}
+			result, err = persisted.model()
+			return err
 		})
 	})
 	return result, err

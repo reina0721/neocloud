@@ -45,6 +45,9 @@ export const zhCollaboration = {
   },
   optionalTitle: '添加分享标题',
   linkReady: '链接已准备好',
+  creationUncertain: '无法确认链接是否已创建。请先在「我的分享」检查，再决定是否重新创建。',
+  checkCreatedShare: '在新标签页查看我的分享',
+  createAfterChecking: '已检查，允许重新创建',
   passwordStatus: '访问密码',
   passwordReminder: '复制链接后，记得把访问密码告知对方。密码不会包含在链接中。',
   invalidPermissions: '至少选择一项能力；修改文字需要预览，改名、移动、复制或回收需要浏览目录。',
@@ -159,6 +162,10 @@ export const enCollaboration = {
   },
   optionalTitle: 'Add a share title',
   linkReady: 'Your link is ready',
+  creationUncertain:
+    'The link may have been created. Check My Shares before deciding whether to create it again.',
+  checkCreatedShare: 'Open My Shares in a new tab',
+  createAfterChecking: 'I checked. Allow another attempt.',
   passwordStatus: 'Access password',
   passwordReminder:
     'Send the access password along with the link. The password is not included in the link.',

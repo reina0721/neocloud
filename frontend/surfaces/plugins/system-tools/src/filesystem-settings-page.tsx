@@ -1,11 +1,12 @@
 'use client';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
+import { useRegisterDirtySource } from '@neocloud/plugin-framework/leave-confirm';
 import { Page, PageHeader, SectionBody } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TabsView } from '@neocloud/ui-adapter/data-display';
 import { SelectField, TextField } from '@neocloud/ui-adapter/form-field';
-import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { ConfirmDialog, DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { Panel } from '@neocloud/ui-adapter/panel';
 import type {
   FilesystemSettings,
@@ -75,7 +76,11 @@ const zh = {
   confirmHint: '保存不会重启服务。应用实例启动时按部署配置加载这些参数。',
   autoHint: '开启自动回收后，超过保护期且失去全部引用的对象将按计划永久清理。',
   failure: '保存失败。请核对输入或稍后重试。',
-  conflict: '其他管理员已保存新的参数。请刷新后重新编辑。',
+  conflict: '其他管理员已保存新的参数。请读取最新版本后继续编辑。',
+  reloadLatest: '读取最新参数',
+  reloadTitle: '读取最新版本并替换草稿？',
+  reloadHint: '读取成功后会用最新参数替换当前草稿。',
+  reloadFailed: '暂时无法读取最新参数。草稿已保留，可以重试。',
 };
 const en: typeof zh = {
   description: 'Manage file operations, versions, and reclamation.',
@@ -115,7 +120,11 @@ const en: typeof zh = {
   autoHint:
     'Automatic reclamation permanently removes unreferenced objects once the grace period has elapsed.',
   failure: 'Could not save the settings. Check the values and try again.',
-  conflict: 'Another administrator saved new settings. Refresh before editing again.',
+  conflict: 'Another administrator saved new settings. Read the latest version to continue.',
+  reloadLatest: 'Read latest settings',
+  reloadTitle: 'Read the latest version and replace your draft?',
+  reloadHint: 'Your draft will be replaced after the latest settings are read.',
+  reloadFailed: 'Could not read the latest settings. Your draft is still here. Try again.',
 };
 
 function toDraft(overrides: FilesystemSettingsInput['overrides']): Draft {
@@ -132,11 +141,11 @@ function numberBounds(field: NumberField, defaults: FilesystemSettings['defaults
 
 function FilesystemSettingsForm({
   initial,
-  refresh,
+  onAccessLost,
   labels,
 }: {
   initial: FilesystemSettings;
-  refresh: () => void;
+  onAccessLost: () => void;
   labels: typeof zh;
 }) {
   const files = useFiles();
@@ -146,6 +155,15 @@ function FilesystemSettingsForm({
   const [confirm, setConfirm] = useState(false);
   const [saved, setSaved] = useState(false);
   const [conflict, setConflict] = useState(false);
+  const [pending, setPending] = useState<'save' | 'reload'>();
+  const [confirmReload, setConfirmReload] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const readRequest = useRef<AbortController | null>(null);
+  const conflictBanner = useRef<HTMLParagraphElement>(null);
+  useEffect(() => () => readRequest.current?.abort(), []);
+  useEffect(() => {
+    if (conflict) conflictBanner.current?.focus();
+  }, [conflict]);
   const currentDraft = toDraft(view.overrides);
   const dirty = fields.some((key) => draft[key] !== currentDraft[key]);
   const invalidFields = numericFields.filter((key) => {
@@ -153,9 +171,50 @@ function FilesystemSettingsForm({
     const { min, max } = numberBounds(key, view.defaults);
     return raw !== '' && (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max);
   });
-  const canSubmit = view.canSave && dirty && invalidFields.length === 0 && !conflict;
+  const fieldsDisabled = !view.canSave || pending !== undefined;
+  const canSubmit = !fieldsDisabled && dirty && invalidFields.length === 0 && !conflict;
+  useRegisterDirtySource({
+    pageId: 'system-tools.filesystem-settings',
+    message: () => t('identityProduct.unsaved'),
+    isDirty: () => dirty,
+    isSubmitting: () => pending === 'save',
+  });
+
+  async function reload() {
+    if (pending || readRequest.current) return;
+    const request = new AbortController();
+    readRequest.current = request;
+    setPending('reload');
+    setReloadFailed(false);
+    try {
+      const latest = await files.readFilesystemSettings(request.signal);
+      if (request.signal.aborted) return;
+      if (latest.revision < view.revision || (conflict && latest.revision === view.revision)) {
+        setReloadFailed(true);
+        return;
+      }
+      setView(latest);
+      setDraft(toDraft(latest.overrides));
+      setConflict(false);
+      setSaved(false);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (error instanceof FilesError && ['unauthenticated', 'forbidden'].includes(error.code))
+        onAccessLost();
+      else setReloadFailed(true);
+    } finally {
+      if (readRequest.current === request) readRequest.current = null;
+      if (!request.signal.aborted) setPending(undefined);
+    }
+  }
+
+  function requestReload() {
+    if (dirty) setConfirmReload(true);
+    else void reload();
+  }
 
   const save = async () => {
+    if (!canSubmit) return;
     const overrides: FilesystemSettingsInput['overrides'] = {};
     if (draft.pagination === 'cursor' || draft.pagination === 'numbered')
       overrides.pagination = draft.pagination;
@@ -165,14 +224,22 @@ function FilesystemSettingsForm({
     for (const key of booleanFields) {
       if (draft[key] !== '') overrides[key] = draft[key] === 'true';
     }
+    setPending('save');
     try {
       const updated = await files.saveFilesystemSettings({ revision: view.revision, overrides });
       setView(updated);
       setDraft(toDraft(updated.overrides));
       setSaved(true);
+      setReloadFailed(false);
     } catch (error) {
-      setConflict(error instanceof FilesError && error.code === 'conflict');
+      if (error instanceof FilesError && error.code === 'conflict') {
+        setConflict(true);
+        setConfirm(false);
+        return;
+      }
       throw error;
+    } finally {
+      setPending(undefined);
     }
   };
 
@@ -183,12 +250,28 @@ function FilesystemSettingsForm({
   };
   return (
     <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>{labels.description}</p>
+        <Action
+          variant="secondary"
+          disabled={pending !== undefined}
+          loading={pending === 'reload'}
+          onPress={requestReload}
+        >
+          {conflict ? labels.reloadLatest : t('files.refresh')}
+        </Action>
+      </div>
       <p role="status" className="text-sm text-ink-muted">
         {saved ? `${labels.saved} ` : ''}
         {view.pendingRestart ? labels.pending : labels.noPending}
       </p>
       {!view.canSave ? <p>{labels.readonly}</p> : null}
-      {conflict ? <p role="alert">{labels.conflict}</p> : null}
+      {conflict ? (
+        <p ref={conflictBanner} role="alert" tabIndex={-1} className="text-sm text-danger">
+          {labels.conflict}
+        </p>
+      ) : null}
+      {reloadFailed ? <p role="alert">{labels.reloadFailed}</p> : null}
       <form
         className="min-w-0 space-y-4"
         onSubmit={(event) => {
@@ -227,7 +310,7 @@ function FilesystemSettingsForm({
                         label={labels[key]}
                         hint={hint}
                         value={draft[key] || 'inherit'}
-                        disabled={!view.canSave}
+                        disabled={fieldsDisabled}
                         options={[
                           { value: 'inherit', label: labels.inherit },
                           { value: 'numbered', label: labels.numbered },
@@ -244,7 +327,7 @@ function FilesystemSettingsForm({
                         label={labels[key]}
                         hint={hint}
                         value={draft[key] || 'inherit'}
-                        disabled={!view.canSave}
+                        disabled={fieldsDisabled}
                         options={[
                           { value: 'inherit', label: labels.inherit },
                           {
@@ -266,7 +349,7 @@ function FilesystemSettingsForm({
                       hint={hint}
                       inputMode="numeric"
                       value={draft[key]}
-                      disabled={!view.canSave}
+                      disabled={fieldsDisabled}
                       maxLength={12}
                       placeholder={labels.inherit}
                       {...(invalidFields.includes(key) ? { error: labels.range(min, max) } : {})}
@@ -285,6 +368,7 @@ function FilesystemSettingsForm({
             </Action>
             <Action
               variant="secondary"
+              disabled={fieldsDisabled}
               onPress={() => {
                 setSaved(false);
                 setDraft(toDraft({}));
@@ -303,8 +387,8 @@ function FilesystemSettingsForm({
           description={labels.confirmHint}
           cancelLabel={t('files.cancel')}
           confirmLabel={labels.save}
-          confirmDisabled={conflict}
-          failureMessage={conflict ? labels.conflict : labels.failure}
+          confirmDisabled={!canSubmit}
+          failureMessage={labels.failure}
           onOpenChange={(open) => {
             if (!open) setConfirm(false);
           }}
@@ -314,12 +398,23 @@ function FilesystemSettingsForm({
           (draft.automaticBlob === '' && view.defaults.automaticBlob) ? (
             <p>{view.blobSchedulerAvailable ? labels.autoHint : labels.blobUnavailable}</p>
           ) : null}
-          {conflict ? (
-            <Action variant="secondary" onPress={refresh}>
-              {t('files.refresh')}
-            </Action>
-          ) : null}
         </DialogSurface>
+      ) : null}
+      {confirmReload ? (
+        <ConfirmDialog
+          isOpen
+          triggerLabel={labels.reloadLatest}
+          title={labels.reloadTitle}
+          description={labels.reloadHint}
+          impact={labels.description}
+          cancelLabel={t('files.cancel')}
+          confirmLabel={labels.reloadLatest}
+          failureMessage={labels.reloadFailed}
+          onOpenChange={(open) => {
+            if (!open) setConfirmReload(false);
+          }}
+          onConfirm={reload}
+        />
       ) : null}
     </>
   );
@@ -334,12 +429,6 @@ function FilesystemSettingsBody() {
   );
   return (
     <div className="min-w-0 space-y-4">
-      <div className="flex flex-wrap justify-between gap-2">
-        <p>{labels.description}</p>
-        <Action variant="secondary" onPress={state.refresh}>
-          {t('files.refresh')}
-        </Action>
-      </div>
       {!state.result ? <p role="status">{t('administration.loading')}</p> : null}
       {state.result && 'error' in state.result ? (
         <CatalogFailure error={state.result.error} retry={state.refresh} />
@@ -347,7 +436,7 @@ function FilesystemSettingsBody() {
       {state.result && 'value' in state.result ? (
         <FilesystemSettingsForm
           initial={state.result.value}
-          refresh={state.refresh}
+          onAccessLost={state.refresh}
           labels={labels}
         />
       ) : null}

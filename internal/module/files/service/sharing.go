@@ -238,6 +238,11 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 	if err != nil {
 		return ShareSummary{}, err
 	}
+	displayAudience := audienceFromModel(audience)
+	if err := s.labelAudience(ctx, &displayAudience); err != nil {
+		return ShareSummary{}, err
+	}
+	var creationEntries []model.Entry
 	share, err := s.store.CreateShare(ctx, owner, s.policy.ActiveLimit, s.files.policy.SearchTreeEntries, now, func(entries []model.Entry) (model.Share, error) {
 		if !expiry.After(s.files.clock.Now()) {
 			return model.Share{}, model.ErrInvalid
@@ -249,12 +254,16 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 		if root.Kind == model.Shortcut {
 			return model.Share{}, model.ErrUnsupported
 		}
+		creationEntries = entries
 		return model.Share{Audience: audience, ID: id, OwnerID: owner, RootID: input.RootID, Token: token, TokenDigest: credentialDigest("share", token), PasswordHash: hash, CreatedAt: now, ExpiresAt: expiry, Title: input.Title, State: model.ShareEnabled, Permissions: permissions, Revision: 1}, nil
 	})
 	if err != nil {
 		return ShareSummary{}, err
 	}
-	return s.ReadManaged(ctx, owner, share.ID)
+	// 写入成功后使用事务已经校验的目录快照生成回执。
+	result := summary(share, creationEntries, s.files.clock.Now().UTC())
+	result.Audience = displayAudience
+	return result, nil
 }
 func (s *Sharing) Revoke(ctx context.Context, owner, id string) (ShareSummary, error) {
 	_, err := s.store.ChangeSharePolicy(ctx, owner, id, s.policy.ActiveLimit, s.files.clock.Now().UTC(), func(share model.Share) (model.Share, error) {

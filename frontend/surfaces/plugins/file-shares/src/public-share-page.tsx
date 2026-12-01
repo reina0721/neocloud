@@ -76,6 +76,8 @@ export function PublicSharePage() {
     [change, setChange] = useState<PublicChange>(),
     [uploading, setUploading] = useState(false);
   const reading = useRef<AbortController>(null);
+  const focusAfterNavigation = useRef<PublicFileQuery>(null);
+  const currentBreadcrumb = useRef<HTMLSpanElement>(null);
   const uploadSaved = useRef(false);
   const closeActions = useCallback(() => {
     setCreating(undefined);
@@ -147,7 +149,13 @@ export function PublicSharePage() {
       if (reading.current === controller) reading.current = null;
     };
   }, [port, query, revision, clearDirectory]);
+  useEffect(() => {
+    if (loading || focusAfterNavigation.current !== query) return;
+    focusAfterNavigation.current = null;
+    if (listing) currentBreadcrumb.current?.focus();
+  }, [listing, loading, query]);
   const beginRead = () => {
+    focusAfterNavigation.current = null;
     reading.current?.abort();
     setLoading(true);
     setFailure(undefined);
@@ -159,15 +167,16 @@ export function PublicSharePage() {
     beginRead();
     setRevision((value) => value + 1);
   };
-  const navigate = (next: PublicFileQuery) => {
+  const navigate = (next: PublicFileQuery, focusDirectory = false) => {
     beginRead();
     setSelected([]);
     setBatchFailures([]);
+    if (focusDirectory) focusAfterNavigation.current = next;
     setQuery(next);
   };
   const openFolder = (parent: string) => {
     setSearch('');
-    navigate({ ...query, parent, search: '', page: 1 });
+    navigate({ ...query, parent, search: '', page: 1 }, true);
   };
   const root = share?.root,
     rights = listing?.permissions ?? share?.permissions,
@@ -445,11 +454,23 @@ export function PublicSharePage() {
             ) : null}
             {listing ? (
               <nav aria-label={t('publicFiles.path')} className="flex flex-wrap gap-2">
-                {listing.breadcrumbs.map((entry) => (
-                  <Action key={entry.id} variant="quiet" onPress={() => openFolder(entry.id)}>
-                    {entry.name}
-                  </Action>
-                ))}
+                {listing.breadcrumbs.map((entry) =>
+                  entry.id === parent ? (
+                    <span
+                      key={entry.id}
+                      ref={currentBreadcrumb}
+                      aria-current="location"
+                      tabIndex={-1}
+                      className="min-w-0 max-w-full self-center rounded-control px-4 py-2 text-sm font-semibold text-ink [overflow-wrap:anywhere]"
+                    >
+                      {entry.name}
+                    </span>
+                  ) : (
+                    <Action key={entry.id} variant="quiet" onPress={() => openFolder(entry.id)}>
+                      {entry.name}
+                    </Action>
+                  ),
+                )}
               </nav>
             ) : null}
             {root.kind === 'folder' && !rights.browse ? (

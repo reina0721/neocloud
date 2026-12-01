@@ -40,9 +40,10 @@ export function ShareDialog({
   const [created, setCreated] = useState<FileShare>();
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
+  const [creationUncertain, setCreationUncertain] = useState(false);
   const [copied, setCopied] = useState(false);
   const formId = useId();
-  const submitting = useRef(false);
+  const submission = useRef<'pending' | 'uncertain' | null>(null);
   const errorTarget = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (failure) errorTarget.current?.focus();
@@ -85,7 +86,12 @@ export function ShareDialog({
             form={formId}
             type="submit"
             loading={busy}
-            disabled={busy || !sharePermissionsValid(permissions) || !shareAudienceValid(audience)}
+            disabled={
+              busy ||
+              creationUncertain ||
+              !sharePermissionsValid(permissions) ||
+              !shareAudienceValid(audience)
+            }
           >
             {t('files.createShare')}
           </Action>
@@ -159,17 +165,15 @@ export function ShareDialog({
           aria-busy={busy || undefined}
           onSubmit={(event) => {
             event.preventDefault();
-            if (submitting.current) return;
-            submitting.current = true;
-            setBusy(true);
+            if (submission.current) return;
             setFailure('');
             const resolved = resolveShareExpiry(expiry);
             if (!resolved.ok) {
               setFailure(t('files.time.' + resolved.code));
-              setBusy(false);
-              submitting.current = false;
               return;
             }
+            submission.current = 'pending';
+            setBusy(true);
             const expiresAt = resolved.value;
             void port
               .createShare({
@@ -184,14 +188,27 @@ export function ShareDialog({
                 setCreated(value);
                 setPassword('');
               })
-              .catch((error: unknown) => setFailure(errorText(error)))
+              .catch((error: unknown) => {
+                if (
+                  !(error instanceof FilesError) ||
+                  error.code === 'unavailable' ||
+                  error.code === 'timeout' ||
+                  error.code === 'canceled'
+                ) {
+                  submission.current = 'uncertain';
+                  setCreationUncertain(true);
+                  setFailure(t('files.collaboration.creationUncertain'));
+                } else {
+                  setFailure(errorText(error));
+                }
+              })
               .finally(() => {
-                submitting.current = false;
+                if (submission.current === 'pending') submission.current = null;
                 setBusy(false);
               });
           }}
         >
-          <fieldset disabled={busy} className="min-w-0 space-y-5">
+          <fieldset disabled={busy || creationUncertain} className="min-w-0 space-y-5">
             <Suspense fallback={<p role="status">{t('files.access.loading')}</p>}>
               <ShareAudienceFields
                 value={audience}
@@ -230,6 +247,29 @@ export function ShareDialog({
             </DisclosurePanel>
           </fieldset>
           {failureNotice}
+          {creationUncertain ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={port.destinationHref('shares')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-control text-sm font-medium text-brand underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              >
+                {t('files.collaboration.checkCreatedShare')}
+              </a>
+              <Action
+                variant="quiet"
+                onPress={() => {
+                  if (submission.current !== 'uncertain') return;
+                  submission.current = null;
+                  setCreationUncertain(false);
+                  setFailure('');
+                }}
+              >
+                {t('files.collaboration.createAfterChecking')}
+              </Action>
+            </div>
+          ) : null}
         </form>
       )}
     </DialogSurface>
