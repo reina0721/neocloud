@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { SectionBody } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
@@ -52,6 +52,10 @@ const zh = {
   invalid: '请检查标识、范围、选项和默认值。',
   failure: '保存失败，请核对输入。',
   conflict: '定义已被其他操作修改。请刷新后重试。',
+  reloadLatest: '读取最新定义',
+  reloadDraft: '读取最新定义并替换草稿',
+  reloadFailed: '暂时无法读取最新定义。可以重试。',
+  revisionStillStale: '尚未读取到更新的定义，请重试。',
   saved: '属性定义已保存。',
   kinds: {
     text: '文本',
@@ -86,6 +90,10 @@ const en: typeof zh = {
   invalid: 'Check the identifier, bounds, choices, and default value.',
   failure: 'Could not save the definition.',
   conflict: 'The definitions changed elsewhere. Refresh and try again.',
+  reloadLatest: 'Load latest definitions',
+  reloadDraft: 'Load latest definitions and replace this draft',
+  reloadFailed: 'Could not load the latest definitions. Try again.',
+  revisionStillStale: 'Newer definitions are not available yet. Try again.',
   saved: 'Property definitions saved.',
   kinds: {
     text: 'Text',
@@ -193,7 +201,8 @@ function DefinitionEditor({
   close,
   save,
   failure,
-  refresh,
+  recovery,
+  reloading,
 }: {
   initial?: PropertyDefinition;
   existing: readonly PropertyDefinition[];
@@ -201,7 +210,8 @@ function DefinitionEditor({
   close: () => void;
   save: (definition: PropertyDefinition) => Promise<void>;
   failure: string;
-  refresh: () => void;
+  recovery?: ReactNode;
+  reloading: boolean;
 }) {
   const { t } = useFrontendTranslation();
   const [draft, setDraft] = useState(() => newDraft(initial));
@@ -257,7 +267,7 @@ function DefinitionEditor({
         if (available && parsed) await save(parsed);
       }}
     >
-      <div className="min-w-0 space-y-4">
+      <fieldset className="min-w-0 space-y-4" disabled={reloading}>
         <TextField
           label={labels.key}
           value={draft.key}
@@ -327,12 +337,8 @@ function DefinitionEditor({
           />
         ) : null}
         {draft.key && draft.name && !available ? <p role="status">{labels.invalid}</p> : null}
-        {conflict ? (
-          <Action variant="secondary" onPress={refresh}>
-            {t('files.refresh')}
-          </Action>
-        ) : null}
-      </div>
+      </fieldset>
+      {conflict ? recovery : null}
     </DialogSurface>
   );
 }
@@ -353,8 +359,13 @@ function DefinitionsTable({
   const [removal, setRemoval] = useState<PropertyDefinition>();
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState(false);
+  const reloadRequest = useRef<AbortController | null>(null);
+  const [reading, setReading] = useState(false);
+  const [reloadError, setReloadError] = useState<'reloadFailed' | 'revisionStillStale'>();
+  useEffect(() => () => reloadRequest.current?.abort(), []);
   const begin = (value: { original?: PropertyDefinition }) => {
     setFailure('');
+    setReloadError(undefined);
     setNotice(false);
     setEditor(value);
   };
@@ -369,18 +380,65 @@ function DefinitionsTable({
       throw error;
     }
   };
+  async function reloadConflict() {
+    if (reloadRequest.current) return;
+    const request = new AbortController();
+    reloadRequest.current = request;
+    setReading(true);
+    setReloadError(undefined);
+    try {
+      const latest = await files.readPropertyDefinitions(request.signal);
+      if (request.signal.aborted) return;
+      if (latest.canSave && latest.revision <= view.revision) {
+        setReloadError('revisionStillStale');
+        return;
+      }
+      setView(latest);
+      setEditor(undefined);
+      setRemoval(undefined);
+      setFailure('');
+      setNotice(false);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      if (
+        error instanceof FilesError &&
+        (error.code === 'unauthenticated' || error.code === 'forbidden')
+      ) {
+        setEditor(undefined);
+        setRemoval(undefined);
+        refresh();
+        return;
+      }
+      setReloadError('reloadFailed');
+    } finally {
+      if (reloadRequest.current === request) reloadRequest.current = null;
+      if (!request.signal.aborted) setReading(false);
+    }
+  }
+  const recovery = (label: string) => (
+    <div className="mt-3 space-y-2">
+      <Action variant="secondary" loading={reading} onPress={() => void reloadConflict()}>
+        {label}
+      </Action>
+      {reloadError ? (
+        <p role="alert" className="text-sm text-danger">
+          {labels[reloadError]}
+        </p>
+      ) : null}
+    </div>
+  );
   return (
     <>
       <div className="flex flex-wrap justify-between gap-2">
         <p>{labels.hint}</p>
         <div className="flex flex-wrap gap-2">
-          <Action variant="secondary" onPress={refresh}>
+          <Action variant="secondary" disabled={reading} onPress={refresh}>
             {t('files.refresh')}
           </Action>
           {view.canSave ? (
             <Action
               onPress={() => begin({})}
-              disabled={view.items.length >= propertyDefinitionLimit}
+              disabled={reading || view.items.length >= propertyDefinitionLimit}
             >
               {labels.add}
             </Action>
@@ -414,14 +472,21 @@ function DefinitionsTable({
                   label: labels.action,
                   render: (row: PropertyDefinition) => (
                     <div className="flex flex-wrap gap-2">
-                      <Action size="sm" variant="quiet" onPress={() => begin({ original: row })}>
+                      <Action
+                        size="sm"
+                        variant="quiet"
+                        disabled={reading}
+                        onPress={() => begin({ original: row })}
+                      >
                         {labels.edit}
                       </Action>
                       <Action
                         size="sm"
                         variant="quiet"
+                        disabled={reading}
                         onPress={() => {
                           setFailure('');
+                          setReloadError(undefined);
                           setRemoval(row);
                         }}
                       >
@@ -440,7 +505,8 @@ function DefinitionsTable({
           existing={view.items}
           labels={labels}
           close={() => setEditor(undefined)}
-          refresh={refresh}
+          recovery={failure === labels.conflict ? recovery(labels.reloadDraft) : undefined}
+          reloading={reading}
           failure={failure}
           save={(definition) =>
             save(
@@ -467,11 +533,7 @@ function DefinitionsTable({
           onConfirm={() => save(view.items.filter((row) => row.key !== removal.key))}
         >
           <p className="break-all">{removal.name}</p>
-          {failure === labels.conflict ? (
-            <Action variant="secondary" onPress={refresh}>
-              {t('files.refresh')}
-            </Action>
-          ) : null}
+          {failure === labels.conflict ? recovery(labels.reloadLatest) : null}
         </DialogSurface>
       ) : null}
     </>

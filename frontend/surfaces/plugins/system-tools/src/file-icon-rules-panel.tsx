@@ -3,23 +3,24 @@
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { SelectField, TextField } from '@neocloud/ui-adapter/form-field';
-import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { ConfirmDialog, DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { Panel } from '@neocloud/ui-adapter/panel';
-import { useCallback, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   fileIconColorPattern,
   fileIconExtensionPattern,
   fileIconImageAllowed,
   fileIconShapes,
   type FileIconRule,
-  type FileIconRuleSet,
-  type FileIconRulesView,
 } from '../../../src/files/icon-rules';
 import { FileGlyph } from '../../../src/files/icons';
 import { FilesError } from '../../../src/files/model';
-import { useFiles } from '../../../src/files/runtime';
 import { CatalogFailure } from './catalog-failure';
-import { useCatalogRequest } from './use-catalog-request';
+import {
+  iconRulesReadDenied,
+  type FileIconRulesEditor,
+  type FileIconRulesEditorState,
+} from './file-icon-rules-editor';
 
 const zh = {
   title: '文件图标',
@@ -48,8 +49,15 @@ const zh = {
   empty: '暂无扩展名图标规则。',
   changed: '草稿尚未保存。',
   saved: '文件图标规则已保存。',
-  conflict: '其他管理员已更新图标规则。请刷新后重试。',
+  conflict: '图标规则的版本已变化。请读取最新规则后再保存。',
   failed: '保存图标规则失败。请检查输入或重试。',
+  reloadLatest: '读取最新规则',
+  reloadTitle: '用最新图标规则替换草稿？',
+  reloadDescription: '读取成功后，当前草稿将替换为服务器上已保存的规则。',
+  reloadImpact: '如果读取失败，当前草稿会保留。',
+  reloadFailed: '暂时无法读取最新图标规则。请重试。',
+  revisionStillStale: '服务器尚未返回最新图标规则。请重试。',
+  draftRetained: '当前草稿已保留。',
   shapes: {
     file: '文件',
     text: '文档',
@@ -91,8 +99,15 @@ const en: typeof zh = {
   empty: 'No extension icon rules.',
   changed: 'Unsaved draft.',
   saved: 'File icon rules saved.',
-  conflict: 'Another administrator updated the icon rules. Refresh and try again.',
+  conflict: 'The icon rules revision changed. Read the latest rules before saving.',
   failed: 'Could not save icon rules. Check the values or try again.',
+  reloadLatest: 'Read latest rules',
+  reloadTitle: 'Replace the draft with the latest icon rules?',
+  reloadDescription: 'If the read succeeds, the rules saved on the server will replace your draft.',
+  reloadImpact: 'If the read fails, your draft will stay here.',
+  reloadFailed: 'Could not read the latest icon rules. Try again.',
+  revisionStillStale: 'The server has not returned the latest icon rules yet. Try again.',
+  draftRetained: 'Your draft is still here.',
   shapes: {
     file: 'File',
     text: 'Document',
@@ -227,43 +242,77 @@ function RuleEditor({
 }
 
 function RulesEditor({
-  initial,
+  editor,
   labels,
-  refresh,
+  state,
 }: {
-  initial: FileIconRulesView;
+  editor: FileIconRulesEditor;
   labels: typeof zh;
-  refresh: () => void;
+  state: FileIconRulesEditorState;
 }) {
-  const { saveFileIconRules } = useFiles();
   const { t } = useFrontendTranslation();
-  const [view, setView] = useState(initial);
-  const [draft, setDraft] = useState<Pick<FileIconRuleSet, 'inherit' | 'items'>>();
+  const { files, view, draft, status } = editor;
   const [editing, setEditing] = useState<number>();
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<'saved' | 'failed' | 'conflict'>();
+  const [reloading, setReloading] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
+  const [reloadError, setReloadError] = useState<'reloadFailed' | 'revisionStillStale'>();
+  const readRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => readRequest.current?.abort(), []);
+
   const current = draft ?? view;
   const items = current.inherit ? view.defaults : current.items;
+  const busy = state.saving || reloading;
   const editable = view.canSave && !busy && status !== 'conflict';
-  const stage = (items: FileIconRule[]) => {
-    setDraft({ inherit: false, items });
-    setStatus(undefined);
+  const reloadMessage = `${labels[reloadError ?? 'reloadFailed']}${draft ? ` ${labels.draftRetained}` : ''}`;
+  const update = (patch: Partial<FileIconRulesEditor>) => {
+    state.setEditor((currentEditor) =>
+      currentEditor === editor ? { ...currentEditor, ...patch } : currentEditor,
+    );
   };
-  async function save() {
-    if (!draft || !editable) return;
-    setBusy(true);
-    setStatus(undefined);
+  const stage = (items: FileIconRule[]) => {
+    update({ draft: { inherit: false, items }, status: undefined });
+  };
+
+  async function reload() {
+    if (busy || readRequest.current) return false;
+    const request = new AbortController();
+    readRequest.current = request;
+    setReloadError(undefined);
+    setReloading(true);
     try {
-      const next = await saveFileIconRules({ revision: view.revision, ...draft });
-      setView(next);
-      setDraft(undefined);
-      setStatus('saved');
+      const latest = await files.readFileIconRules(request.signal);
+      if (request.signal.aborted) return false;
+      if (
+        latest.canSave &&
+        (latest.revision < (editor.conflictRevision ?? view.revision) ||
+          (status === 'conflict' && latest.revision === view.revision))
+      ) {
+        setReloadError('revisionStillStale');
+        return false;
+      }
+      update({ view: latest, draft: undefined, status: undefined, conflictRevision: undefined });
+      return true;
     } catch (error) {
-      setStatus(error instanceof FilesError && error.code === 'conflict' ? 'conflict' : 'failed');
+      if (request.signal.aborted) return false;
+      if (iconRulesReadDenied(error)) {
+        state.setEditor((currentEditor) => (currentEditor === editor ? undefined : currentEditor));
+        state.refresh();
+        return true;
+      }
+      setReloadError('reloadFailed');
+      return false;
     } finally {
-      setBusy(false);
+      if (readRequest.current === request) readRequest.current = null;
+      if (!request.signal.aborted) setReloading(false);
     }
   }
+
+  function requestReload() {
+    if (busy) return;
+    if (draft) setConfirmReload(true);
+    else void reload();
+  }
+
   return (
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -277,18 +326,15 @@ function RulesEditor({
         <Action
           variant="secondary"
           disabled={!editable || current.inherit}
-          onPress={() => {
-            setDraft({ inherit: true, items: [] });
-            setStatus(undefined);
-          }}
+          onPress={() => update({ draft: { inherit: true, items: [] }, status: undefined })}
         >
           {labels.restore}
         </Action>
-        <Action disabled={!editable || !draft} onPress={() => void save()}>
+        <Action disabled={!editable || !draft} onPress={() => void state.save()}>
           {labels.save}
         </Action>
-        <Action variant="quiet" disabled={busy} onPress={refresh}>
-          {t('files.refresh')}
+        <Action variant="quiet" disabled={busy} loading={reloading} onPress={requestReload}>
+          {status === 'conflict' ? labels.reloadLatest : t('files.refresh')}
         </Action>
       </div>
       <p role="status" className="text-sm text-ink-muted">
@@ -304,6 +350,11 @@ function RulesEditor({
       {status === 'failed' || status === 'conflict' ? (
         <p role="alert" className="text-sm text-danger">
           {labels[status]}
+        </p>
+      ) : null}
+      {reloadError && !confirmReload ? (
+        <p role="alert" className="text-sm text-danger">
+          {reloadMessage}
         </p>
       ) : null}
       {!items.length ? (
@@ -358,27 +409,44 @@ function RulesEditor({
           }}
         />
       ) : null}
+      {confirmReload ? (
+        <ConfirmDialog
+          isOpen
+          triggerLabel={labels.reloadLatest}
+          title={labels.reloadTitle}
+          description={labels.reloadDescription}
+          impact={labels.reloadImpact}
+          cancelLabel={t('files.cancel')}
+          confirmLabel={labels.reloadLatest}
+          failureMessage={reloadMessage}
+          onOpenChange={(open) => {
+            if (!open) setConfirmReload(false);
+          }}
+          onConfirm={async () => {
+            if (!(await reload())) throw new FilesError('unavailable');
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-export function FileIconRulesPanel() {
-  const { readFileIconRules } = useFiles();
+export function FileIconRulesPanel({ state }: { state: FileIconRulesEditorState }) {
   const { locale, t } = useFrontendTranslation();
   const labels = locale.startsWith('zh') ? zh : en;
-  const state = useCatalogRequest(
-    useCallback((signal) => readFileIconRules(signal), [readFileIconRules]),
-  );
   return (
     <div className="min-w-0 space-y-4">
       <h2 className="text-lg font-semibold">{labels.title}</h2>
       <p>{labels.description}</p>
       {!state.result ? <p role="status">{t('administration.loading')}</p> : null}
       {state.result && 'error' in state.result ? (
-        <CatalogFailure error={state.result.error} retry={state.refresh} />
+        <>
+          <CatalogFailure error={state.result.error} retry={state.refresh} />
+          {state.dirty ? <p className="text-sm text-ink-muted">{labels.draftRetained}</p> : null}
+        </>
       ) : null}
-      {state.result && 'value' in state.result ? (
-        <RulesEditor initial={state.result.value} labels={labels} refresh={state.refresh} />
+      {state.result && 'value' in state.result && state.editor ? (
+        <RulesEditor editor={state.editor} labels={labels} state={state} />
       ) : null}
     </div>
   );

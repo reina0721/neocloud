@@ -17,6 +17,7 @@ import { useFiles } from '../../../src/files/runtime';
 import { CatalogFailure } from './catalog-failure';
 import { useFileApplicationsEditor } from './file-applications-editor';
 import { FileApplicationsPanel } from './file-applications-panel';
+import { useFileIconRulesEditor } from './file-icon-rules-editor';
 import { FileIconRulesPanel } from './file-icon-rules-panel';
 import { PropertyDefinitionsPanel } from './property-definitions-panel';
 import { useCatalogRequest } from './use-catalog-request';
@@ -439,6 +440,7 @@ export function FilesystemSettingsPage() {
   );
   const [selectedTab, setSelectedTab] = useState('parameters');
   const applications = useFileApplicationsEditor(selectedTab === 'file-applications');
+  const icons = useFileIconRulesEditor(selectedTab === 'icons');
   // 标签页会卸载面板。草稿属于当前文件系统页面，按已读快照隔离。
   const [retained, setRetained] = useState<{
     initial: FilesystemSettings;
@@ -454,8 +456,8 @@ export function FilesystemSettingsPage() {
   useRegisterDirtySource({
     pageId: 'system-tools.filesystem-settings',
     message: () => t('identityProduct.unsaved'),
-    isDirty: () => Boolean(editor && hasDraftChanges(editor)) || applications.dirty,
-    isSubmitting: () => saving || applications.saving,
+    isDirty: () => Boolean(editor && hasDraftChanges(editor)) || applications.dirty || icons.dirty,
+    isSubmitting: () => saving || applications.saving || icons.saving,
   });
   const parameters = (
     <div className="min-w-0 space-y-4">
@@ -492,7 +494,10 @@ export function FilesystemSettingsPage() {
         label={title}
         selectedId={selectedTab}
         onSelectionChange={(tab) => {
-          if (tab === 'file-applications' && selectedTab !== tab) applications.refresh();
+          if (selectedTab !== tab) {
+            if (tab === 'file-applications') applications.refresh();
+            if (tab === 'icons') icons.refresh();
+          }
           setSelectedTab(tab);
         }}
         items={[
@@ -504,7 +509,7 @@ export function FilesystemSettingsPage() {
           {
             id: 'icons',
             label: chinese ? '文件图标' : 'File icons',
-            content: <FileIconRulesPanel />,
+            content: <FileIconRulesPanel state={icons} />,
           },
           {
             id: 'file-applications',
