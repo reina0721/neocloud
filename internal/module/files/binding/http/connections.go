@@ -53,16 +53,17 @@ type connectionIssuedView struct {
 	EndpointOrigin string `json:"endpointOrigin"`
 }
 type connectionListView struct {
-	Items             []connectionSummaryView `json:"items"`
-	NextCursor        string                  `json:"nextCursor"`
-	Limit             int                     `json:"limit"`
-	DefaultAgeSeconds int64                   `json:"defaultAgeSeconds"`
-	MaxAgeSeconds     int64                   `json:"maxAgeSeconds"`
-	MetadataLimited   bool                    `json:"metadataLimited"`
+	Items             []connectionSummaryView        `json:"items"`
+	NextCursor        string                         `json:"nextCursor"`
+	Limit             int                            `json:"limit"`
+	DefaultAgeSeconds int64                          `json:"defaultAgeSeconds"`
+	MaxAgeSeconds     int64                          `json:"maxAgeSeconds"`
+	ExpiryPolicy      service.ConnectionExpiryPolicy `json:"expiryPolicy"`
+	MetadataLimited   bool                           `json:"metadataLimited"`
 }
 
 func connectionPage(page service.ConnectionListing, origin string) connectionListView {
-	result := connectionListView{Items: []connectionSummaryView{}, NextCursor: page.NextCursor, Limit: page.Limit, DefaultAgeSeconds: page.DefaultAgeSeconds, MaxAgeSeconds: page.MaxAgeSeconds, MetadataLimited: page.MetadataLimited}
+	result := connectionListView{Items: []connectionSummaryView{}, NextCursor: page.NextCursor, Limit: page.Limit, DefaultAgeSeconds: page.DefaultAgeSeconds, MaxAgeSeconds: page.MaxAgeSeconds, ExpiryPolicy: page.ExpiryPolicy, MetadataLimited: page.MetadataLimited}
 	for _, item := range page.Items {
 		result.Items = append(result.Items, connectionSummaryView{ConnectionSummary: item, EndpointOrigin: origin, EndpointPath: webdavbinding.Endpoint(item.ID)})
 	}

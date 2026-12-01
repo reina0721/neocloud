@@ -222,7 +222,7 @@ func (s *Sharing) Update(ctx context.Context, owner, id string, input ShareUpdat
 		var relativeAge time.Duration
 		if input.ExpiresAfter != nil {
 			var err error
-			relativeAge, err = s.policy.relativeExpiryAge(*input.ExpiresAfter)
+			relativeAge, err = relativeExpiryAge(*input.ExpiresAfter, s.policy.MaxAge)
 			if err != nil {
 				return share, err
 			}

@@ -37,12 +37,12 @@ type ShareExpiryPolicy struct {
 	MaxAgeSeconds float64 `json:"maxAgeSeconds"`
 }
 
-func (p SharePolicy) relativeExpiryAge(value string) (time.Duration, error) {
+func relativeExpiryAge(value string, maximum time.Duration) (time.Duration, error) {
 	if value == "maximum" {
-		return p.MaxAge, nil
+		return maximum, nil
 	}
 	age, err := time.ParseDuration(value)
-	if err != nil || age <= 0 || age > p.MaxAge {
+	if err != nil || age <= 0 || age > maximum {
 		return 0, model.ErrInvalid
 	}
 	return age, nil
@@ -241,7 +241,7 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 			return ShareSummary{}, model.ErrInvalid
 		}
 		var err error
-		relativeAge, err = s.policy.relativeExpiryAge(*input.ExpiresAfter)
+		relativeAge, err = relativeExpiryAge(*input.ExpiresAfter, s.policy.MaxAge)
 		if err != nil {
 			return ShareSummary{}, err
 		}
@@ -274,8 +274,10 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 	var creationEntries []model.Entry
 	share, err := s.store.CreateShare(ctx, owner, s.policy.ActiveLimit, s.files.policy.SearchTreeEntries, now, func(entries []model.Entry) (model.Share, error) {
 		writeTime := s.files.clock.Now().UTC()
+		createdAt := now
 		if relativeAge > 0 {
-			expiry = writeTime.Add(relativeAge)
+			createdAt = writeTime
+			expiry = createdAt.Add(relativeAge)
 		}
 		if !expiry.After(writeTime) {
 			return model.Share{}, model.ErrInvalid
@@ -288,7 +290,7 @@ func (s *Sharing) Create(ctx context.Context, owner string, input ShareCreate) (
 			return model.Share{}, model.ErrUnsupported
 		}
 		creationEntries = entries
-		return model.Share{Audience: audience, ID: id, OwnerID: owner, RootID: input.RootID, Token: token, TokenDigest: credentialDigest("share", token), PasswordHash: hash, CreatedAt: now, ExpiresAt: expiry, Title: input.Title, State: model.ShareEnabled, Permissions: permissions, Revision: 1}, nil
+		return model.Share{Audience: audience, ID: id, OwnerID: owner, RootID: input.RootID, Token: token, TokenDigest: credentialDigest("share", token), PasswordHash: hash, CreatedAt: createdAt, ExpiresAt: expiry, Title: input.Title, State: model.ShareEnabled, Permissions: permissions, Revision: 1}, nil
 	})
 	if err != nil {
 		return ShareSummary{}, err

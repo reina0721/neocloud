@@ -51,13 +51,18 @@ type ConnectionIssued struct {
 	ConnectionSummary
 	Password string `json:"password"`
 }
+type ConnectionExpiryPolicy struct {
+	DefaultAgeSeconds float64 `json:"defaultAgeSeconds"`
+	MaxAgeSeconds     float64 `json:"maxAgeSeconds"`
+}
 type ConnectionListing struct {
-	Items             []ConnectionSummary `json:"items"`
-	NextCursor        string              `json:"nextCursor"`
-	Limit             int                 `json:"limit"`
-	DefaultAgeSeconds int64               `json:"defaultAgeSeconds"`
-	MaxAgeSeconds     int64               `json:"maxAgeSeconds"`
-	MetadataLimited   bool                `json:"metadataLimited"`
+	Items             []ConnectionSummary    `json:"items"`
+	NextCursor        string                 `json:"nextCursor"`
+	Limit             int                    `json:"limit"`
+	DefaultAgeSeconds int64                  `json:"defaultAgeSeconds"`
+	MaxAgeSeconds     int64                  `json:"maxAgeSeconds"`
+	ExpiryPolicy      ConnectionExpiryPolicy `json:"expiryPolicy"`
+	MetadataLimited   bool                   `json:"metadataLimited"`
 }
 type ConnectionRequest struct {
 	Name             string     `json:"name"`
@@ -65,6 +70,7 @@ type ConnectionRequest struct {
 	ReadOnly         bool       `json:"readOnly"`
 	BlockSystemFiles bool       `json:"blockSystemFiles"`
 	ExpiresAt        *time.Time `json:"expiresAt,omitempty"`
+	ExpiresAfter     *string    `json:"expiresAfter,omitempty" maxLength:"32" doc:"Relative duration such as 24h, or maximum. Excludes expiresAt."`
 }
 type ConnectionChange struct {
 	Revision         int64   `json:"revision" minimum:"1"`
@@ -172,12 +178,21 @@ func (s *Connections) Create(ctx context.Context, owner string, input Connection
 		return ConnectionIssued{}, err
 	}
 	now := s.files.clock.Now().UTC()
-	expiry := now.Add(s.policy.DefaultAge)
-	if input.ExpiresAt != nil {
+	age := s.policy.DefaultAge
+	var expiry time.Time
+	if input.ExpiresAfter != nil {
+		if input.ExpiresAt != nil {
+			return ConnectionIssued{}, model.ErrInvalid
+		}
+		age, err = relativeExpiryAge(*input.ExpiresAfter, s.policy.MaxAge)
+		if err != nil {
+			return ConnectionIssued{}, err
+		}
+	} else if input.ExpiresAt != nil {
 		expiry = input.ExpiresAt.UTC()
-	}
-	if !expiry.After(now) || expiry.After(now.Add(s.policy.MaxAge)) {
-		return ConnectionIssued{}, model.ErrInvalid
+		if !expiry.After(now) || expiry.After(now.Add(s.policy.MaxAge)) {
+			return ConnectionIssued{}, model.ErrInvalid
+		}
 	}
 	secret, err := newCapabilitySecret()
 	if err != nil {
@@ -198,7 +213,12 @@ func (s *Connections) Create(ctx context.Context, owner string, input Connection
 		if !connectionRoot(snapshot.Entries, input.RootID) {
 			return model.Connection{}, model.ErrMissing
 		}
-		connection := model.Connection{ID: id, OwnerID: owner, Name: name, RootID: input.RootID, ReadOnly: input.ReadOnly, BlockSystemFiles: input.BlockSystemFiles, SecretDigest: credentialDigest(connectionCredentialDomain, secret), State: model.ConnectionActive, ExpiresAt: expiry, CreatedAt: now, UpdatedAt: now}
+		issuedAt := now
+		if input.ExpiresAt == nil {
+			issuedAt = s.files.clock.Now().UTC()
+			expiry = issuedAt.Add(age)
+		}
+		connection := model.Connection{ID: id, OwnerID: owner, Name: name, RootID: input.RootID, ReadOnly: input.ReadOnly, BlockSystemFiles: input.BlockSystemFiles, SecretDigest: credentialDigest(connectionCredentialDomain, secret), State: model.ConnectionActive, ExpiresAt: expiry, CreatedAt: issuedAt, UpdatedAt: issuedAt}
 		var err error
 		summary, err = s.summary(connection, snapshot.Entries)
 		return connection, err
@@ -221,7 +241,12 @@ func (s *Connections) List(ctx context.Context, owner, cursor string, limit int)
 	if err != nil && !errors.Is(err, model.ErrTooLarge) {
 		return ConnectionListing{}, err
 	}
-	result := ConnectionListing{Items: []ConnectionSummary{}, NextCursor: page.NextCursor, Limit: s.policy.Limit, DefaultAgeSeconds: int64(s.policy.DefaultAge / time.Second), MaxAgeSeconds: int64(s.policy.MaxAge / time.Second), MetadataLimited: errors.Is(err, model.ErrTooLarge)}
+	result := ConnectionListing{
+		Items: []ConnectionSummary{}, NextCursor: page.NextCursor, Limit: s.policy.Limit,
+		DefaultAgeSeconds: int64(s.policy.DefaultAge / time.Second), MaxAgeSeconds: int64(s.policy.MaxAge / time.Second),
+		ExpiryPolicy:    ConnectionExpiryPolicy{DefaultAgeSeconds: s.policy.DefaultAge.Seconds(), MaxAgeSeconds: s.policy.MaxAge.Seconds()},
+		MetadataLimited: errors.Is(err, model.ErrTooLarge),
+	}
 	for _, connection := range page.Items {
 		item, err := s.summary(connection, entries)
 		if err != nil {

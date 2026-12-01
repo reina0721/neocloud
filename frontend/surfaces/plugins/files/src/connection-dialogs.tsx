@@ -13,6 +13,23 @@ import type {
   FileConnection,
 } from '../../../src/files/connections';
 
+const ageUnits = [
+  ['day', 86400],
+  ['hour', 3600],
+  ['minute', 60],
+  ['second', 1],
+] as const;
+
+function ageLabel(seconds: number, locale: string) {
+  const [unit, divisor] = ageUnits.find(([, size]) => seconds % size === 0) ?? ageUnits[3];
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 9,
+  }).format(seconds / divisor);
+}
+
 export function CreateConnectionDialog({
   policy,
   onClose,
@@ -23,21 +40,32 @@ export function CreateConnectionDialog({
   onIssued(value: ConnectionIssued): void;
 }>) {
   const port = useConnections();
-  const { t } = useFrontendTranslation();
+  const { t, locale } = useFrontendTranslation();
   const [name, setName] = useState('');
   const [parent, setParent] = useState('');
   const [readOnly, setReadOnly] = useState(false);
   const [block, setBlock] = useState(true);
-  const [age, setAge] = useState(String(policy.defaultAgeSeconds));
+  const [age, setAge] = useState('default');
   const [directory, setDirectory] = useState<FileListing>();
   const [failure, setFailure] = useState('');
+  const { defaultAgeSeconds, maxAgeSeconds } = policy.expiryPolicy ?? policy;
   const ages = [
-    ...new Set(
-      [86400, 604800, policy.defaultAgeSeconds, policy.maxAgeSeconds].filter(
-        (value) => value <= policy.maxAgeSeconds,
-      ),
-    ),
-  ].sort((a, b) => a - b);
+    {
+      value: 'default',
+      label: t('files.connections.defaultAge', { duration: ageLabel(defaultAgeSeconds, locale) }),
+    },
+    ...[24, 168]
+      .filter((hours) => hours * 3600 <= policy.maxAgeSeconds)
+      .map((hours) => ({
+        value: hours + 'h',
+        label: t('files.connections.days', { count: hours / 24 }),
+      })),
+    {
+      value: 'maximum',
+      label: t('files.connections.maximumAge', { duration: ageLabel(maxAgeSeconds, locale) }),
+    },
+  ];
+  const ageAvailable = ages.some((option) => option.value === age);
   return (
     <DialogSurface
       triggerLabel={t('files.connections.create')}
@@ -49,16 +77,17 @@ export function CreateConnectionDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      confirmDisabled={!name.trim() || !directory}
+      confirmDisabled={!name.trim() || !directory || !ageAvailable}
       failureMessage={failure}
       onConfirm={async () => {
         try {
+          if (!ageAvailable) throw new FilesError('invalid');
           const issued = await port.create({
             name,
             rootId: parent,
             readOnly,
             blockSystemFiles: block,
-            expiresAt: new Date(Date.now() + Number(age) * 1000).toISOString(),
+            ...(age === 'default' ? {} : { expiresAfter: age }),
           });
           onIssued(issued);
         } catch (error) {
@@ -95,11 +124,8 @@ export function CreateConnectionDialog({
         />
         <SelectField
           label={t('files.connections.age')}
-          value={age}
-          options={ages.map((value) => ({
-            value: String(value),
-            label: t('files.connections.days', { count: value / 86400 }),
-          }))}
+          value={ageAvailable ? age : ''}
+          options={ages}
           onValueChange={setAge}
         />
         <p className="text-sm text-ink-muted">{t('files.connections.proxyHint')}</p>

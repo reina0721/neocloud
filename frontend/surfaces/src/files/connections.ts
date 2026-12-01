@@ -21,8 +21,14 @@ export const connectionListingSchema = z.object({
   items: z.array(connectionSchema),
   nextCursor: z.string(),
   limit: z.number().int().positive().max(20),
-  defaultAgeSeconds: z.number().int().positive(),
-  maxAgeSeconds: z.number().int().positive(),
+  defaultAgeSeconds: z.number().int().nonnegative(),
+  maxAgeSeconds: z.number().int().nonnegative(),
+  expiryPolicy: z
+    .object({
+      defaultAgeSeconds: z.number().positive(),
+      maxAgeSeconds: z.number().positive(),
+    })
+    .optional(),
   metadataLimited: z.boolean(),
 });
 export type FileConnection = z.infer<typeof connectionSchema>;
@@ -33,8 +39,10 @@ export type ConnectionInput = Readonly<{
   rootId: string;
   readOnly: boolean;
   blockSystemFiles: boolean;
-  expiresAt?: string;
-}>;
+}> &
+  Readonly<
+    { expiresAt?: string; expiresAfter?: never } | { expiresAt?: never; expiresAfter: string }
+  >;
 export type ConnectionChange = Readonly<{
   name?: string;
   readOnly?: boolean;

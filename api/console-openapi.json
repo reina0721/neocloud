@@ -35810,6 +35810,24 @@
         ],
         "type": "object"
       },
+      "ConnectionExpiryPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultAgeSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxAgeSeconds": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "defaultAgeSeconds",
+          "maxAgeSeconds"
+        ],
+        "type": "object"
+      },
       "ConnectionIssuedView": {
         "additionalProperties": false,
         "properties": {
@@ -35880,6 +35898,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "expiryPolicy": {
+            "$ref": "#/components/schemas/ConnectionExpiryPolicy"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ConnectionSummaryView"
@@ -35908,6 +35929,7 @@
           "limit",
           "defaultAgeSeconds",
           "maxAgeSeconds",
+          "expiryPolicy",
           "metadataLimited"
         ],
         "type": "object"
@@ -35917,6 +35939,11 @@
         "properties": {
           "blockSystemFiles": {
             "type": "boolean"
+          },
+          "expiresAfter": {
+            "description": "Relative duration such as 24h, or maximum. Excludes expiresAt.",
+            "maxLength": 32,
+            "type": "string"
           },
           "expiresAt": {
             "format": "date-time",

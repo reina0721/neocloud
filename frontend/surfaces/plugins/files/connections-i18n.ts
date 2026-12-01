@@ -13,6 +13,8 @@ export const zhConnections = {
   allowSystem: '允许写入系统文件',
   age: '有效期',
   days: '{{count}} 天',
+  defaultAge: '使用站点默认期限（{{duration}}）',
+  maximumAge: '使用站点期限上限（{{duration}}）',
   proxyHint: '文件始终通过当前服务传输，统一执行权限、配额和审计边界。',
   credentials: '保存连接凭据',
   oneTime: '请现在保存密码。关闭后无法再次查看；需要时可轮换生成新密码。',
@@ -92,6 +94,8 @@ export const enConnections: typeof zhConnections = {
   allowSystem: 'Allow system files',
   age: 'Validity',
   days: '{{count}} days',
+  defaultAge: 'Use site default ({{duration}})',
+  maximumAge: 'Use site maximum ({{duration}})',
   proxyHint:
     'Files always pass through this service to enforce permissions, quotas and audit boundaries.',
   credentials: 'Save connection credentials',
