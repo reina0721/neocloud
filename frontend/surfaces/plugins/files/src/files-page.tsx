@@ -1362,6 +1362,9 @@ export function FilesPage({
                 fileActions.download,
               ]
             : []),
+          ...(entry.kind === 'folder'
+            ? [{ ...fileActions.download, label: t('files.archive'), disabled: archiving }]
+            : []),
           ...(shortcut ? [] : [fileActions.share]),
         ],
       },

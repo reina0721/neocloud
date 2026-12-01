@@ -1,5 +1,5 @@
 'use client';
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDate, formatTimeOfDay, useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { DescriptionList } from '@neocloud/ui-adapter/description-list';
@@ -7,6 +7,7 @@ import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { CheckboxField } from '@neocloud/ui-adapter/form-field';
 import { Action } from '@neocloud/ui-adapter/action';
 import { IconAction } from '@neocloud/ui-adapter/icon-action';
+import { OverlayTriggerAction } from '@neocloud/ui-adapter/overlay-trigger';
 import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { useFeedback } from '@neocloud/ui-adapter/feedback-context';
 import { route, RouteLink, usePluginNavigation } from '@neocloud/plugin-framework/plugin';
@@ -31,18 +32,32 @@ import {
 import { useAdministration } from '../../../src/administration/context';
 import { AccountAdministrationActions } from './account-administration-actions';
 
+type AccessIntent = Readonly<{ user: DirectoryUser }> &
+  (
+    | Readonly<{ kind: 'roles'; roleIds: readonly string[]; roleNames: string }>
+    | Readonly<{ kind: 'status'; status: DirectoryUser['status'] }>
+  );
+
+type AccessFailure = Readonly<{
+  kind: AccessIntent['kind'];
+  version: number;
+  error: IdentityError;
+}>;
+
 function UserAccessActions({
   user,
   roles,
   access,
-  refresh,
   refreshing,
+  adoptUser,
+  denyDetail,
 }: Readonly<{
   user: DirectoryUser;
   roles: readonly DirectoryRole[];
   access: IdentityAccess;
-  refresh: () => void;
   refreshing: boolean;
+  adoptUser: (user: DirectoryUser) => void;
+  denyDetail: (error: IdentityError) => void;
 }>) {
   const { t } = useFrontendTranslation();
   const port = useIdentityPort();
@@ -51,75 +66,166 @@ function UserAccessActions({
     roleIds: readonly string[];
     version: number;
   }> | null>(null);
-  const [failure, setFailure] = useState<IdentityError | null>(null);
+  const [review, setReview] = useState<Readonly<{
+    intent: AccessIntent;
+    open: boolean;
+    attempt: number;
+  }> | null>(null);
+  const [failure, setFailure] = useState<AccessFailure | null>(null);
+  const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
   const [pending, setPending] = useState(false);
-  const busy = pending || refreshing;
+  const [reloading, setReloading] = useState(false);
+  const reloadRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => reloadRequest.current?.abort(), []);
+  const busy = pending || refreshing || reloading;
   const roleLabel = (id: string) =>
     ['administrator', 'operator', 'viewer'].includes(id)
       ? t(`identityProduct.roleNames.${id}`)
       : (roles.find((role) => role.id === id)?.name ?? id);
   const selected = draft?.roleIds ?? user.roleIds;
-  const dirty =
-    draft !== null &&
-    JSON.stringify([...selected].sort()) !== JSON.stringify([...user.roleIds].sort());
+  const dirty = draft !== null;
   const self = user.id === port.currentUserId();
   const canRoles =
     !self &&
     access.permissions.includes('users.roles') &&
     access.permissions.includes('roles.read');
   const canStatus = !self && access.permissions.includes('users.status');
+  const confirmation = review?.open ? review.intent : null;
+  const expectedVersion = confirmation?.user.version ?? draft?.version;
+  const conflict: AccessFailure | null =
+    failure?.error.reason === 'stale-version'
+      ? failure
+      : expectedVersion !== undefined && expectedVersion !== user.version
+        ? {
+            kind: confirmation?.kind ?? 'roles',
+            version: expectedVersion,
+            error: new IdentityError('conflict', 'stale-version'),
+          }
+        : null;
+  const actionFailure = conflict ?? failure;
+  const editsBlocked = busy || conflict !== null;
+  const statusNext = user.status === 'active' ? 'disabled' : 'active';
   useRegisterDirtySource({
     pageId: `users.detail.roles:${user.id}`,
     message: () => t('identityProduct.unsaved'),
     isDirty: () => dirty,
-    isSubmitting: () => pending,
+    isSubmitting: () => pending || reloading,
   });
-  async function mutate(kind: 'roles' | 'status') {
-    if (busy) return;
+  function openReview(intent: AccessIntent) {
+    if (busy || conflict || reloadRequest.current) return;
+    setFailure(null);
+    setReview((current) => ({ intent, open: true, attempt: (current?.attempt ?? 0) + 1 }));
+  }
+  function closeReview() {
+    setReview((current) => (current ? { ...current, open: false } : null));
+  }
+  function cancelReview() {
+    if (reloadRequest.current) {
+      reloadRequest.current.abort();
+      reloadRequest.current = null;
+      setReloading(false);
+    }
+    if (conflict) setFailure(conflict);
+    closeReview();
+  }
+  async function mutate() {
+    if (!confirmation || busy || conflict || reloadRequest.current)
+      throw conflict?.error ?? new IdentityError('unavailable');
+    if (confirmation.kind === 'roles' ? !canRoles : !canStatus || dirty)
+      throw new IdentityError('forbidden');
+    const { kind, user: target } = confirmation;
     setPending(true);
     setFailure(null);
     try {
-      if (kind === 'roles') await port.setRoles(user.id, draft?.version ?? user.version, selected);
-      else
-        await port.setStatus(
-          user.id,
-          user.version,
-          user.status === 'active' ? 'disabled' : 'active',
-        );
+      const saved =
+        confirmation.kind === 'roles'
+          ? await port.setRoles(target.id, target.version, confirmation.roleIds)
+          : await port.setStatus(target.id, target.version, confirmation.status);
+      adoptUser(saved);
       setDraft(null);
+      closeReview();
       const title = t(kind === 'roles' ? 'users.rolesSaved' : 'users.statusSaved');
       notify({ title, tone: 'success' });
     } catch (error) {
       const identityError =
         error instanceof IdentityError ? error : new IdentityError('unavailable');
-      setFailure(identityError);
+      setFailure({ kind, version: target.version, error: identityError });
       throw identityError;
     } finally {
       setPending(false);
     }
   }
-  const failureText = failure
-    ? t(`identityProduct.errors.${failure.code}`) +
-      (failure.reason ? `: ${t(`identityProduct.reasons.${failure.reason}`)}` : '')
-    : t('users.failure');
+  const canRecover = conflict && (conflict.kind === 'roles' ? canRoles : canStatus);
+  async function reload() {
+    if (!conflict || !canRecover || busy || reloadRequest.current) return;
+    const request = new AbortController();
+    reloadRequest.current = request;
+    setReloading(true);
+    setReloadFailure(null);
+    try {
+      const latest = await port.read(user.id, request.signal);
+      if (request.signal.aborted || reloadRequest.current !== request) return;
+      if (latest.version <= conflict.version || latest.version < user.version) {
+        setReloadFailure(new IdentityError('conflict', 'stale-version'));
+        return;
+      }
+      adoptUser(latest);
+      setDraft(null);
+      setFailure(null);
+      closeReview();
+    } catch (error) {
+      if (request.signal.aborted || reloadRequest.current !== request) return;
+      const issue = error instanceof IdentityError ? error : new IdentityError('unavailable');
+      if (issue.code === 'forbidden' || issue.code === 'not-found') denyDetail(issue);
+      else setReloadFailure(issue);
+    } finally {
+      if (reloadRequest.current === request) {
+        reloadRequest.current = null;
+        if (!request.signal.aborted) setReloading(false);
+      }
+    }
+  }
+  const recovery = canRecover ? (
+    <>
+      {reloadFailure?.reason === 'stale-version' ? (
+        <p role="alert" className="text-danger">
+          {t('users.recordStillOutdated')}
+        </p>
+      ) : (
+        <IdentityMutationError error={reloadFailure} />
+      )}
+      <div>
+        <Action
+          variant="secondary"
+          size="sm"
+          disabled={busy}
+          loading={reloading}
+          onPress={() => void reload()}
+        >
+          {t(conflict.kind === 'roles' ? 'users.replaceRoleDraft' : 'users.readLatestAccount')}
+        </Action>
+      </div>
+    </>
+  ) : null;
+  const feedback = (
+    <>
+      <IdentityMutationError error={actionFailure?.error ?? null} />
+      {recovery}
+    </>
+  );
+  const intent = review?.intent;
+  const statusReview = intent?.kind === 'status';
   return (
     <>
       <Section title={t('identityProduct.roles')} description={t('users.rolesDescription')}>
         <div className="grid gap-4 p-5">
-          <IdentityMutationError
-            error={failure}
-            reload={() => {
-              setDraft(null);
-              setFailure(null);
-              refresh();
-            }}
-          />
+          {!confirmation && actionFailure?.kind === 'roles' ? feedback : null}
           {self ? (
             <p className="text-sm text-ink-muted">{t('identityProduct.selfProtected')}</p>
           ) : !canRoles ? (
             <p className="text-sm text-ink-muted">{t('identityProduct.readonly')}</p>
           ) : null}
-          <fieldset className="grid gap-3" disabled={!canRoles || busy}>
+          <fieldset className="grid gap-3" disabled={!canRoles || editsBlocked}>
             <legend className="sr-only">{t('identityProduct.roles')}</legend>
             <div data-reveal-items className="grid gap-3 sm:grid-cols-3">
               {roles.map((role) => (
@@ -129,17 +235,21 @@ function UserAccessActions({
                   checked={selected.includes(role.id)}
                   disabled={
                     !canRoles ||
-                    busy ||
+                    editsBlocked ||
                     (!selected.includes(role.id) &&
                       role.permissions.some(
                         (permission) => !access.permissions.includes(permission),
                       ))
                   }
                   onCheckedChange={(checked) => {
+                    if (busy || conflict || reloadRequest.current) return;
                     const roleIds = checked
                       ? [...selected, role.id]
                       : selected.filter((id) => id !== role.id);
-                    setDraft({ roleIds, version: draft?.version ?? user.version });
+                    const sameRoles =
+                      roleIds.length === user.roleIds.length &&
+                      roleIds.every((id) => user.roleIds.includes(id));
+                    setDraft(sameRoles ? null : { roleIds, version: user.version });
                   }}
                 />
               ))}
@@ -147,28 +257,24 @@ function UserAccessActions({
           </fieldset>
           {canRoles ? (
             <div className="flex flex-wrap items-center gap-3">
-              <ConfirmDialog
-                triggerLabel={t('users.saveRoles')}
-                title={t('users.confirmRoles')}
-                description={t('users.rolesDescription')}
-                impact={
-                  <p>
-                    {t('users.rolesImpact', {
-                      email: user.email,
-                      roles: selected.map(roleLabel).join(' / '),
-                    })}
-                  </p>
+              <OverlayTriggerAction
+                disabled={!dirty || selected.length === 0 || editsBlocked}
+                onPress={() =>
+                  openReview({
+                    kind: 'roles',
+                    user,
+                    roleIds: selected,
+                    roleNames: selected.map(roleLabel).join(' / '),
+                  })
                 }
-                cancelLabel={t('identityProduct.cancel')}
-                confirmLabel={t('identityProduct.save')}
-                failureMessage={failureText}
-                confirmDisabled={!dirty || selected.length === 0 || busy}
-                onConfirm={() => mutate('roles')}
-              />
+              >
+                {t('users.saveRoles')}
+              </OverlayTriggerAction>
               <Action
                 variant="quiet"
-                disabled={busy || !draft}
+                disabled={!draft || editsBlocked}
                 onPress={() => {
+                  if (busy || conflict || reloadRequest.current) return;
                   setDraft(null);
                   setFailure(null);
                 }}
@@ -181,33 +287,18 @@ function UserAccessActions({
       </Section>
       <Section title={t('users.manageStatus')} description={t('users.statusDescription')}>
         <div className="grid gap-3 p-5">
+          {!confirmation && actionFailure?.kind === 'status' ? feedback : null}
           <StatusPill tone={user.status === 'active' ? 'success' : 'neutral'}>
             {t(`identityProduct.${user.status}`)}
           </StatusPill>
           {canStatus ? (
-            <ConfirmDialog
-              triggerLabel={t(user.status === 'active' ? 'users.disable' : 'users.enable')}
-              title={t('users.confirmStatus')}
-              description={t('users.confirmStatusDescription', { name: user.name })}
-              impact={
-                <p>
-                  {t('users.statusImpact', {
-                    email: user.email,
-                    status: t(
-                      user.status === 'active'
-                        ? 'identityProduct.disabled'
-                        : 'identityProduct.active',
-                    ),
-                  })}
-                </p>
-              }
-              tone={user.status === 'active' ? 'danger' : 'primary'}
-              cancelLabel={t('identityProduct.cancel')}
-              confirmLabel={t('identityProduct.save')}
-              failureMessage={failureText}
-              confirmDisabled={busy || dirty}
-              onConfirm={() => mutate('status')}
-            />
+            <OverlayTriggerAction
+              tone={statusNext === 'disabled' ? 'danger' : 'default'}
+              disabled={dirty || editsBlocked}
+              onPress={() => openReview({ kind: 'status', user, status: statusNext })}
+            >
+              {t(statusNext === 'disabled' ? 'users.disable' : 'users.enable')}
+            </OverlayTriggerAction>
           ) : (
             <p className="text-sm text-ink-muted">
               {t(self ? 'identityProduct.selfProtected' : 'identityProduct.readonly')}
@@ -218,6 +309,41 @@ function UserAccessActions({
           ) : null}
         </div>
       </Section>
+      <ConfirmDialog
+        key={review?.attempt ?? 0}
+        triggerLabel=""
+        title={t(statusReview ? 'users.confirmStatus' : 'users.confirmRoles')}
+        description={
+          statusReview
+            ? t('users.confirmStatusDescription', { name: intent.user.name })
+            : t('users.rolesDescription')
+        }
+        impact={
+          intent ? (
+            <div className="grid gap-3">
+              <p>
+                {statusReview
+                  ? t('users.statusImpact', {
+                      email: intent.user.email,
+                      status: t(`identityProduct.${intent.status}`),
+                    })
+                  : t('users.rolesImpact', { email: intent.user.email, roles: intent.roleNames })}
+              </p>
+              {confirmation ? feedback : null}
+            </div>
+          ) : null
+        }
+        tone={statusReview && intent.status === 'disabled' ? 'danger' : 'primary'}
+        cancelLabel={t('identityProduct.cancel')}
+        confirmLabel={t('identityProduct.save')}
+        failureMessage={t(conflict ? 'users.accountChanged' : 'users.failure')}
+        isOpen={confirmation !== null}
+        onOpenChange={(open) => {
+          if (!open) cancelReview();
+        }}
+        confirmDisabled={editsBlocked || (statusReview ? !canStatus || dirty : !canRoles)}
+        onConfirm={mutate}
+      />
     </>
   );
 }
@@ -232,7 +358,18 @@ export function UserDetailPage({
   const { navigate } = usePluginNavigation();
   const workbench = useWorkbenchPort();
   const preferences = usePreferencesPort<Preferences>().getSnapshot();
-  const query = useIdentityQuery(`users.detail:${id ?? ''}`, async (service) => {
+  const [refreshedUser, setRefreshedUser] = useState<Readonly<{
+    owner: string;
+    user: DirectoryUser;
+  }> | null>(null);
+  const [accessCheck, setAccessCheck] = useState(0);
+  const [deniedRead, setDeniedRead] = useState<Readonly<{
+    owner: string;
+    target: string;
+    accessCheck: number;
+    error: IdentityError;
+  }> | null>(null);
+  const query = useIdentityQuery(`users.detail:${id ?? ''}:${accessCheck}`, async (service) => {
     const { identifierSchema } = await import('../../../src/identity/model');
     const access = await service.access();
     if (!access.permissions.includes('users.read')) throw new IdentityError('forbidden');
@@ -241,7 +378,7 @@ export function UserDetailPage({
       service.read(id),
       access.permissions.includes('roles.read') ? service.roles() : [],
     ]);
-    return { user, access, roles };
+    return { user, access, roles, accessCheck };
   });
   const favoritePath = `/users/detail?id=${encodeURIComponent(id ?? '')}`;
   const isFavorite = useSyncExternalStore(
@@ -249,7 +386,23 @@ export function UserDetailPage({
     () => workbench.isFavorite(favoritePath),
     () => false,
   );
-  const data = query.data;
+  const queried = query.data;
+  // 显式读取被拒后，只接受用户重试发起的新取数结果。
+  const denial =
+    deniedRead?.owner === port.currentUserId() &&
+    deniedRead.target === id &&
+    (!queried || queried.accessCheck <= deniedRead.accessCheck)
+      ? deniedRead
+      : null;
+  const checkingDenial = denial && accessCheck > denial.accessCheck && query.loading;
+  const authorized = denial ? null : queried;
+  const data =
+    authorized &&
+    refreshedUser?.owner === authorized.access.user.id &&
+    refreshedUser.user.id === authorized.user.id &&
+    refreshedUser.user.version > authorized.user.version
+      ? { ...authorized, user: refreshedUser.user }
+      : authorized;
   const roleLabel = (roleId: string) =>
     ['administrator', 'operator', 'viewer'].includes(roleId)
       ? t(`identityProduct.roleNames.${roleId}`)
@@ -303,7 +456,10 @@ export function UserDetailPage({
       />
       <IdentityModeNotice mode={port.mode} />
       {query.error || !data ? (
-        <IdentityQueryState error={query.error} retry={query.reload} />
+        <IdentityQueryState
+          error={checkingDenial ? null : (query.error ?? denial?.error ?? null)}
+          retry={denial ? () => setAccessCheck((check) => check + 1) : query.reload}
+        />
       ) : (
         <>
           <Section title={t('users.details')}>
@@ -343,12 +499,21 @@ export function UserDetailPage({
             </div>
           </Section>
           <UserAccessActions
-            key={data.user.id}
+            key={`${data.access.user.id}:${data.user.id}`}
             user={data.user}
             roles={data.roles}
             access={data.access}
-            refresh={query.reload}
             refreshing={query.loading}
+            adoptUser={(user) => setRefreshedUser({ owner: data.access.user.id, user })}
+            denyDetail={(error) => {
+              setRefreshedUser(null);
+              setDeniedRead({
+                owner: data.access.user.id,
+                target: data.user.id,
+                accessCheck,
+                error,
+              });
+            }}
           />
           {administration && data.access.nativePermissions?.includes('iam:account:write') ? (
             <AccountAdministrationActions

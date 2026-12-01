@@ -94,6 +94,10 @@ export const pluginI18nResources = {
         saved: '用户已保存',
         statusSaved: '用户状态已更新',
         rolesSaved: '用户角色已更新',
+        accountChanged: '请读取最新用户记录，再确认操作。',
+        recordStillOutdated: '服务器暂未返回最新用户记录，请重新读取。',
+        readLatestAccount: '读取最新用户记录',
+        replaceRoleDraft: '读取最新用户记录并替换角色草稿',
         failure: '操作未完成，数据未被确认保存。请检查错误并重试。',
         noCreate: '你没有创建用户的权限。',
         noEdit: '你没有编辑用户的权限。',
@@ -209,6 +213,11 @@ export const pluginI18nResources = {
         saved: 'User saved',
         statusSaved: 'User status updated',
         rolesSaved: 'User roles updated',
+        accountChanged: 'Load the latest user record before confirming the action again.',
+        recordStillOutdated:
+          'The server did not return the latest user record. Try loading it again.',
+        readLatestAccount: 'Load the latest user record',
+        replaceRoleDraft: 'Load the latest user record and replace the role draft',
         failure:
           'The operation did not finish. Saving was not confirmed. Check the error and retry.',
         noCreate: 'You do not have permission to create users.',
