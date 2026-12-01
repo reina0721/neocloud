@@ -43,6 +43,7 @@ const zh = {
   noTransfers: '本页没有匹配的传输记录',
   transferResumeHint:
     '切换应用页面不会中断上传。刷新或重新登录后，请重新选择同内容文件以继续；浏览器关闭后不会在后台读取你的本地文件。',
+  transferRenameSourceHint: '在本地调整文件名后，重新添加此文件。',
   transferPhase: {
     external: '外部客户端传输中',
     waiting: '等待上传',
@@ -299,6 +300,7 @@ const en: typeof zh = {
   noTransfers: 'No matching transfers on this page',
   transferResumeHint:
     'Uploads continue across app pages. After refreshing or signing in again, select the same content to resume. Closing the browser does not grant background access to local files.',
+  transferRenameSourceHint: 'Rename the file locally, then add it to the queue again.',
   transferPhase: {
     external: 'External client transfer',
     waiting: 'Queued',

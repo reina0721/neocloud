@@ -122,6 +122,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
     }
   }
   function failureText(code: string) {
+    if (code === 'filename-restricted') return t('files.errors.filename-restricted');
     if (['staging', 'checksum', 'destination', 'storage'].includes(code))
       return t(`files.transferFailure.${code}`);
     return t(
@@ -315,6 +316,11 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                 <p role="alert" className="text-sm text-danger">
                   {failureText(item.failure)}
                 </p>
+              ) : null}
+              {item.failure === 'filename-restricted' &&
+              item.source === 'tus' &&
+              !item.replacementId ? (
+                <p className="text-xs text-ink-muted">{t('files.transferRenameSourceHint')}</p>
               ) : null}
               {item.phase === 'needs-source' ? (
                 <p className="text-xs text-ink-muted">{t('files.transferResumeHint')}</p>
