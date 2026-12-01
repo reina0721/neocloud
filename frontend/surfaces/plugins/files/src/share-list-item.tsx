@@ -9,8 +9,14 @@ import { sharePermissionPreset } from '../../../src/files/sharing';
 import { shareAudienceChoice } from './share-audience-choice';
 import { useFileTime } from './use-file-time';
 
-export type ShareListAction = 'copy' | 'details' | 'settings' | 'pause' | 'resume' | 'revoke';
-export type ShareListFeedback = Readonly<{ shareId: string; error: boolean; message: string }>;
+export type ShareReadAction = 'details' | 'settings';
+export type ShareListAction = ShareReadAction | 'copy' | 'pause' | 'resume' | 'revoke';
+export type ShareListFeedback = Readonly<{
+  shareId: string;
+  error: boolean;
+  message: string;
+  retry?: ShareReadAction;
+}>;
 const tones: Record<FileShare['status'], StatusTone> = {
   active: 'success',
   paused: 'warning',
@@ -29,7 +35,7 @@ export function ShareListItem({
   onAction,
 }: {
   share: FileShare;
-  opening: boolean;
+  opening: ShareReadAction | undefined;
   copying: boolean;
   feedback: ShareListFeedback | undefined;
   shareHref: string;
@@ -38,6 +44,7 @@ export function ShareListItem({
   const { t } = useFrontendTranslation();
   const time = useFileTime();
   const name = share.title || share.name || t('files.collaboration.unavailableName');
+  const retry = feedback?.retry;
   const canToggle = share.status !== 'revoked' && share.status !== 'expired';
   const primarySettings =
     share.status !== 'active' &&
@@ -45,7 +52,13 @@ export function ShareListItem({
     (share.status === 'expired' || share.enabled);
   const menuItems = [
     ...(share.status !== 'revoked' && !primarySettings
-      ? [{ id: 'settings', label: t('files.collaboration.settings'), disabled: opening }]
+      ? [
+          {
+            id: 'settings',
+            label: t('files.collaboration.settings'),
+            disabled: opening === 'settings',
+          },
+        ]
       : []),
     ...(canToggle && share.enabled ? [{ id: 'pause', label: t('files.collaboration.pause') }] : []),
     ...(share.status !== 'revoked'
@@ -126,7 +139,7 @@ export function ShareListItem({
             <Action
               variant="secondary"
               size="sm"
-              disabled={opening}
+              disabled={opening === 'settings'}
               onPress={() => onAction('settings', share)}
             >
               {t('files.collaboration.settings')}
@@ -151,16 +164,27 @@ export function ShareListItem({
       ) : null}
       {opening ? (
         <p role="status" className="mt-3 text-sm text-ink-muted">
-          {t('files.collaboration.openingSettings')}
+          {t(
+            opening === 'details'
+              ? 'files.collaboration.openingDetails'
+              : 'files.collaboration.openingSettings',
+          )}
         </p>
       ) : null}
       {feedback ? (
-        <p
-          className={`mt-3 text-sm ${feedback.error ? 'text-danger' : 'text-ink-muted'}`}
-          role={feedback.error ? 'alert' : 'status'}
-        >
-          {feedback.message}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p
+            className={`text-sm ${feedback.error ? 'text-danger' : 'text-ink-muted'}`}
+            role={feedback.error ? 'alert' : 'status'}
+          >
+            {feedback.message}
+          </p>
+          {retry ? (
+            <Action variant="quiet" size="sm" onPress={() => onAction(retry, share)}>
+              {t('files.retry')}
+            </Action>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );

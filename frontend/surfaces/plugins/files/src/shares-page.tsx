@@ -27,13 +27,26 @@ import {
 } from '../../../src/files/model';
 import { useFiles } from '../../../src/files/runtime';
 import { ShareDetailDrawer, ShareSettingsDialog } from './share-settings-dialog';
-import { ShareListItem, type ShareListAction, type ShareListFeedback } from './share-list-item';
+import {
+  ShareListItem,
+  type ShareListAction,
+  type ShareListFeedback,
+  type ShareReadAction,
+} from './share-list-item';
 import { ShareStateConfirmation, type ShareStateCommand } from './share-state-confirmation';
 import { readShareCatalogQuery, shareCatalogHref } from './share-catalog-query';
 import { FileLink } from './file-link';
 import { useSearchDraft } from './use-search-draft';
 
 const DirectLinksDialog = lazy(() => import('./direct-links-dialog'));
+
+type ShareViewScope = Readonly<{ port: FilesPort; key: string }>;
+type ShareOpening = Readonly<{
+  scope: ShareViewScope;
+  shareId: string;
+  action: ShareReadAction;
+  controller: AbortController;
+}>;
 
 export function MySharesPage() {
   const port = useFiles(),
@@ -45,6 +58,7 @@ export function MySharesPage() {
   const [search, setSearch, resetSearch] = useSearchDraft(params, query.search);
   const [revision, setRevision] = useState(0);
   const key = shareCatalogHref('', query) + ':' + revision + ':' + locale;
+  const shareScope = useMemo<ShareViewScope>(() => ({ port, key }), [port, key]);
   const [result, setResult] = useState<{
     port: FilesPort;
     key: string;
@@ -56,23 +70,39 @@ export function MySharesPage() {
   const listing = current?.listing,
     failure = current?.failure;
   const loading = !current;
-  const [feedback, setFeedback] = useState<ShareListFeedback>();
-  const [opening, setOpening] = useState<string>();
-  const editRequest = useRef<AbortController | null>(null);
+  const [feedback, setFeedback] = useState<ShareListFeedback & { scope: ShareViewScope }>();
+  const [opening, setOpening] = useState<ShareOpening>();
+  const readRequest = useRef<ShareOpening | null>(null);
+  const feedbackIntent = useRef(0);
   const copyPending = useRef(false);
   const [copying, setCopying] = useState(false);
   const [directLinks, setDirectLinks] = useState(false);
-  const [editing, setEditing] = useState<FileShare>(),
-    [detail, setDetail] = useState<FileShare>();
+  const [opened, setOpened] = useState<
+    Readonly<{
+      scope: ShareViewScope;
+      share: FileShare;
+      action: ShareReadAction;
+      refreshOnClose: boolean;
+    }>
+  >();
+  const dialog = !changingQuery && opened?.scope === shareScope ? opened : undefined;
   const [confirmation, setConfirmation] = useState<ShareStateCommand>();
   const errorText = (error: unknown) =>
     t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
   const cancelOpening = useCallback(() => {
-    editRequest.current?.abort();
-    editRequest.current = null;
+    readRequest.current?.controller.abort();
+    readRequest.current = null;
     setOpening(undefined);
   }, []);
-  useEffect(() => () => editRequest.current?.abort(), [port, key]);
+  useEffect(
+    () => () => {
+      const request = readRequest.current;
+      if (request?.scope !== shareScope) return;
+      readRequest.current = null;
+      request.controller.abort();
+    },
+    [shareScope],
+  );
   const refresh = () => {
     cancelOpening();
     setFeedback(undefined);
@@ -107,26 +137,29 @@ export function MySharesPage() {
   }, [port, query, key, t]);
 
   const act = (action: ShareListAction, share: FileShare) => {
-    cancelOpening();
-    if (action === 'details') {
-      setDetail(share);
+    const previousRequest = readRequest.current;
+    if (
+      previousRequest?.scope === shareScope &&
+      previousRequest.shareId === share.id &&
+      previousRequest.action === action
+    )
       return;
-    }
+    if (action === 'copy' && copyPending.current) return;
+    const intent = ++feedbackIntent.current;
+    cancelOpening();
     if (action === 'copy') {
-      if (copyPending.current) return;
       copyPending.current = true;
       setCopying(true);
       setFeedback(undefined);
+      const report = (message: string, error: boolean) => {
+        if (feedbackIntent.current === intent)
+          setFeedback({ scope: shareScope, shareId: share.id, error, message });
+      };
       void port
         .copyShareLink(share.token)
         .then(
-          () => setFeedback({ shareId: share.id, error: false, message: t('files.linkCopied') }),
-          (error: unknown) =>
-            setFeedback({
-              shareId: share.id,
-              error: true,
-              message: errorText(error),
-            }),
+          () => report(t('files.linkCopied'), false),
+          (error: unknown) => report(errorText(error), true),
         )
         .finally(() => {
           copyPending.current = false;
@@ -135,24 +168,40 @@ export function MySharesPage() {
       return;
     }
     setFeedback(undefined);
-    if (action === 'settings') {
+    if (action === 'details' || action === 'settings') {
       const controller = new AbortController();
-      editRequest.current = controller;
-      setOpening(share.id);
+      const request: ShareOpening = { scope: shareScope, shareId: share.id, action, controller };
+      readRequest.current = request;
+      setOpening(request);
       void port
         .readShare(share.id, controller.signal)
-        .then(
-          (value) => {
-            if (!controller.signal.aborted) setEditing(value);
-          },
-          (error: unknown) => {
-            if (!controller.signal.aborted)
-              setFeedback({ shareId: share.id, error: true, message: errorText(error) });
-          },
-        )
+        .then((value) => {
+          if (readRequest.current !== request || controller.signal.aborted) return;
+          if (value.id !== share.id || value.revision < share.revision)
+            throw new FilesError('unavailable');
+          setOpened({
+            scope: shareScope,
+            action,
+            share: value,
+            refreshOnClose:
+              value.revision !== share.revision ||
+              value.status !== share.status ||
+              value.name !== share.name,
+          });
+        })
+        .catch((error: unknown) => {
+          if (readRequest.current === request && !controller.signal.aborted)
+            setFeedback({
+              scope: shareScope,
+              shareId: share.id,
+              error: true,
+              message: errorText(error),
+              retry: action,
+            });
+        })
         .finally(() => {
-          if (editRequest.current === controller) {
-            editRequest.current = null;
+          if (readRequest.current === request) {
+            readRequest.current = null;
             setOpening(undefined);
           }
         });
@@ -166,6 +215,10 @@ export function MySharesPage() {
   };
   const hasFilters = Boolean(query.search || query.state);
   const outOfRange = Boolean(listing?.total && !listing.items.length && query.page > 1);
+  const closeDialog = () => {
+    setOpened(undefined);
+    if (dialog?.action === 'details' && dialog.refreshOnClose) refresh();
+  };
   return (
     <>
       {directLinks ? (
@@ -316,9 +369,17 @@ export function MySharesPage() {
                 <ShareListItem
                   key={share.id}
                   share={share}
-                  opening={opening === share.id}
+                  opening={
+                    opening?.scope === shareScope && opening.shareId === share.id
+                      ? opening.action
+                      : undefined
+                  }
                   copying={copying}
-                  feedback={feedback?.shareId === share.id ? feedback : undefined}
+                  feedback={
+                    feedback?.scope === shareScope && feedback.shareId === share.id
+                      ? feedback
+                      : undefined
+                  }
                   shareHref={port.shareLink(share.token)}
                   onAction={act}
                 />
@@ -350,17 +411,19 @@ export function MySharesPage() {
             </Action>
           </nav>
         ) : null}
-        {editing ? (
+        {dialog?.action === 'settings' ? (
           <ShareSettingsDialog
-            share={editing}
-            onClose={() => setEditing(undefined)}
+            share={dialog.share}
+            onClose={closeDialog}
             onSaved={() => {
-              setEditing(undefined);
+              setOpened(undefined);
               refresh();
             }}
           />
         ) : null}
-        {detail ? <ShareDetailDrawer share={detail} onClose={() => setDetail(undefined)} /> : null}
+        {dialog?.action === 'details' ? (
+          <ShareDetailDrawer share={dialog.share} onClose={closeDialog} />
+        ) : null}
         {confirmation ? (
           <ShareStateConfirmation
             key={confirmation.share.id}
