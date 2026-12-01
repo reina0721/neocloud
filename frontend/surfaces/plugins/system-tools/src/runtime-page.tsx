@@ -463,21 +463,46 @@ function SecurityEvents() {
   );
 }
 
+function RuntimeMaintenance() {
+  const { runtime } = useRequiredAdministration();
+  const { t, label } = useRuntimeText();
+  const { result, refresh } = useUpdateAccess(runtime);
+  const entry =
+    result && 'value' in result ? (updateEntry(result.value.kind) ?? 'native-update') : undefined;
+  return (
+    <Section
+      title={label('maintenance')}
+      {...(entry ? { description: label('maintenanceActions.' + entry + '.hint') } : {})}
+      contentInset
+    >
+      {!result ? (
+        <p role="status">{t('administration.loading')}</p>
+      ) : 'error' in result ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p role="alert">{label('maintenanceUnavailable')}</p>
+          <Action variant="quiet" size="sm" onPress={refresh}>
+            {t('administration.retry')}
+          </Action>
+        </div>
+      ) : entry === 'native-update' ? (
+        <Link className="text-sm font-medium text-brand underline" href="/system-tools/update">
+          {label('maintenanceActions.native-update.label')}
+        </Link>
+      ) : (
+        <a className="text-sm font-medium text-brand underline" href="/maintenance">
+          {label('maintenanceActions.' + entry + '.label')}
+        </a>
+      )}
+    </Section>
+  );
+}
+
 function RuntimeContent() {
   const port = useRequiredAdministration();
   const { t, label } = useRuntimeText();
   const access = useProductAccess();
   const [revision, setRevision] = useState(0);
   const [security, setSecurity] = useState(false);
-  const maintenance = useUpdateAccess(
-    port.runtime,
-    access.data?.nativePermissions?.includes('management:read') ?? false,
-  );
-  const maintenanceResult = maintenance.result;
-  const entry =
-    maintenanceResult && 'value' in maintenanceResult
-      ? updateEntry(maintenanceResult.value.kind)
-      : undefined;
   return (
     <Page>
       <PageHeader
@@ -488,13 +513,23 @@ function RuntimeContent() {
             variant="quiet"
             onPress={() => {
               setRevision((value) => value + 1);
-              maintenance.refresh();
+              access.reload();
             }}
           >
             {t('files.refresh')}
           </Action>
         }
       />
+      {access.error ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <p role="alert">
+            {label('accessUnavailable')} · {t('identityProduct.errors.' + access.error.code)}
+          </p>
+          <Action variant="quiet" size="sm" onPress={access.reload}>
+            {t('administration.retry')}
+          </Action>
+        </div>
+      ) : null}
       <p className="text-sm text-ink-muted">{label('snapshot')}</p>
       <div key={revision} className="space-y-6">
         <div className="grid gap-4 lg:grid-cols-2">
@@ -508,31 +543,8 @@ function RuntimeContent() {
         </Section>
         <Metrics />
         <Deployment />
-        {entry ? (
-          <Section
-            title={label('maintenance')}
-            description={label('maintenanceActions.' + entry + '.hint')}
-            contentInset
-          >
-            {entry === 'native-update' ? (
-              <Link
-                className="text-sm font-medium text-brand underline"
-                href="/system-tools/update"
-              >
-                {label('maintenanceActions.' + entry + '.label')}
-              </Link>
-            ) : (
-              <a className="text-sm font-medium text-brand underline" href="/maintenance">
-                {label('maintenanceActions.' + entry + '.label')}
-              </a>
-            )}
-          </Section>
-        ) : maintenanceResult && 'error' in maintenanceResult ? (
-          <Section title={label('maintenance')} contentInset>
-            <p role="status" className="text-sm text-ink-muted">
-              {label('maintenanceUnavailable')}
-            </p>
-          </Section>
+        {access.data?.nativePermissions?.includes('management:read') ? (
+          <RuntimeMaintenance key={access.accountId} />
         ) : null}
         {access.data?.nativePermissions?.includes('auth:audit:read') ? (
           <Section title={label('security')} description={label('securityHint')} contentInset>

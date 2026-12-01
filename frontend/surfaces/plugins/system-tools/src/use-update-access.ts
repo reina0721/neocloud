@@ -11,10 +11,7 @@ import { useCatalogRequest } from './use-catalog-request';
 
 type UpdateAccess = { kind: 'available'; status: NativeUpdateStatus } | { kind: MaintenanceAccess };
 
-export function useUpdateAccess(
-  runtime: Pick<RuntimePort, 'nativeUpdate' | 'maintenanceAccess'>,
-  enabled = true,
-) {
+export function useUpdateAccess(runtime: Pick<RuntimePort, 'nativeUpdate' | 'maintenanceAccess'>) {
   const readAccess = useCallback(
     async (signal: AbortSignal): Promise<UpdateAccess> => {
       const native = await runtime.nativeUpdate(signal);
@@ -24,7 +21,7 @@ export function useUpdateAccess(
     },
     [runtime],
   );
-  return useCatalogRequest(readAccess, enabled);
+  return useCatalogRequest(readAccess);
 }
 
 export function updateEntry(

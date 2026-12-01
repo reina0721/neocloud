@@ -4,10 +4,11 @@ export const runtimeMessages = {
       systemRuntime: {
         title: '服务运行状态',
         maintenance: '系统维护',
+        accessUnavailable: '无法核对维护和安全事件的访问权限',
         maintenanceUnavailable: '暂时无法读取网页维护状态。',
         maintenanceActions: {
           'native-update': {
-            hint: '在系统更新页查看版本和更新进度。',
+            hint: '在系统更新页查看版本和此实例可用的维护方式。',
             label: '打开系统更新',
           },
           'public-upgrade-request': {
@@ -136,10 +137,11 @@ export const runtimeMessages = {
       systemRuntime: {
         title: 'Service status',
         maintenance: 'System maintenance',
+        accessUnavailable: 'Could not check access to maintenance and security events',
         maintenanceUnavailable: 'Web maintenance status is temporarily unavailable.',
         maintenanceActions: {
           'native-update': {
-            hint: 'View versions and update progress on the System Update page.',
+            hint: 'See the running version and available maintenance options on the System Update page.',
             label: 'Open System Update',
           },
           'public-upgrade-request': {
