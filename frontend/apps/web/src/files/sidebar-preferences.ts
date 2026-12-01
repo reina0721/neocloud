@@ -31,8 +31,10 @@ export function createFileSidebarPreferences(account: string | null, assertCurre
     },
     saveSidebarPreferences(input: FileSidebarPreferences) {
       assertCurrent();
+      const preferences = fileSidebarPreferencesSchema.safeParse(input);
+      if (!preferences.success) throw new FilesError('invalid', { cause: preferences.error });
       try {
-        localStorage.setItem(key, JSON.stringify(fileSidebarPreferencesSchema.parse(input)));
+        localStorage.setItem(key, JSON.stringify(preferences.data));
       } catch (error) {
         throw new FilesError('unavailable', { cause: error });
       }

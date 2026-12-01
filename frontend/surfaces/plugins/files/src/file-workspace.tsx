@@ -92,6 +92,11 @@ const Transfers = lazy(() =>
 const DirectoryTree = lazy(() =>
   import('./directory-tree').then((module) => ({ default: module.DirectoryTree })),
 );
+type SidebarPreferenceState = {
+  preferences: FileSidebarPreferences;
+  warning?: 'readFailed' | 'saveFailed' | { error: unknown };
+};
+
 export function FileWorkspace({
   pathname,
   query,
@@ -117,16 +122,17 @@ export function FileWorkspace({
   const [trashRetention, setTrashRetention] = useState(false);
   const [storage, setStorage] = useState<FileListing>(),
     [storageFailure, setStorageFailure] = useState(''),
-    [notice, setNotice] = useState(''),
-    [sidebarPreference] = useState(() => {
-      try {
-        return { preferences: port.loadSidebarPreferences(), failed: false };
-      } catch {
-        return { preferences: defaultFileSidebarPreferences, failed: true };
-      }
-    }),
-    [sidebarSettings, setSidebarSettings] = useState(sidebarPreference.preferences),
     [tray, setTray] = useState<string | null>(null);
+  const [sidebar, setSidebar] = useState<SidebarPreferenceState>(() => {
+    try {
+      return { preferences: port.loadSidebarPreferences() };
+    } catch (error) {
+      if (error instanceof FilesError && error.code === 'canceled')
+        return { preferences: defaultFileSidebarPreferences };
+      return { preferences: defaultFileSidebarPreferences, warning: 'readFailed' };
+    }
+  });
+  const sidebarSettings = sidebar.preferences;
   const [create, setCreate] = useState<{
     action: CreateAction;
     candidates?: readonly UploadCandidate[];
@@ -217,6 +223,12 @@ export function FileWorkspace({
       t('files.errors.' + (error instanceof FilesError ? error.code : 'unavailable')),
     [t],
   );
+  const sidebarNotice =
+    typeof sidebar.warning === 'string'
+      ? t(`files.workspace.${sidebar.warning}`)
+      : sidebar.warning
+        ? errorText(sidebar.warning.error)
+        : '';
   const scope = pathname + JSON.stringify(query);
   const [search, setSearch, resetSearch] = useSearchDraft(
     scope,
@@ -328,9 +340,14 @@ export function FileWorkspace({
   function saveSidebar(next: FileSidebarPreferences) {
     try {
       port.saveSidebarPreferences(next);
-      setSidebarSettings(next);
-    } catch {
-      setNotice(t('files.workspace.readFailed'));
+      setSidebar({ preferences: next });
+    } catch (error) {
+      if (error instanceof FilesError && error.code === 'canceled') return;
+      if (error instanceof FilesError && error.code === 'unavailable') {
+        setSidebar({ preferences: next, warning: 'saveFailed' });
+      } else {
+        setSidebar((current) => ({ ...current, warning: { error } }));
+      }
     }
   }
   const renderNavigation = (close: () => void, rail: boolean, mobile: boolean) => (
@@ -746,9 +763,9 @@ export function FileWorkspace({
               account={<FileAccountTools />}
             />
           </div>
-          {notice || sidebarPreference.failed ? (
+          {sidebarNotice ? (
             <p role="status" className="px-4 py-2 text-sm">
-              {notice || t('files.workspace.readFailed')}
+              {sidebarNotice}
             </p>
           ) : null}
           <div
