@@ -3,8 +3,9 @@ import { useCallback, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
-import { SelectField, CheckboxField, TextField } from '@neocloud/ui-adapter/form-field';
+import { SelectField, CheckboxField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { useIdentityPort, defaultUserQuery } from '@neocloud/surface/identity/runtime';
 import { useRequiredAdministration } from '../../../src/administration/context';
 import { useRemote, RemoteRegion } from '../../../src/administration/resource-state';
@@ -126,10 +127,11 @@ export function AssignmentPage() {
         title={t('administration.assignment')}
         description={t('administration.description')}
       />
-      <TextField
+      <SearchBox
         label={t('identityProduct.search')}
+        placeholder={t('identityProduct.search')}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onValueChange={setQuery}
       />
       <RemoteRegion {...users}>
         <SelectField

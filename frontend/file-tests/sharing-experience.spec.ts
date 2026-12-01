@@ -237,11 +237,11 @@ test('手机分享与详情可达，登录范围真正拒绝匿名访问', async
   await denyClipboard(page);
   await detail.getByRole('button', { name: '复制链接', exact: true }).click();
   await expect(detail.getByRole('alert')).toHaveText(manualCopyHint);
-  await expect(detail.getByRole('link', { name: '以访客身份预览' })).toHaveAttribute('href', link!);
+  await expect(detail.getByRole('link', { name: '打开分享链接' })).toHaveAttribute('href', link!);
   await detail.getByRole('button', { name: '关闭', exact: true }).click();
   await card.getByRole('button', { name: '复制链接', exact: true }).click();
   await expect(card.getByRole('alert')).toHaveText(manualCopyHint);
-  await expect(card.getByRole('link', { name: '以访客身份预览' })).toHaveAttribute('href', link!);
+  await expect(card.getByRole('link', { name: '打开分享链接' })).toHaveAttribute('href', link!);
 });
 
 test('共享表单页脚使用真实提交语义，外部操作结束前不能提前关闭', async ({ page }) => {

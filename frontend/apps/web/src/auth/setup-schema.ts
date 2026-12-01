@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { accountDisplayNameSchema } from '@neocloud/surface/identity';
 
 export type SetupValues = { name: string; email: string; password: string; setupToken: string };
 
@@ -19,10 +20,7 @@ export const setupPolicySchema = z
 
 export function createSetupSchema(policy: SetupPasswordPolicy) {
   return z.object({
-    name: z
-      .string()
-      .trim()
-      .refine((value) => value.length > 0 && Array.from(value).length <= 128),
+    name: accountDisplayNameSchema,
     email: z
       .string()
       .trim()

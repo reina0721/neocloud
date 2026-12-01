@@ -115,7 +115,7 @@ test('拥有者创建预设、修改标题密码有效期、详情、暂停恢�
   await page.getByLabel('搜索标题或原文件名', { exact: true }).fill('设置已保存-' + f.suffix);
   await page.getByRole('button', { name: '搜索', exact: true }).click();
   await expect(page.locator('[data-share-id]')).toHaveCount(1);
-  await expect(owned.getByRole('link', { name: '以访客身份预览', exact: true })).toHaveAttribute(
+  await expect(owned.getByRole('link', { name: '打开分享链接', exact: true })).toHaveAttribute(
     'href',
     f.url,
   );

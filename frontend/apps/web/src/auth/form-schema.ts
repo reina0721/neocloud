@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { iamUsernameSchema } from '@neocloud/surface/identity';
+import { accountDisplayNameSchema, iamUsernameSchema } from '@neocloud/surface/identity';
 
 export type AuthFormValues = {
   name: string;
@@ -11,7 +11,7 @@ export function createAuthSchema(register: boolean, acceptsUsername: boolean) {
   const email = z.email().max(254);
   return z
     .object({
-      name: register ? z.string().trim().min(1).max(80) : z.string(),
+      name: register ? accountDisplayNameSchema : z.string(),
       email: z
         .string()
         .trim()

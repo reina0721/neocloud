@@ -1,5 +1,5 @@
 'use client';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { useFileTime } from './use-file-time';
 import { DescriptionList } from '@neocloud/ui-adapter/description-list';
@@ -211,6 +211,7 @@ export function ShareDetailDrawer({
   const port = useFiles(),
     { t } = useFrontendTranslation();
   const time = useFileTime();
+  const openLinkHintId = useId();
   const [copied, setCopied] = useState(false);
   const [failure, setFailure] = useState('');
   return (
@@ -273,6 +274,9 @@ export function ShareDetailDrawer({
       ) : null}
       {share.status === 'active' ? (
         <div className="mt-6 flex flex-wrap items-center gap-3">
+          <p id={openLinkHintId} className="basis-full text-sm leading-6 text-ink-muted">
+            {t('files.collaboration.openShareLinkHint')}
+          </p>
           <Action
             onPress={() => {
               setFailure('');
@@ -294,8 +298,9 @@ export function ShareDetailDrawer({
             href={port.shareLink(share.token)}
             target="_blank"
             rel="noopener noreferrer"
+            aria-describedby={openLinkHintId}
           >
-            {t('files.collaboration.visitorPreview')}
+            {t('files.collaboration.openShareLink')}
           </a>
         </div>
       ) : null}

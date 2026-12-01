@@ -2,7 +2,6 @@ export const zhCollaboration = {
   links: '分享链接',
   shareFile: '选择文件分享',
   searchShares: '搜索分享',
-  previewShort: '预览',
   openDetails: '查看 {{name}} 的分享详情',
   actionsFor: '{{name}} 的分享操作',
   loadingShares: '正在读取分享',
@@ -71,7 +70,9 @@ export const zhCollaboration = {
   state: '当前状态',
   created: '创建时间',
   noPassword: '未设置密码',
-  visitorPreview: '以访客身份预览',
+  openShareLink: '打开分享链接',
+  openShareLinkHint:
+    '分享页按该站点当前的登录身份显示权限。要核对匿名访问，请复制链接，在未登录 NeoCloud 的窗口中打开。',
   passwordAction: '访问密码操作',
   passwordActions: { keep: '保留现有密码', set: '设置或更换密码', remove: '移除访问密码' },
   invalidateHint: '保存设置会使旧访问凭据和未完成上传失效。已经保存的文件会保留。',
@@ -112,7 +113,6 @@ export const enCollaboration = {
   links: 'Share links',
   shareFile: 'Choose a file to share',
   searchShares: 'Search shares',
-  previewShort: 'Preview',
   openDetails: 'View share details for {{name}}',
   actionsFor: 'Share actions for {{name}}',
   loadingShares: 'Loading shares',
@@ -192,7 +192,9 @@ export const enCollaboration = {
   state: 'Current status',
   created: 'Created',
   noPassword: 'No access password',
-  visitorPreview: 'Preview as visitor',
+  openShareLink: 'Open share link',
+  openShareLinkHint:
+    'Access depends on who is signed in on the share site. To check anonymous access, copy the link and open it in a window where you’re signed out of NeoCloud.',
   passwordAction: 'Access password action',
   passwordActions: {
     keep: 'Keep existing password',

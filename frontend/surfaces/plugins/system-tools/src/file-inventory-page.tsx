@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useState, useSyncExternalStore } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { formatInstant } from '@neocloud/i18n/format';
 import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
@@ -9,6 +9,7 @@ import { DataTable } from '@neocloud/ui-adapter/data-display';
 import { CheckboxField, SelectField, TextField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { Panel } from '@neocloud/ui-adapter/panel';
+import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { formatFileBytes } from '../../../src/files/format';
 import {
   inventoryKinds,
@@ -110,6 +111,7 @@ export function FileInventoryPage() {
   const { t, locale } = useFrontendTranslation();
   const labels = locale.startsWith('zh') ? zh : en;
   const title = t('systemTools.nav.files');
+  const filterFormId = useId();
   const preferences = usePreferencesPort<Preferences>();
   const region = useSyncExternalStore(
     preferences.subscribe,
@@ -242,24 +244,37 @@ export function FileInventoryPage() {
           title={labels.filter}
           description={labels.filterHint}
           cancelLabel={t('files.cancel')}
-          confirmLabel={labels.apply}
+          footerAction={
+            <Action type="submit" form={filterFormId}>
+              {labels.apply}
+            </Action>
+          }
           onOpenChange={(open) => {
             if (!open) setDraft(undefined);
           }}
-          onConfirm={() => setQuery({ ...draft, page: 1 })}
         >
-          <div className="min-w-0 space-y-4">
+          <form
+            id={filterFormId}
+            className="min-w-0 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setQuery({ ...draft, page: 1 });
+              setDraft(undefined);
+            }}
+          >
             <TextField
               label={labels.owner}
               value={draft.ownerId}
               maxLength={128}
               onChange={(event) => setDraft({ ...draft, ownerId: event.target.value })}
             />
-            <TextField
+            <SearchBox
               label={labels.filterName}
+              placeholder={labels.filterName}
+              submitLabel={labels.filterName}
               value={draft.name}
               maxLength={255}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              onValueChange={(name) => setDraft({ ...draft, name })}
             />
             <SelectField
               label={labels.type}
@@ -305,7 +320,7 @@ export function FileInventoryPage() {
             >
               {labels.reset}
             </Action>
-          </div>
+          </form>
         </DialogSurface>
       ) : null}
       {entry ? (

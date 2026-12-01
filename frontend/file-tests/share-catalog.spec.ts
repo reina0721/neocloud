@@ -137,7 +137,7 @@ test('分享列表按状态组织动作，复制失败保留记录，暂停与�
   await expect(expired.getByRole('button', { name: '修改分享设置', exact: true })).toBeVisible();
   await expect(revoked.getByRole('button', { name: /分享操作$/ })).toHaveCount(0);
   await expect(revoked.getByRole('link')).toHaveCount(0);
-  const preview = active.getByRole('link', { name: '以访客身份预览', exact: true });
+  const preview = active.getByRole('link', { name: '打开分享链接', exact: true });
   await expect(preview).toHaveAttribute(
     'href',
     new URL('/share#token=' + f.shares[0].token, page.url()).href,
@@ -157,7 +157,7 @@ test('分享列表按状态组织动作，复制失败保留记录，暂停与�
   await expect(paused).toBeVisible();
   const visitorHref = await preview.getAttribute('href');
   const drawer = await details(page, active);
-  await expect(drawer.getByRole('link', { name: '以访客身份预览', exact: true })).toHaveAttribute(
+  await expect(drawer.getByRole('link', { name: '打开分享链接', exact: true })).toHaveAttribute(
     'href',
     visitorHref,
   );

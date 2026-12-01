@@ -25,14 +25,14 @@ export function ShareListItem({
   opening,
   copying,
   feedback,
-  visitorHref,
+  shareHref,
   onAction,
 }: {
   share: FileShare;
   opening: boolean;
   copying: boolean;
   feedback: ShareListFeedback | undefined;
-  visitorHref: string;
+  shareHref: string;
   onAction: (action: ShareListAction, share: FileShare) => void;
 }) {
   const { t } = useFrontendTranslation();
@@ -109,12 +109,11 @@ export function ShareListItem({
               </Action>
               <a
                 className="inline-flex min-h-control-sm items-center rounded-action px-3 text-sm font-medium text-brand outline-none hover:bg-brand/8 focus-visible:ring-2 focus-visible:ring-focus-ring"
-                href={visitorHref}
+                href={shareHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label={t('files.collaboration.visitorPreview')}
               >
-                {t('files.collaboration.previewShort')}
+                {t('files.collaboration.openShareLink')}
               </a>
             </>
           ) : share.status !== 'revoked' && !share.enabled && canToggle ? (

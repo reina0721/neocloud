@@ -47,7 +47,7 @@ it('does not accept credentials or undeclared fields in public user responses', 
   expect(() => parseIdentity(userSchema, { ...user, version: 0 })).toThrow();
 });
 
-it('accepts existing IAM usernames in responses while account writes require email', () => {
+it('accepts existing IAM usernames in reads and updates while creation requires email', () => {
   const existing = {
     id: 'owner-one',
     name: 'Owner',
@@ -75,5 +75,5 @@ it('accepts existing IAM usernames in responses while account writes require ema
       email: existing.email,
       version: existing.version,
     }).success,
-  ).toBe(false);
+  ).toBe(true);
 });

@@ -31,6 +31,11 @@ export const pluginI18nResources = {
         replacePolicyDraft: '读取最新策略并替换草稿',
         policyStillOutdated: '服务器暂未返回最新策略，请重新读取。',
         readonly: '你可以查看策略，但没有修改权限。',
+        catalogForbidden: '当前账号没有角色目录读取权限。此处显示已保存的默认角色。',
+        catalogUnavailable: '暂时无法读取角色目录。此处显示已保存的默认角色。',
+        catalogRoleRequired: '请先通过角色目录选定默认角色，再开放注册。',
+        hiddenRoleDraft: '角色更改已保留。恢复已保存值或重新读取角色目录后再保存。',
+        statusOnlyImpact: '将{{status}}，沿用已保存的默认角色「{{role}}」。',
         invalid: '请选择有效的默认角色。',
         permissions: '所选角色的权限',
         noPermissions: '该角色没有授予权限。',
@@ -136,6 +141,15 @@ export const pluginI18nResources = {
         replacePolicyDraft: 'Load the latest policy and replace the draft',
         policyStillOutdated: 'The server did not return the latest policy. Try loading it again.',
         readonly: 'You can view this policy but do not have permission to change it.',
+        catalogForbidden:
+          'Your account cannot read the role directory. The saved default role is shown here.',
+        catalogUnavailable:
+          'The role directory is temporarily unavailable. The saved default role is shown here.',
+        catalogRoleRequired:
+          'Choose a default role from the role directory before opening registration.',
+        hiddenRoleDraft:
+          'Your role changes are preserved. Restore saved values or reload the role directory before saving.',
+        statusOnlyImpact: '{{status}}. Keep the saved default role “{{role}}”.',
         invalid: 'Select a valid default role.',
         permissions: 'Selected role permissions',
         noPermissions: 'This role grants no permissions.',

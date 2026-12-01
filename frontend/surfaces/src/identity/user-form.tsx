@@ -66,11 +66,13 @@ export function UserForm({
   const allowed = access.permissions.includes(
     mode === 'create' ? 'users.create' : mode === 'profile' ? 'account.update' : 'users.update',
   );
+  const existingUsername =
+    mode !== 'create' && baseline && !baseline.email.includes('@') ? baseline.email : undefined;
   const form = useFoundationForm<CreateUserInput>({
     schema: async () =>
       mode === 'create'
         ? (await import('./model')).createUserSchema
-        : (await import('./form-schema')).profileEditorSchema,
+        : (await import('./form-schema')).createProfileEditorSchema(existingUsername),
     defaultValues: defaults,
     interaction: allowed ? 'editable' : 'readonly',
     focusFirstError: preferences.getSnapshot().actionPreferences.focusFirstError,
@@ -163,7 +165,11 @@ export function UserForm({
   const emailError = failure?.fields.some((issue) => issue.field === 'email')
     ? t('identityProduct.reasons.duplicate-email')
     : form.hasError('email')
-      ? t('identityProduct.invalidEmail')
+      ? t(
+          existingUsername
+            ? 'identityProduct.existingUsernameHint'
+            : 'identityProduct.invalidEmail',
+        )
       : undefined;
   const resetAction = (
     <Action
@@ -241,7 +247,7 @@ export function UserForm({
                 field.ref(instance);
               }}
               disabled={busy || !allowed}
-              {...(form.hasError('name') ? { error: t('identityProduct.invalidName') } : {})}
+              {...(form.hasError('name') ? { error: t('identityProduct.invalidAccountName') } : {})}
               onChange={(event) => {
                 change();
                 field.onChange(event.target.value);
@@ -252,16 +258,22 @@ export function UserForm({
         <FoundationControlledField form={form} name="email">
           {(field) => (
             <TextField
-              label={t('identityProduct.email')}
+              label={t(
+                existingUsername ? 'identityProduct.loginIdentifier' : 'identityProduct.email',
+              )}
               name={field.name}
-              purpose="email"
+              purpose={existingUsername ? 'text' : 'email'}
               value={field.value}
               onBlur={field.onBlur}
               ref={(instance) => {
                 field.ref(instance);
               }}
               disabled={busy || !allowed}
-              {...(emailError ? { error: emailError } : {})}
+              {...(emailError
+                ? { error: emailError }
+                : existingUsername
+                  ? { hint: t('identityProduct.existingUsernameHint') }
+                  : {})}
               onChange={(event) => {
                 change();
                 field.onChange(event.target.value);

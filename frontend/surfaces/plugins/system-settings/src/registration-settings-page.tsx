@@ -2,7 +2,7 @@
 import { formatDate } from '@neocloud/i18n';
 import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
 import type { Preferences } from '@neocloud/surface/preferences-model';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   FoundationForm,
   FoundationControlledField,
@@ -13,6 +13,7 @@ import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { FormActions } from '@neocloud/surface-foundation/form-actions';
 import { SelectField, SwitchField, type SelectOption } from '@neocloud/ui-adapter/form-field';
 import { Action } from '@neocloud/ui-adapter/action';
+import { DescriptionList } from '@neocloud/ui-adapter/description-list';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { ConfirmDialog } from '@neocloud/ui-adapter/overlays';
 import { useFeedback } from '@neocloud/ui-adapter/feedback-context';
@@ -21,7 +22,9 @@ import {
   IdentityError,
   useIdentityPort,
   type RegistrationConfiguration,
+  type RegistrationSettings,
   type RegistrationSettingsInput,
+  type IdentityPort,
 } from '@neocloud/surface/identity/runtime';
 import { useIdentityQuery } from '../../../src/identity/use-query';
 import { SettingsSections } from './settings-sections';
@@ -32,37 +35,139 @@ import {
   IdentityMutationError,
 } from '../../../src/identity/query-state';
 
-function SettingsForm({
-  configuration,
-  allowed,
+type RegistrationCatalog =
+  | { kind: 'ready'; roleOptions: RegistrationConfiguration['roleOptions'] }
+  | { kind: 'forbidden' }
+  | { kind: 'unavailable'; error: IdentityError };
+
+type RegistrationSnapshot = Readonly<{
+  settings: RegistrationSettings;
+  catalog: RegistrationCatalog;
+}>;
+
+async function readRegistrationSnapshot(
+  port: Pick<IdentityPort, 'registrationSettings' | 'registrationConfiguration'>,
+  canReadRoles: boolean,
+): Promise<RegistrationSnapshot> {
+  if (!canReadRoles)
+    return { settings: await port.registrationSettings(), catalog: { kind: 'forbidden' } };
+  try {
+    const { settings, roleOptions } = await port.registrationConfiguration();
+    return { settings, catalog: { kind: 'ready', roleOptions } };
+  } catch (error) {
+    const issue = error instanceof IdentityError ? error : new IdentityError('unavailable');
+    if (issue.code === 'unauthenticated') throw issue;
+    return {
+      settings: await port.registrationSettings(),
+      catalog:
+        issue.code === 'forbidden' ? { kind: 'forbidden' } : { kind: 'unavailable', error: issue },
+    };
+  }
+}
+
+function UnavailableCatalog({
+  roleId,
+  catalog,
+  refreshing,
+  busy,
+  retry,
 }: Readonly<{
-  configuration: RegistrationConfiguration;
+  roleId: string;
+  catalog: Exclude<RegistrationCatalog, { kind: 'ready' }>;
+  refreshing: boolean;
+  busy: boolean;
+  retry: () => void;
+}>) {
+  const { t } = useFrontendTranslation();
+  return (
+    <div className="grid max-w-xl gap-3">
+      <p className="text-sm text-ink-muted">
+        {t(
+          catalog.kind === 'forbidden'
+            ? 'systemSettings.catalogForbidden'
+            : 'systemSettings.catalogUnavailable',
+        )}
+      </p>
+      <DescriptionList
+        label={t('systemSettings.title')}
+        columns={1}
+        items={[
+          {
+            id: 'default-role',
+            term: t('systemSettings.role'),
+            description: roleId || t('systemSettings.unsetRole'),
+          },
+        ]}
+      />
+      {catalog.kind === 'unavailable' ? (
+        <IdentityMutationError
+          error={catalog.error}
+          recovery={
+            <Action
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              loading={refreshing}
+              onPress={retry}
+            >
+              {t('identityProduct.retry')}
+            </Action>
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SettingsForm({
+  snapshot,
+  allowed,
+  canReadRoles,
+  refreshing,
+  retry,
+}: Readonly<{
+  snapshot: RegistrationSnapshot;
   allowed: boolean;
+  canReadRoles: boolean;
+  refreshing: boolean;
+  retry: () => void;
 }>) {
   const { t, locale } = useFrontendTranslation();
   const region = usePreferencesPort<Preferences>().getSnapshot().localeRegion;
   const port = useIdentityPort();
   const { notify } = useFeedback();
-  const { settings } = configuration;
+  const { settings } = snapshot;
   const [baseline, setBaseline] = useState(settings);
   const [reloaded, setReloaded] = useState<{
-    previous: RegistrationConfiguration;
-    current: RegistrationConfiguration;
+    previous: RegistrationSnapshot;
+    current: RegistrationSnapshot;
   } | null>(null);
-  const { roleOptions } = reloaded?.previous === configuration ? reloaded.current : configuration;
+  const { catalog } = reloaded?.previous === snapshot ? reloaded.current : snapshot;
+  const roleOptions = catalog.kind === 'ready' ? catalog.roleOptions : null;
+  const saved = settings.version > baseline.version ? settings : baseline;
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<IdentityError | null>(null);
   const [reloadFailure, setReloadFailure] = useState<IdentityError | null>(null);
   const reloadRequest = useRef<symbol | null>(null);
+  const accessScope = useRef<symbol | null>(null);
   const [invalidRole, setInvalidRole] = useState(false);
   const [confirmation, setConfirmation] = useState<RegistrationSettingsInput | null>(null);
   const [reviewAttempt, setReviewAttempt] = useState(0);
-  useEffect(
-    () => () => {
+  const directoryAllowed = canReadRoles && snapshot.catalog.kind !== 'forbidden';
+  const [previousAccess, setPreviousAccess] = useState({ allowed, directoryAllowed });
+  if (previousAccess.allowed !== allowed || previousAccess.directoryAllowed !== directoryAllowed) {
+    setPreviousAccess({ allowed, directoryAllowed });
+    setConfirmation(null);
+    setPending(false);
+  }
+  useLayoutEffect(() => {
+    accessScope.current = allowed ? Symbol() : null;
+    return () => {
+      accessScope.current = null;
       reloadRequest.current = null;
-    },
-    [],
-  );
+    };
+  }, [allowed, directoryAllowed, port]);
+  const busy = pending || refreshing;
   const form = useFoundationForm<RegistrationSettingsInput>({
     schema: () =>
       import('../../../src/identity/model').then(
@@ -82,7 +187,7 @@ function SettingsForm({
   });
   const options: SelectOption[] = [
     { value: '', label: t('systemSettings.unsetRole') },
-    ...roleOptions.map((role) => ({
+    ...(roleOptions ?? []).map((role) => ({
       value: role.id,
       label:
         port.mode === 'mock' && ['administrator', 'operator', 'viewer'].includes(role.id)
@@ -92,38 +197,47 @@ function SettingsForm({
       ...(role.reason ? { description: t(`systemSettings.roleReasons.${role.reason}`) } : {}),
     })),
   ];
-  if (baseline.defaultRoleId && !roleOptions.some((role) => role.id === baseline.defaultRoleId))
+  if (
+    roleOptions &&
+    baseline.defaultRoleId &&
+    !roleOptions.some((role) => role.id === baseline.defaultRoleId)
+  )
     options.push({
       value: baseline.defaultRoleId,
       label: t('systemSettings.missingRole', { id: baseline.defaultRoleId }),
       description: t('systemSettings.roleReasons.missing-role'),
       disabled: true,
     });
-  const reason = failure?.reason;
+  const newerPolicy = saved.version > baseline.version;
+  const reason = newerPolicy ? 'stale-version' : failure?.reason;
+  const policyFailure = newerPolicy ? new IdentityError('conflict', 'stale-version') : failure;
   const requiresReload =
     reason === 'stale-version' ||
     reason === 'protected-role' ||
     reason === 'inactive-role' ||
     reason === 'missing-role' ||
     reason === 'restricted-permissions';
+  const roleChangeNeedsCatalog = (roleId: string) =>
+    roleOptions === null && roleId !== baseline.defaultRoleId;
+  const unconfirmedRoleChange = confirmation && roleChangeNeedsCatalog(confirmation.defaultRoleId);
   async function reload() {
-    if (!requiresReload || !allowed || pending || reloadRequest.current) return;
+    if (!requiresReload || !accessScope.current || busy || reloadRequest.current) return;
     const request = Symbol();
     reloadRequest.current = request;
     setPending(true);
     setReloadFailure(null);
     try {
-      const current = await port.registrationConfiguration();
+      const current = await readRegistrationSnapshot(port, directoryAllowed);
       if (reloadRequest.current !== request) return;
       const latest = current.settings;
       if (
-        latest.version < baseline.version ||
+        latest.version < saved.version ||
         (reason === 'stale-version' && latest.version === baseline.version)
       ) {
         setReloadFailure(new IdentityError('conflict', 'stale-version'));
         return;
       }
-      setReloaded({ previous: configuration, current });
+      setReloaded({ previous: snapshot, current });
       setBaseline(latest);
       form.reset({
         enabled: latest.enabled,
@@ -144,11 +258,20 @@ function SettingsForm({
     }
   }
   async function save() {
-    if (!confirmation || !allowed || pending || requiresReload || reloadRequest.current)
-      throw failure ?? new IdentityError(allowed ? 'unavailable' : 'forbidden');
+    const scope = accessScope.current;
+    if (
+      !confirmation ||
+      !scope ||
+      busy ||
+      requiresReload ||
+      unconfirmedRoleChange ||
+      reloadRequest.current
+    )
+      throw policyFailure ?? new IdentityError(allowed ? 'unavailable' : 'forbidden');
     setPending(true);
     try {
       const saved = await port.updateRegistrationSettings(confirmation);
+      if (accessScope.current !== scope) throw new IdentityError('forbidden');
       setBaseline(saved);
       form.reset({
         enabled: saved.enabled,
@@ -160,10 +283,10 @@ function SettingsForm({
       notify({ title: t('systemSettings.saved'), tone: 'success' });
     } catch (error) {
       const problem = error instanceof IdentityError ? error : new IdentityError('unavailable');
-      setFailure(problem);
+      if (accessScope.current === scope) setFailure(problem);
       throw problem;
     } finally {
-      setPending(false);
+      if (accessScope.current === scope) setPending(false);
     }
   }
   const recovery =
@@ -179,7 +302,7 @@ function SettingsForm({
         <Action
           variant="secondary"
           size="sm"
-          disabled={pending}
+          disabled={busy}
           loading={pending}
           onPress={() => void reload()}
         >
@@ -193,13 +316,13 @@ function SettingsForm({
       description={t('systemSettings.description')}
       action={
         <div className="flex items-center gap-2">
-          <StatusPill tone={baseline.enabled ? 'success' : 'neutral'}>
-            {t(baseline.enabled ? 'systemSettings.open' : 'systemSettings.closed')}
+          <StatusPill tone={saved.enabled ? 'success' : 'neutral'}>
+            {t(saved.enabled ? 'systemSettings.open' : 'systemSettings.closed')}
           </StatusPill>
           <span className="text-xs tabular-nums text-ink-muted">
             {formatDate(
               locale,
-              baseline.updatedAt,
+              saved.updatedAt,
               region.timeZone === 'auto' ? {} : { timeZone: region.timeZone },
             )}
           </span>
@@ -210,14 +333,16 @@ function SettingsForm({
         form={form}
         className="grid gap-6 p-5 sm:p-6"
         onSubmit={(values) => {
-          if (!allowed || pending || requiresReload || reloadRequest.current) return;
+          if (!accessScope.current || busy || requiresReload || reloadRequest.current) return;
+          if (roleChangeNeedsCatalog(values.defaultRoleId)) return;
           const needsEligibleRole =
             values.enabled ||
             (values.defaultRoleId !== '' && values.defaultRoleId !== baseline.defaultRoleId);
-          if (
-            needsEligibleRole &&
-            !roleOptions.some((role) => role.id === values.defaultRoleId && role.eligible)
-          ) {
+          // 未读取目录时只能沿用已保存角色，资格由服务端复核。
+          const canSubmitRole = roleOptions
+            ? roleOptions.some((role) => role.id === values.defaultRoleId && role.eligible)
+            : values.defaultRoleId !== '';
+          if (needsEligibleRole && !canSubmitRole) {
             setInvalidRole(true);
             return;
           }
@@ -229,7 +354,7 @@ function SettingsForm({
         {!allowed ? <p className="text-sm text-ink-muted">{t('systemSettings.readonly')}</p> : null}
         {!confirmation ? (
           <>
-            <IdentityMutationError error={failure} />
+            <IdentityMutationError error={policyFailure} />
             {recovery}
           </>
         ) : null}
@@ -244,81 +369,113 @@ function SettingsForm({
                   field.onChange(checked);
                   setInvalidRole(false);
                 }}
-                disabled={!allowed || pending}
+                disabled={
+                  !allowed || busy || (!roleOptions && !baseline.defaultRoleId && !field.value)
+                }
               />
             </div>
           )}
         </FoundationControlledField>
         <FoundationControlledField form={form} name="defaultRoleId">
           {(field) => {
-            const selected = roleOptions.find((role) => role.id === field.value);
+            const selected = roleOptions?.find((role) => role.id === field.value);
             const description = options.find((option) => option.value === field.value)?.description;
+            const hiddenRoleDraft = roleChangeNeedsCatalog(field.value);
             return (
-              <div className="grid max-w-xl min-w-0 gap-3">
-                <SelectField
-                  label={t('systemSettings.role')}
-                  hint={description ?? t('systemSettings.roleHint')}
-                  value={field.value}
-                  onValueChange={(id) => {
-                    field.onChange(id);
-                    setInvalidRole(false);
-                  }}
-                  disabled={!allowed || pending}
-                  options={options}
-                  {...(invalidRole || form.hasError('defaultRoleId')
-                    ? { error: t('systemSettings.invalid') }
-                    : {})}
-                />
-                {selected ? (
-                  <div className="rounded-control border border-border/60 bg-surface-muted/30 p-3 text-xs text-ink-muted">
-                    <p className="font-semibold text-ink">{t('systemSettings.permissions')}</p>
-                    {selected.permissionKeys.length ? (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {selected.permissionKeys.map((permission) => (
-                          <span
-                            key={permission}
-                            className="break-all rounded border border-border/80 bg-surface px-2 py-0.5 text-ink-muted"
-                          >
-                            {t(`management.permissions.${permission}`, {
-                              defaultValue: permission,
-                            })}
-                          </span>
-                        ))}
+              <>
+                {catalog.kind === 'ready' ? (
+                  <div className="grid max-w-xl min-w-0 gap-3">
+                    <SelectField
+                      label={t('systemSettings.role')}
+                      hint={description ?? t('systemSettings.roleHint')}
+                      value={field.value}
+                      onValueChange={(id) => {
+                        field.onChange(id);
+                        setInvalidRole(false);
+                      }}
+                      disabled={!allowed || busy}
+                      options={options}
+                      {...(invalidRole || form.hasError('defaultRoleId')
+                        ? { error: t('systemSettings.invalid') }
+                        : {})}
+                    />
+                    {selected ? (
+                      <div className="rounded-control border border-border/60 bg-surface-muted/30 p-3 text-xs text-ink-muted">
+                        <p className="font-semibold text-ink">{t('systemSettings.permissions')}</p>
+                        {selected.permissionKeys.length ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {selected.permissionKeys.map((permission) => (
+                              <span
+                                key={permission}
+                                className="break-all rounded border border-border/80 bg-surface px-2 py-0.5 text-ink-muted"
+                              >
+                                {t(`management.permissions.${permission}`, {
+                                  defaultValue: permission,
+                                })}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="mt-1">{t('systemSettings.noPermissions')}</p>
+                        )}
                       </div>
-                    ) : (
-                      <p className="mt-1">{t('systemSettings.noPermissions')}</p>
-                    )}
+                    ) : null}
                   </div>
-                ) : null}
-              </div>
+                ) : (
+                  <>
+                    <UnavailableCatalog
+                      roleId={saved.defaultRoleId}
+                      catalog={catalog}
+                      busy={busy}
+                      refreshing={refreshing}
+                      retry={retry}
+                    />
+                    {allowed && !saved.defaultRoleId ? (
+                      <p className="text-sm text-ink-muted">
+                        {t('systemSettings.catalogRoleRequired')}
+                      </p>
+                    ) : null}
+                    {hiddenRoleDraft ? (
+                      <p role="alert" className="text-sm text-danger">
+                        {t('systemSettings.hiddenRoleDraft')}
+                      </p>
+                    ) : null}
+                  </>
+                )}
+                <FormActions
+                  primary={
+                    <Action
+                      type="submit"
+                      disabled={
+                        !allowed || !form.isDirty || busy || requiresReload || hiddenRoleDraft
+                      }
+                    >
+                      {t('systemSettings.save')}
+                    </Action>
+                  }
+                  secondary={
+                    <Action
+                      variant="quiet"
+                      disabled={busy || requiresReload}
+                      onPress={() => {
+                        if (busy || requiresReload || reloadRequest.current) return;
+                        form.reset({
+                          enabled: baseline.enabled,
+                          defaultRoleId: baseline.defaultRoleId,
+                          version: baseline.version,
+                        });
+                        setInvalidRole(false);
+                        setFailure(null);
+                      }}
+                    >
+                      {t('systemSettings.reset')}
+                    </Action>
+                  }
+                />
+              </>
             );
           }}
         </FoundationControlledField>
-        <FormActions
-          primary={
-            <Action type="submit" disabled={!allowed || !form.isDirty || pending || requiresReload}>
-              {t('systemSettings.save')}
-            </Action>
-          }
-          secondary={
-            <Action
-              variant="quiet"
-              disabled={pending || requiresReload}
-              onPress={() => {
-                if (requiresReload || reloadRequest.current) return;
-                form.reset({
-                  enabled: baseline.enabled,
-                  defaultRoleId: baseline.defaultRoleId,
-                  version: baseline.version,
-                });
-                setInvalidRole(false);
-                setFailure(null);
-              }}
-            >
-              {t('systemSettings.reset')}
-            </Action>
-          }
-        />
       </FoundationForm>
       <ConfirmDialog
         key={reviewAttempt}
@@ -327,21 +484,33 @@ function SettingsForm({
         description={t('systemSettings.description')}
         impact={
           <div className="grid gap-3">
-            <p>{t('systemSettings.impact')}</p>
+            <p>
+              {!roleOptions && confirmation && !unconfirmedRoleChange
+                ? t('systemSettings.statusOnlyImpact', {
+                    status: t(
+                      confirmation.enabled ? 'systemSettings.open' : 'systemSettings.closed',
+                    ),
+                    role: baseline.defaultRoleId || t('systemSettings.unsetRole'),
+                  })
+                : t('systemSettings.impact')}
+            </p>
+            {unconfirmedRoleChange ? (
+              <p role="alert">{t('systemSettings.hiddenRoleDraft')}</p>
+            ) : null}
             {recovery}
           </div>
         }
         cancelLabel={t('systemSettings.cancel')}
         confirmLabel={t('systemSettings.save')}
         failureMessage={
-          requiresReload && failure
+          requiresReload && policyFailure
             ? t('identityProduct.failureWithReason', {
-                error: t(`identityProduct.errors.${failure.code}`),
+                error: t(`identityProduct.errors.${policyFailure.code}`),
                 reason: t(`identityProduct.reasons.${reason}`),
               })
             : t('systemSettings.failure')
         }
-        isOpen={confirmation !== null}
+        isOpen={allowed && confirmation !== null}
         onOpenChange={(open) => {
           if (open) return;
           if (reloadRequest.current) {
@@ -350,7 +519,7 @@ function SettingsForm({
           }
           setConfirmation(null);
         }}
-        confirmDisabled={!allowed || pending || requiresReload}
+        confirmDisabled={!allowed || busy || requiresReload || Boolean(unconfirmedRoleChange)}
         onConfirm={save}
       />
     </Section>
@@ -362,8 +531,9 @@ export function RegistrationSettingsPage() {
   const query = useIdentityQuery('registration-settings', async (service) => {
     const access = await service.access();
     if (!access.permissions.includes('settings.read')) throw new IdentityError('forbidden');
-    const configuration = await service.registrationConfiguration();
-    return { configuration, allowed: access.permissions.includes('settings.update') };
+    const canReadRoles = access.permissions.includes('roles.read');
+    const snapshot = await readRegistrationSnapshot(service, canReadRoles);
+    return { snapshot, canReadRoles, allowed: access.permissions.includes('settings.update') };
   });
   return (
     <Page>
@@ -378,8 +548,11 @@ export function RegistrationSettingsPage() {
       ) : (
         <SettingsForm
           key={port.currentUserId()}
-          configuration={query.data.configuration}
+          snapshot={query.data.snapshot}
           allowed={query.data.allowed}
+          canReadRoles={query.data.canReadRoles}
+          refreshing={query.loading}
+          retry={query.reload}
         />
       )}
     </Page>

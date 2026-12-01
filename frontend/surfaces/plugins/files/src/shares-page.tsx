@@ -329,7 +329,7 @@ export function MySharesPage() {
                   opening={opening === share.id}
                   copying={copying}
                   feedback={feedback?.shareId === share.id ? feedback : undefined}
-                  visitorHref={port.shareLink(share.token)}
+                  shareHref={port.shareLink(share.token)}
                   onAction={act}
                 />
               ))}

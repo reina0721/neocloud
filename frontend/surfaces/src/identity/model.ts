@@ -18,9 +18,18 @@ export const identifierSchema = z
   .max(100)
   .regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/);
 export const nameSchema = z.string().trim().min(1).max(80);
+export const accountDisplayNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => Array.from(value).length <= 128);
 export const emailSchema = z.string().trim().toLowerCase().email().max(254);
 // 与 IAM NormalizeUsername 的非邮箱分支一致；可用于真实登录和已有账户投影。
 export const iamUsernameSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/);
+const accountIdentifierSchema = z
+  .string()
+  .trim()
+  .pipe(z.union([emailSchema, iamUsernameSchema]));
 export const roleIdsSchema = z
   .array(identifierSchema)
   .min(1)
@@ -30,8 +39,8 @@ export const userStatusSchema = z.enum(['active', 'disabled']);
 export const userSchema = z
   .object({
     id: identifierSchema,
-    name: nameSchema,
-    email: z.union([emailSchema, iamUsernameSchema]),
+    name: accountDisplayNameSchema,
+    email: accountIdentifierSchema,
     status: userStatusSchema,
     roleIds: roleIdsSchema,
     version: z.number().int().positive(),
@@ -90,7 +99,7 @@ export const userPageSchema = z
 export type UserPage = z.infer<typeof userPageSchema>;
 export const createUserSchema = z
   .object({
-    name: nameSchema,
+    name: accountDisplayNameSchema,
     email: emailSchema,
     password: z
       .string()
@@ -103,8 +112,8 @@ export const createUserSchema = z
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export const updateUserSchema = z
   .object({
-    name: nameSchema,
-    email: emailSchema,
+    name: accountDisplayNameSchema,
+    email: accountIdentifierSchema,
     version: z.number().int().positive(),
   })
   .strict();
@@ -252,9 +261,9 @@ export const auditRecordSchema = z
   .object({
     id: identifierSchema,
     actorId: identifierSchema,
-    actorName: nameSchema,
+    actorName: accountDisplayNameSchema,
     objectId: identifierSchema,
-    objectName: nameSchema,
+    objectName: accountDisplayNameSchema,
     operation: z.enum(auditOperations),
     createdAt: z.string().datetime(),
     result: z.enum(['success', 'failure']),
@@ -294,7 +303,7 @@ export const productNotificationSchema = z
     ownerId: identifierSchema,
     operation: z.enum(auditOperations),
     objectId: identifierSchema,
-    objectName: nameSchema,
+    objectName: accountDisplayNameSchema,
     category: z.enum(['success', 'failure', 'system', 'task', 'warning']),
     createdAt: z.string().datetime(),
     read: z.boolean(),
