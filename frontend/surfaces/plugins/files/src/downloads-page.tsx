@@ -17,11 +17,12 @@ import {
   type DownloadCommand,
   type DownloadFilter,
   type DownloadListing,
+  type DownloadsPort,
   type OfflineDownload,
 } from '../../../src/files/downloads';
 import { formatFileBytes as bytes } from '../../../src/files/format';
 import { Download, Info, RefreshCw } from '../../../src/files/icons';
-import { FilesError } from '../../../src/files/model';
+import { FilesError, type FilesErrorCode } from '../../../src/files/model';
 import { useDownloads, useFiles } from '../../../src/files/runtime';
 import { DownloadCreateDialog, DownloadTargetDialog } from './download-dialogs';
 import { openDownloadResult } from './download-result';
@@ -46,6 +47,40 @@ const statusValues = [
   'canceled',
   'expired',
 ] as const;
+
+type DownloadRead = Readonly<{
+  port: DownloadsPort;
+  id: string;
+  revision: number;
+  task?: OfflineDownload;
+  error?: FilesErrorCode;
+  blocked?: boolean;
+}>;
+
+function useDownloadRead(port: DownloadsPort, id: string, revision: number) {
+  const [result, setResult] = useState<DownloadRead>();
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    void port.read({ id }, controller.signal).then(
+      (task) => {
+        if (!controller.signal.aborted) setResult({ port, id, revision, task });
+      },
+      (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        const error = cause instanceof FilesError ? cause.code : 'unavailable';
+        const blocked = error === 'missing' || error === 'forbidden' || error === 'unauthenticated';
+        setResult((before) => {
+          const task =
+            !blocked && before?.id === id && before.port === port ? before.task : undefined;
+          return { port, id, revision, error, blocked, ...(task ? { task } : {}) };
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [id, port, revision]);
+  return result?.port === port && result.id === id ? result : undefined;
+}
 
 export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
   const port = useDownloads(),
@@ -72,9 +107,7 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
   const [detail, setDetail] = useState<OfflineDownload>(),
     [target, setTarget] = useState<OfflineDownload>(),
     [confirmation, setConfirmation] = useState<Confirmation>();
-  const [focusedTask, setFocusedTask] = useState<OfflineDownload>(),
-    [focusFailure, setFocusFailure] = useState(''),
-    [showFocusedDetail, setShowFocusedDetail] = useState(Boolean(taskId));
+  const [showFocusedDetail, setShowFocusedDetail] = useState(Boolean(taskId));
   const [batchFailures, setBatchFailures] = useState<
     readonly { id: string; name: string; message: string }[]
   >([]);
@@ -100,35 +133,17 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
       });
     return () => controller.abort();
   }, [port, query, revision, t]);
-  useEffect(() => {
-    if (!taskId) return;
-    const controller = new AbortController();
-    void port.read({ id: taskId }, controller.signal).then(
-      (task) => {
-        if (controller.signal.aborted) return;
-        setFocusedTask(task);
-        setFocusFailure('');
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        if (error instanceof FilesError && error.code === 'missing') setFocusedTask(undefined);
-        setFocusFailure(
-          t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-        );
-      },
-    );
-    return () => controller.abort();
-  }, [port, revision, t, taskId]);
   useEffect(() => (auto ? port.watch(refresh) : undefined), [port, auto, refresh]);
+  const detailId = detail?.id ?? (showFocusedDetail ? taskId : '');
+  const focusedRead = useDownloadRead(port, taskId, revision);
+  const independentRead = useDownloadRead(port, detailId === taskId ? '' : detailId, revision);
+  const detailRead = detailId === taskId ? focusedRead : independentRead;
+  const focusedTask = focusedRead?.task;
+  const focusFailure = focusedRead?.error ? t(`files.errors.${focusedRead.error}`) : '';
+  const detailFailure = detailRead?.error ? t(`files.errors.${detailRead.error}`) : '';
+  const currentDetail = detailRead?.blocked ? undefined : (detailRead?.task ?? detail);
   const listedTasks = page?.items.filter((task) => task.id !== taskId) ?? [];
   const selectedTasks = listedTasks.filter((task) => selected.includes(task.id));
-  const currentDetail = detail
-    ? detail.id === focusedTask?.id
-      ? focusedTask
-      : (page?.items.find((task) => task.id === detail.id) ?? detail)
-    : showFocusedDetail
-      ? focusedTask
-      : undefined;
   function filter(change: Partial<DownloadFilter>) {
     setLoading(true);
     setSelected([]);
@@ -139,9 +154,7 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
     setBusy(true);
     setNotice('');
     try {
-      const changed = await port.command(task, action);
-      if (detail?.id === task.id) setDetail(changed);
-      if (focusedTask?.id === task.id) setFocusedTask(changed);
+      await port.command(task, action);
       setNotice(t('files.downloads.changed'));
       refresh();
     } catch (error) {
@@ -153,11 +166,19 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
   async function batch(tasks: readonly OfflineDownload[], action: DownloadBatchAction) {
     const items: DownloadBatch['items'] = [];
     const limit = page?.batchEntries ?? 20;
+    let interruption = '';
     for (let offset = 0; offset < tasks.length; offset += limit) {
-      const result = await port.batch(tasks.slice(offset, offset + limit), action);
-      items.push(...result.items);
+      try {
+        const result = await port.batch(tasks.slice(offset, offset + limit), action);
+        items.push(...result.items);
+      } catch (error) {
+        interruption = errorText(error);
+        break;
+      }
     }
     const failed = items.filter((item) => item.errorCode);
+    const confirmed = new Set(items.map((item) => item.id));
+    const unconfirmed = tasks.filter((task) => !confirmed.has(task.id));
     setBatchFailures(
       failed.map((item) => ({
         id: item.id,
@@ -165,13 +186,18 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
         message: t(`files.errors.${downloadBatchError(item.errorCode)}`),
       })),
     );
-    setSelected(failed.map((item) => item.id));
-    setNotice(
-      t('files.downloads.batchResult', {
-        success: items.length - failed.length,
-        failed: failed.length,
-      }),
-    );
+    setSelected([...failed, ...unconfirmed].map((item) => item.id));
+    const counts = { success: items.length - failed.length, failed: failed.length };
+    if (unconfirmed.length) {
+      const summary = t('files.downloads.batchInterrupted', {
+        ...counts,
+        unconfirmed: unconfirmed.length,
+      });
+      setNotice(interruption ? `${summary} ${interruption}` : summary);
+      setLoading(true);
+    } else {
+      setNotice(t('files.downloads.batchResult', counts));
+    }
     refresh();
   }
   async function showResult(task: OfflineDownload) {
@@ -654,10 +680,11 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
           }}
         />
       ) : null}
-      {currentDetail ? (
+      {detailId && (currentDetail || detailFailure) ? (
         <DrawerSurface
+          key={detailId}
           triggerLabel={t('files.downloads.details')}
-          title={currentDetail.name}
+          title={currentDetail?.name ?? t('files.downloads.details')}
           description={t('files.downloads.details')}
           closeLabel={t('files.downloads.close')}
           isOpen
@@ -669,65 +696,70 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
           }}
         >
           <div className="space-y-4 break-words">
-            {currentDetail.kind === 'bittorrent' ? (
-              <Suspense fallback={<p role="status">{t('files.downloads.loading')}</p>}>
-                <TorrentFiles key={currentDetail.id} task={currentDetail} onSaved={refresh} />
-              </Suspense>
-            ) : null}
-            <p>{t(`files.downloads.state.${currentDetail.state}`)}</p>
-            <p>{currentDetail.origin}</p>
-            <p>{currentDetail.destinationPath}</p>
-            <p>
-              {bytes(currentDetail.receivedBytes)} /{' '}
-              {currentDetail.declaredBytes === null
-                ? t('files.downloads.unknownSize')
-                : bytes(currentDetail.declaredBytes)}
-            </p>
-            <dl className="space-y-3">
-              {(
-                [
-                  ['created', currentDetail.createdAt],
-                  ['started', currentDetail.startedAt],
-                  ['finishedAt', currentDetail.finishedAt],
-                  ['expires', currentDetail.expiresAt],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-xs text-ink-muted">{t(`files.downloads.${label}`)}</dt>
-                  <dd>{value ? time.full(value) : '—'}</dd>
-                </div>
-              ))}
-              <div>
-                <dt>{t('files.downloads.attempts')}</dt>
-                <dd>{currentDetail.attempts}</dd>
-              </div>
-            </dl>
-            {currentDetail.failureCode ? (
-              <p className="text-danger">
-                {t(`files.downloads.failure.${currentDetail.failureCode}`)}
+            {detailFailure ? (
+              <p className="text-danger" role="alert">
+                {detailFailure}
               </p>
             ) : null}
-            <p className="text-sm text-ink-muted">{t('files.downloads.privateSource')}</p>
+            {currentDetail ? (
+              <>
+                {currentDetail.kind === 'bittorrent' ? (
+                  <Suspense fallback={<p role="status">{t('files.downloads.loading')}</p>}>
+                    <TorrentFiles task={currentDetail} onSaved={refresh} />
+                  </Suspense>
+                ) : null}
+                <p>{t(`files.downloads.state.${currentDetail.state}`)}</p>
+                <p>{currentDetail.origin}</p>
+                <p>{currentDetail.destinationPath}</p>
+                <p>
+                  {bytes(currentDetail.receivedBytes)} /{' '}
+                  {currentDetail.declaredBytes === null
+                    ? t('files.downloads.unknownSize')
+                    : bytes(currentDetail.declaredBytes)}
+                </p>
+                <dl className="space-y-3">
+                  {(
+                    [
+                      ['created', currentDetail.createdAt],
+                      ['started', currentDetail.startedAt],
+                      ['finishedAt', currentDetail.finishedAt],
+                      ['expires', currentDetail.expiresAt],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-xs text-ink-muted">{t(`files.downloads.${label}`)}</dt>
+                      <dd>{value ? time.full(value) : '—'}</dd>
+                    </div>
+                  ))}
+                  <div>
+                    <dt>{t('files.downloads.attempts')}</dt>
+                    <dd>{currentDetail.attempts}</dd>
+                  </div>
+                </dl>
+                {currentDetail.failureCode ? (
+                  <p className="text-danger">
+                    {t(`files.downloads.failure.${currentDetail.failureCode}`)}
+                  </p>
+                ) : null}
+                <p className="text-sm text-ink-muted">{t('files.downloads.privateSource')}</p>
+                <Action
+                  variant="secondary"
+                  disabled={busy || !currentDetail.canCopySource}
+                  onPress={() => {
+                    void port
+                      .copySource(currentDetail)
+                      .then(() => setNotice(t('files.downloads.copied')))
+                      .catch((error: unknown) => setNotice(errorText(error)));
+                  }}
+                >
+                  {t('files.downloads.copySource')}
+                </Action>
+              </>
+            ) : null}
             <Action
               variant="secondary"
-              disabled={busy || !currentDetail.canCopySource}
-              onPress={() => {
-                void port
-                  .copySource(currentDetail)
-                  .then(() => setNotice(t('files.downloads.copied')))
-                  .catch((error: unknown) => setNotice(errorText(error)));
-              }}
-            >
-              {t('files.downloads.copySource')}
-            </Action>
-            <Action
-              variant="secondary"
-              onPress={() => {
-                void port
-                  .read(currentDetail)
-                  .then(setDetail)
-                  .catch((error: unknown) => setNotice(errorText(error)));
-              }}
+              loading={detailRead?.revision !== revision}
+              onPress={refresh}
             >
               {t('files.downloads.readLatest')}
             </Action>
@@ -756,10 +788,7 @@ export function DownloadsPage({ taskId = '' }: { taskId?: string }) {
                 if (confirmation.action === 'remove') {
                   await port.remove(task);
                   if (detail?.id === task.id) setDetail(undefined);
-                  if (focusedTask?.id === task.id) {
-                    setFocusedTask(undefined);
-                    setShowFocusedDetail(false);
-                  }
+                  if (taskId === task.id) setShowFocusedDetail(false);
                   setNotice(t('files.downloads.removeDone'));
                 } else await port.command(task, confirmation.action);
                 refresh();

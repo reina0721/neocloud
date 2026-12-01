@@ -77,6 +77,8 @@ export const zhDownloads = {
   batchCancel: '取消所选',
   batchRemove: '清理所选记录',
   batchResult: '成功 {{success}} 项，失败 {{failed}} 项。失败项目保留，可读取最新状态后重试。',
+  batchInterrupted:
+    '已确认 {{success}} 项成功、{{failed}} 项失败，另有 {{unconfirmed}} 项结果未确认。核对刷新后的列表再重试。',
   createPartial: '部分链接未能创建；失败链接已保留，请检查后重试。',
   limit: '每次最多 {{count}} 个链接。',
   directoryLoading: '正在读取目录…',
@@ -221,6 +223,8 @@ export const enDownloads = {
   batchRemove: 'Remove selected records',
   batchResult:
     '{{success}} succeeded, {{failed}} failed. Failed items are kept; read their latest state before retrying.',
+  batchInterrupted:
+    '{{success}} confirmed successful, {{failed}} failed, and {{unconfirmed}} unconfirmed. Review the refreshed list before retrying.',
   createPartial: 'Some links could not be created. Failed links are kept for review and retry.',
   limit: 'Up to {{count}} links at once.',
   directoryLoading: 'Reading folders…',
