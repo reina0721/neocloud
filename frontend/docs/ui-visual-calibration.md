@@ -53,7 +53,7 @@ NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层�
 
 需要提交关键词的页面使用共享 `SearchBox`。输入后可按 Enter 或点击放大镜，提交时保留当前筛选。参考资源列表示例按「搜索时机」偏好显示相应交互，自动模式随输入更新结果。
 
-文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级，品牌色用于聚焦指示。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。借鉴 KiraKira 用少量真实动作组织搜索入口的做法，文件搜索继续在工作区内返回结果。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 搜索表单](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/pages/search.vue#L315-L321)
+文件工作区顶栏把搜索作为主要入口，用中性填充和全圆角建立层级，品牌色用于聚焦指示。放大镜在输入文字之前，可直接提交，末端仅在有文字时显示清除。借鉴 KiraKira 用少量真实动作组织搜索入口的做法，文件搜索继续在工作区内返回结果。桌面控件限制宽度，移动端在主栏下一行展开。[Material 3 搜索令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SearchBarTokens.kt#L31-L50) · [KiraKira 搜索表单](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/pages/search.vue#L283-L301)
 
 组织分配使用即时搜索筛选账号。文件清单在筛选弹窗内输入文件名，按 Enter、点击搜索按钮或点击「应用」都会提交整组筛选条件。
 快速跳转弹窗打开后将焦点交给命令输入框，按 Escape 关闭并恢复打开前的焦点。
@@ -64,7 +64,7 @@ NeoCloud 默认采用蓝色。浅色以白色内容和浅冷灰画布区分层�
 
 桌面文件侧栏在按类型浏览时标出「我的文件」分区。侧栏折叠并进入子目录时也显示这一分区。展开的目录树标出实际文件夹，根目录和回收站有各自的页面选中态。
 
-小于 768px 时使用 56px 品牌任务栏、紧凑搜索行和带安全区的 56px 底部目的地导航。分类入口打开完整导航抽屉，抽屉标题下直接进入文件导航。目录路径有独立一行，类型、当前视图与更多操作集中在下一行。手机网格为两列，640px 起使用三列，目录使用紧凑图标与名称。主内容与导航分别拥有滚动边界。
+小于 768px 时使用 56px 品牌任务栏、紧凑搜索行和带安全区的 56px 底部目的地导航。分类入口打开完整导航抽屉，抽屉标题下直接进入文件导航。进入离线下载或后台任务时，底栏「传输中心」标出所属分区，进入传输中心时标出当前页面。目录路径有独立一行，类型、当前视图与更多操作集中在下一行。手机网格为两列，640px 起使用三列，目录使用紧凑图标与名称。主内容与导航分别拥有滚动边界。[KiraKira 移动目的地导航](https://github.com/KIRAKIRA-DOUGA/KIRAKIRA-Cerasus/blob/56996ceb4145b4410a5b4a274a3233092c679147/components/SideBar.vue#L144-L152)
 
 个人文件搜索完成后，窄屏工具栏下方显示实际搜索范围和命中总数。在子目录提交普通关键词时仍会显示该次搜索实际覆盖的个人文件范围。
 
