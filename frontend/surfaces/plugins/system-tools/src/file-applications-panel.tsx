@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, SelectField, TextAreaField } from '@neocloud/ui-adapter/form-field';
-import { DialogSurface } from '@neocloud/ui-adapter/overlays';
+import { ConfirmDialog, DialogSurface } from '@neocloud/ui-adapter/overlays';
 import { Panel } from '@neocloud/ui-adapter/panel';
 import {
   fileApplicationName,
@@ -74,7 +74,14 @@ const zh = {
   reset: '恢复内置策略',
   saved: '文件应用设置已保存。',
   readonly: '当前账号只有查看权限。',
-  conflict: '其他管理员已保存新的文件应用设置。请刷新后再编辑。',
+  conflict: '文件应用设置已更新。请读取最新版本后再编辑。',
+  reloadLatest: '读取最新设置',
+  reloadTitle: '重新读取文件应用设置？',
+  reloadDescription: '读取到可用的版本后，服务器设置会替换当前未保存的修改。',
+  reloadImpact: '包括应用配置、默认打开方式和新建文件映射。',
+  reloadFailed: '暂时无法读取文件应用设置，可以重试。',
+  revisionStillStale: '这次读取的设置版本仍过旧，请重试。',
+  draftRetained: '当前草稿已保留。',
 };
 const en: typeof zh = {
   catalog: 'Applications',
@@ -126,7 +133,14 @@ const en: typeof zh = {
   reset: 'Restore built-in policy',
   saved: 'File application settings saved.',
   readonly: 'This account has read-only access.',
-  conflict: 'Another administrator saved new settings. Refresh before editing again.',
+  conflict: 'File application settings have changed. Load the latest version before editing again.',
+  reloadLatest: 'Load latest settings',
+  reloadTitle: 'Reload file application settings?',
+  reloadDescription: 'When the settings load successfully, they will replace your unsaved changes.',
+  reloadImpact: 'This includes application settings, default applications, and new-file mappings.',
+  reloadFailed: 'Could not load file application settings. Try again.',
+  revisionStillStale: 'The settings are still out of date. Try again.',
+  draftRetained: 'Your draft is preserved.',
 };
 
 function WebOriginStatus({ application, labels }: { application: string; labels: typeof zh }) {
@@ -149,11 +163,11 @@ function WebOriginStatus({ application, labels }: { application: string; labels:
 
 function FileApplicationsForm({
   initial,
-  refresh,
+  onAccessLost,
   chinese,
 }: {
   initial: FileApplicationView;
-  refresh: () => void;
+  onAccessLost: () => void;
   chinese: boolean;
 }) {
   const files = useFiles();
@@ -173,7 +187,13 @@ function FileApplicationsForm({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
-  const locked = !view.canSave || saving || conflict;
+  const [reloading, setReloading] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
+  const [reloadError, setReloadError] = useState<'reloadFailed' | 'revisionStillStale'>();
+  const readRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => readRequest.current?.abort(), []);
+  const busy = saving || reloading;
+  const locked = !view.canSave || busy || conflict;
   const editedItem = items.find((item) => item.id === extensionEdit?.id);
   const mappingItem = items.find((item) => item.id === mappingID);
   const parsedExtensions = extensionEdit && parseFileApplicationExtensions(extensionEdit.value);
@@ -241,7 +261,52 @@ function FileApplicationsForm({
     setSaved(false);
   }
 
+  function replaceView(next: FileApplicationView) {
+    setView(next);
+    setItems(next.items);
+    setWebApps(next.webApps);
+    setDefaults(next.defaults);
+    setRemovedDefaults(false);
+  }
+
+  async function reload() {
+    if (busy || readRequest.current) return;
+    const request = new AbortController();
+    readRequest.current = request;
+    setReloading(true);
+    setReloadError(undefined);
+    try {
+      const latest = await files.readFileApplications(request.signal);
+      if (request.signal.aborted) return;
+      if (latest.revision < view.revision || (conflict && latest.revision === view.revision)) {
+        if (!latest.canSave && view.canSave) setView({ ...view, canSave: false });
+        setReloadError('revisionStillStale');
+        return;
+      }
+      replaceView(latest);
+      setExtension('');
+      setConflict(false);
+      setError('');
+      setSaved(false);
+    } catch (cause) {
+      if (request.signal.aborted) return;
+      if (cause instanceof FilesError && ['unauthenticated', 'forbidden'].includes(cause.code))
+        onAccessLost();
+      else setReloadError('reloadFailed');
+    } finally {
+      if (readRequest.current === request) readRequest.current = null;
+      if (!request.signal.aborted) setReloading(false);
+    }
+  }
+
+  function requestReload() {
+    if (busy || readRequest.current) return;
+    if (modified) setConfirmReload(true);
+    else void reload();
+  }
+
   async function save() {
+    if (locked || readRequest.current || !modified) return;
     setSaving(true);
     setSaved(false);
     setError('');
@@ -270,11 +335,8 @@ function FileApplicationsForm({
           return input;
         }),
       });
-      setView(next);
-      setItems(next.items);
-      setWebApps(next.webApps);
-      setDefaults(next.defaults);
-      setRemovedDefaults(false);
+      replaceView(next);
+      setReloadError(undefined);
       setSaved(true);
     } catch (cause) {
       const code = cause instanceof FilesError ? cause.code : 'unavailable';
@@ -596,11 +658,16 @@ function FileApplicationsForm({
           {error}
         </p>
       ) : null}
+      {reloadError ? (
+        <p role="alert" className="text-sm text-danger">
+          {labels[reloadError]} {modified ? labels.draftRetained : null}
+        </p>
+      ) : null}
       {saved ? <p role="status">{labels.saved}</p> : null}
       {removedDefaults ? <p role="status">{labels.removedDefaults}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Action variant="secondary" onPress={refresh} disabled={saving}>
-          {t('files.refresh')}
+        <Action variant="secondary" onPress={requestReload} disabled={busy} loading={reloading}>
+          {conflict ? labels.reloadLatest : t('files.refresh')}
         </Action>
         <Action
           variant="secondary"
@@ -618,6 +685,21 @@ function FileApplicationsForm({
           {labels.save}
         </Action>
       </div>
+      {confirmReload ? (
+        <ConfirmDialog
+          isOpen
+          triggerLabel={labels.reloadLatest}
+          title={labels.reloadTitle}
+          description={labels.reloadDescription}
+          impact={labels.reloadImpact}
+          cancelLabel={t('files.cancel')}
+          confirmLabel={labels.reloadLatest}
+          onOpenChange={(open) => {
+            if (!open) setConfirmReload(false);
+          }}
+          onConfirm={reload}
+        />
+      ) : null}
       {mappingItem ? (
         <FileCreationMappingsDialog
           item={mappingItem}
@@ -694,7 +776,7 @@ export function FileApplicationsPanel() {
   return (
     <FileApplicationsForm
       initial={request.result.value}
-      refresh={request.refresh}
+      onAccessLost={request.refresh}
       chinese={locale.startsWith('zh')}
     />
   );
