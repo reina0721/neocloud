@@ -261,6 +261,7 @@ export function PublicSharePage() {
         : [];
   const parent = listing?.breadcrumbs.at(-1)?.id ?? root?.id ?? '';
   const currentSelected = items.filter((entry) => selected.some((item) => item.id === entry.id));
+  const pageSelection = items.slice(0, limits?.batchEntries ?? 0);
   const toggle = (entry: PublicFileEntry, checked: boolean) =>
     setSelected((value) =>
       checked
@@ -619,13 +620,19 @@ export function PublicSharePage() {
                   </ul>
                 ) : null}
                 <Section title={root.name} contentInset>
-                  {root.kind === 'folder' && items.length ? (
+                  {root.kind === 'folder' && pageSelection.length ? (
                     <CheckboxField
-                      label={t('publicFiles.collaboration.selectPage')}
-                      checked={currentSelected.length === items.length}
-                      onCheckedChange={(checked) =>
-                        setSelected(checked ? items.slice(0, limits.batchEntries) : [])
+                      label={
+                        pageSelection.length < items.length
+                          ? t('publicFiles.collaboration.selectPageFirst', {
+                              count: pageSelection.length,
+                            })
+                          : t('publicFiles.collaboration.selectPage')
                       }
+                      checked={pageSelection.every(({ id }) =>
+                        currentSelected.some((entry) => entry.id === id),
+                      )}
+                      onCheckedChange={(checked) => setSelected(checked ? pageSelection : [])}
                     />
                   ) : null}
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
