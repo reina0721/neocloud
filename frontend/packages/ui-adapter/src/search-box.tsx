@@ -1,9 +1,10 @@
 'use client';
 import MuiTextField from '@mui/material/TextField';
 import InputAdornment from '@mui/material/InputAdornment';
+import InputBase from '@mui/material/InputBase';
 import IconButton from '@mui/material/IconButton';
 import { useForkRef } from '@mui/material/utils';
-import { useRef, type Ref } from 'react';
+import { useRef, type ChangeEvent, type Ref } from 'react';
 import { zhCN, enUS } from '@mui/material/locale';
 import { useControlLocale } from './control-locale-context';
 export type SearchBoxProps = Readonly<{
@@ -53,67 +54,86 @@ export function SearchBox({
     (locale.startsWith('zh') ? zhCN : enUS).components?.MuiAutocomplete?.defaultProps?.clearText ??
     'Clear';
   const bar = presentation === 'bar';
-  const hasTrailingActions = Boolean(value || submitLabel);
+  const inputAttributes = {
+    'aria-label': label,
+    'data-search-clear': value ? '' : undefined,
+    enterKeyHint: submitLabel ? ('search' as const) : undefined,
+    maxLength,
+  };
+  const searchInputProps = {
+    type: 'search',
+    fullWidth: true,
+    placeholder,
+    value,
+    disabled,
+    inputRef: mergedInputRef,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      onValueChange?.(event.target.value),
+  };
+  const clearAction = value ? (
+    <IconButton
+      type="button"
+      aria-label={clearLabel}
+      size="small"
+      className={
+        bar || submitLabel ? 'ui-action size-control-sm shrink-0 rounded-action' : undefined
+      }
+      disabled={disabled}
+      onClick={() => {
+        onValueChange?.('');
+        input.current?.focus();
+      }}
+    >
+      <span aria-hidden="true">×</span>
+    </IconButton>
+  ) : null;
+  const submitAction = submitLabel ? (
+    <IconButton
+      type="submit"
+      aria-label={submitLabel}
+      className={`ui-action size-control shrink-0 rounded-action${bar ? ' text-ink-muted' : ''}`}
+      disabled={disabled}
+    >
+      <SearchGlyph bar={bar} />
+    </IconButton>
+  ) : null;
+  const searchIcon = (
+    <InputAdornment position="start" className="text-ink-muted" sx={{ mt: 0 }}>
+      <SearchGlyph bar={bar} />
+    </InputAdornment>
+  );
+
+  if (bar) {
+    return (
+      <InputBase
+        {...searchInputProps}
+        className="ui-search-bar"
+        inputProps={{ ...inputAttributes, className: 'ui-search-bar-input' }}
+        startAdornment={submitAction ?? searchIcon}
+        endAdornment={clearAction}
+      />
+    );
+  }
+
   return (
     <MuiTextField
-      type="search"
+      {...searchInputProps}
       variant="filled"
       hiddenLabel
       size="small"
-      className={`ui-search-field min-w-0 w-full${bar ? ' ui-search-bar' : ''}`}
-      fullWidth
-      placeholder={placeholder}
-      value={value}
-      disabled={disabled}
-      inputRef={mergedInputRef}
-      onChange={(event) => onValueChange?.(event.target.value)}
+      className="ui-search-field min-w-0"
       slotProps={{
-        htmlInput: {
-          'aria-label': label,
-          'data-search-clear': value ? '' : undefined,
-          enterKeyHint: submitLabel ? 'search' : undefined,
-          maxLength,
-        },
+        htmlInput: inputAttributes,
         input: {
           disableUnderline: true,
-          startAdornment: submitLabel ? undefined : (
-            <InputAdornment position="start" className="text-ink-muted" sx={{ mt: 0 }}>
-              <SearchGlyph bar={bar} />
-            </InputAdornment>
-          ),
-          endAdornment: hasTrailingActions ? (
-            <InputAdornment position="end" className={bar ? 'contents' : undefined}>
-              {value ? (
-                <IconButton
-                  type="button"
-                  aria-label={clearLabel}
-                  size="small"
-                  className={
-                    bar || submitLabel
-                      ? 'ui-action size-control-sm shrink-0 rounded-action'
-                      : undefined
-                  }
-                  disabled={disabled}
-                  onClick={() => {
-                    onValueChange?.('');
-                    input.current?.focus();
-                  }}
-                >
-                  <span aria-hidden="true">×</span>
-                </IconButton>
-              ) : null}
-              {submitLabel ? (
-                <IconButton
-                  type="submit"
-                  aria-label={submitLabel}
-                  className={`ui-action size-control shrink-0 rounded-action${bar ? ' order-first text-ink-muted' : ''}`}
-                  disabled={disabled}
-                >
-                  <SearchGlyph bar={bar} />
-                </IconButton>
-              ) : null}
-            </InputAdornment>
-          ) : null,
+          startAdornment: submitAction ? undefined : searchIcon,
+          endAdornment:
+            clearAction || submitAction ? (
+              <InputAdornment position="end">
+                {clearAction}
+                {submitAction}
+              </InputAdornment>
+            ) : null,
         },
       }}
     />

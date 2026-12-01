@@ -694,6 +694,7 @@ function FileApplicationsForm({
           impact={labels.reloadImpact}
           cancelLabel={t('files.cancel')}
           confirmLabel={labels.reloadLatest}
+          failureMessage={labels.reloadFailed}
           onOpenChange={(open) => {
             if (!open) setConfirmReload(false);
           }}

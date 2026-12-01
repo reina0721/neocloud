@@ -212,53 +212,59 @@
       @apply text-xs font-medium leading-5 text-danger;
     }
 
-    .ui-search-field:not(.ui-search-bar) .MuiFilledInput-root {
+    .ui-search-field .MuiFilledInput-root {
       border: 1px solid var(--color-border);
       transition:
         border-color var(--motion-duration-control) var(--ease-product),
         background-color var(--motion-duration-control) var(--ease-product);
     }
-    .ui-search-field:not(.ui-search-bar) .MuiFilledInput-root:hover {
+    .ui-search-field .MuiFilledInput-root:hover {
       border-color: var(--color-border-strong);
     }
-    .ui-search-field:not(.ui-search-bar) .MuiFilledInput-root.Mui-focused {
+    .ui-search-field .MuiFilledInput-root.Mui-focused {
       border-color: var(--color-brand);
       background-color: var(--color-surface);
     }
     .ui-search-field .MuiFilledInput-root .MuiInputAdornment-positionStart {
       margin-top: 0;
     }
-    .ui-search-bar .MuiFilledInput-root {
+    .ui-search-bar {
+      min-width: 0;
+      min-height: var(--spacing-control);
       gap: var(--spacing);
       padding-inline: var(--spacing);
       border-radius: var(--radius-action);
       background-color: var(--color-surface-muted);
       transition: background-color var(--motion-duration-control) var(--ease-product);
     }
-    .ui-search-bar .MuiFilledInput-root:hover:not(.Mui-disabled) {
+    .ui-search-bar:hover:not(:has(> .ui-search-bar-input:disabled)) {
       background-color: color-mix(in srgb, var(--color-ink) 5%, var(--color-surface-muted));
     }
-    .ui-search-bar .MuiFilledInput-root:has(input:focus-visible) {
+    .ui-search-bar:has(> .ui-search-bar-input:focus-visible) {
       outline: var(--spacing-focus-ring-width) solid var(--color-ink-muted);
       outline-offset: calc(-1 * var(--spacing-focus-ring-width));
     }
-    .ui-search-bar .MuiFilledInput-input {
+    .ui-search-bar-input {
       min-width: 0;
+      padding-block: calc(var(--spacing) * 2);
       padding-inline: var(--spacing);
     }
-    .ui-search-bar .MuiFilledInput-input::placeholder {
+    .ui-search-bar-input:focus-visible {
+      outline: none;
+    }
+    .ui-search-bar-input::placeholder {
       color: var(--color-ink-muted);
       opacity: 1;
     }
     @media (forced-colors: active) {
-      .ui-search-bar .MuiFilledInput-root {
+      .ui-search-bar {
         border: 1px solid CanvasText;
       }
-      .ui-search-bar .MuiFilledInput-root:has(input:focus-visible) {
+      .ui-search-bar:has(> .ui-search-bar-input:focus-visible) {
         outline-color: Highlight;
       }
     }
-    .ui-search-field input[data-search-clear]::-webkit-search-cancel-button {
+    :is(.ui-search-field, .ui-search-bar) input[data-search-clear]::-webkit-search-cancel-button {
       -webkit-appearance: none;
     }
 
