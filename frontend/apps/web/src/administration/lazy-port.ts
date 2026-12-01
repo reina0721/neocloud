@@ -18,7 +18,7 @@ export function createLazyAdministrationPort(
   };
   return {
     passwordPolicy: {
-      read: async () => (await load()).passwordPolicy.read(),
+      read: async (signal) => (await load()).passwordPolicy.read(signal),
       update: async (input) => (await load()).passwordPolicy.update(input),
       reset: async (version) => (await load()).passwordPolicy.reset(version),
     },

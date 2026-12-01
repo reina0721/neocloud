@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   FoundationControlledField,
   FoundationForm,
@@ -21,6 +21,7 @@ import { IdentityMutationError, IdentityQueryState } from '../../../src/identity
 import { useIdentityQuery } from '../../../src/identity/use-query';
 
 type Values = Pick<PasswordPolicy, 'requireComplexity'> & { minLength: string; maxLength: string };
+type PolicyOperation = { kind: 'save' } | { kind: 'reload'; request: AbortController };
 
 function formValues(value: PasswordPolicy): Values {
   return {
@@ -30,11 +31,33 @@ function formValues(value: PasswordPolicy): Values {
   };
 }
 
+function policyError(failure: unknown) {
+  return failure instanceof IdentityError ? failure : new IdentityError('unavailable');
+}
+
+function accessLost(error: IdentityError) {
+  return error.code === 'unauthenticated' || error.code === 'forbidden';
+}
+
 export function PasswordPolicySection() {
-  const { t } = useFrontendTranslation();
   const port = useAdministration()?.passwordPolicy;
+  const [attempt, setAttempt] = useState(0);
+  return port ? (
+    <PasswordPolicyLoader
+      key={attempt}
+      port={port}
+      retry={() => setAttempt((previous) => previous + 1)}
+    />
+  ) : null;
+}
+
+function PasswordPolicyLoader({
+  port,
+  retry,
+}: Readonly<{ port: AdministrationPort['passwordPolicy']; retry: () => void }>) {
+  const { t } = useFrontendTranslation();
+  const [accessError, setAccessError] = useState<IdentityError | null>(null);
   const query = useIdentityQuery('instance-password-policy', async () => {
-    if (!port) return null;
     try {
       return await port.read();
     } catch (error) {
@@ -42,42 +65,62 @@ export function PasswordPolicySection() {
       throw error;
     }
   });
-  if (!port || (!query.data && !query.error)) return null;
+  const error = accessError ?? query.error;
+  if (!query.data && !error) return null;
   return (
     <Section
       title={t('systemSettings.password.title')}
       description={t('systemSettings.password.description')}
     >
-      {query.data ? (
+      {query.data && !accessError ? (
         <PasswordPolicyFields
-          key={query.data.version}
-          initial={query.data}
+          observed={query.data}
           port={port}
-          reload={query.reload}
+          checkingAccess={query.loading}
+          onAccessLost={setAccessError}
         />
       ) : (
-        <IdentityQueryState error={query.error} retry={query.reload} />
+        <IdentityQueryState error={error} retry={retry} />
       )}
     </Section>
   );
 }
 
 function PasswordPolicyFields({
-  initial,
+  observed,
   port,
-  reload,
+  checkingAccess,
+  onAccessLost,
 }: Readonly<{
-  initial: PasswordPolicy;
+  observed: PasswordPolicy;
   port: AdministrationPort['passwordPolicy'];
-  reload: () => void;
+  checkingAccess: boolean;
+  onAccessLost: (error: IdentityError) => void;
 }>) {
   const { t } = useFrontendTranslation();
   const { notify } = useFeedback();
-  const [baseline, setBaseline] = useState(initial);
-  const [pending, setPending] = useState(false);
+  const [baseline, setBaseline] = useState(observed);
+  const [pending, setPending] = useState<PolicyOperation['kind']>();
   const [error, setError] = useState<IdentityError | null>(null);
+  const [reloadFailure, setReloadFailure] = useState<'reloadFailed' | 'revisionStillStale'>();
+  const operation = useRef<PolicyOperation | null>(null);
+  const observedVersion = useRef(observed.version);
+  useLayoutEffect(() => {
+    observedVersion.current = observed.version;
+  }, [observed.version]);
+  useLayoutEffect(() => {
+    return () => {
+      const active = operation.current;
+      operation.current = null;
+      if (active?.kind === 'reload') active.request.abort();
+    };
+  }, [port]);
+  const busy = pending !== undefined || checkingAccess;
+  const stale = error?.code === 'conflict' || observed.version > baseline.version;
+  const feedback =
+    stale && error?.code !== 'conflict' ? new IdentityError('conflict', 'stale-version') : error;
   const form = useFoundationForm<Values>({
-    defaultValues: formValues(initial),
+    defaultValues: formValues(baseline),
     schema: () =>
       import('./password-policy-schema').then((module) => module.passwordPolicyFormSchema),
   });
@@ -85,22 +128,67 @@ function PasswordPolicyFields({
     pageId: 'system-settings.password-policy',
     message: () => t('identityProduct.unsaved'),
     isDirty: () => form.isDirty,
-    isSubmitting: () => pending,
+    isSubmitting: () => pending !== undefined,
   });
   async function persist(save: () => Promise<PasswordPolicy>) {
-    if (pending) return;
-    setPending(true);
+    if (stale || checkingAccess || operation.current) return;
+    const active = { kind: 'save' } as const;
+    operation.current = active;
+    setPending(active.kind);
     setError(null);
     try {
       const saved = await save();
+      if (operation.current !== active) return;
       setBaseline(saved);
       form.reset(formValues(saved));
       notify({ title: t('systemSettings.password.saved'), tone: 'success' });
     } catch (failure) {
-      setError(failure instanceof IdentityError ? failure : new IdentityError('unavailable'));
+      if (operation.current !== active) return;
+      const issue = policyError(failure);
+      if (accessLost(issue)) onAccessLost(issue);
+      else setError(issue);
     } finally {
-      setPending(false);
+      if (operation.current === active) {
+        operation.current = null;
+        setPending(undefined);
+      }
     }
+  }
+  async function reloadLatest() {
+    if (!stale || checkingAccess || operation.current) return;
+    const active = { kind: 'reload', request: new AbortController() } as const;
+    operation.current = active;
+    setPending(active.kind);
+    setReloadFailure(undefined);
+    try {
+      const latest = await port.read(active.request.signal);
+      if (operation.current !== active) return;
+      if (latest.version <= baseline.version || latest.version < observedVersion.current) {
+        setReloadFailure('revisionStillStale');
+        return;
+      }
+      setBaseline(latest);
+      form.reset(formValues(latest));
+      setError(null);
+      notify({ title: t('systemSettings.password.draftReplaced'), tone: 'success' });
+    } catch (failure) {
+      if (operation.current !== active) return;
+      const issue = policyError(failure);
+      if (accessLost(issue)) onAccessLost(issue);
+      else setReloadFailure('reloadFailed');
+    } finally {
+      if (operation.current === active) {
+        operation.current = null;
+        setPending(undefined);
+      }
+    }
+  }
+  function cancelReload() {
+    const active = operation.current;
+    if (active?.kind !== 'reload') return;
+    operation.current = null;
+    active.request.abort();
+    setPending(undefined);
   }
   return (
     <FoundationForm
@@ -124,17 +212,36 @@ function PasswordPolicyFields({
             : 'systemSettings.password.configured',
         )}
       </p>
-      <IdentityMutationError error={error} />
-      {error?.code === 'conflict' ? (
-        <Action variant="secondary" onPress={reload}>
-          {t('identityProduct.refresh')}
-        </Action>
-      ) : null}
+      <IdentityMutationError
+        error={feedback}
+        recovery={
+          stale ? (
+            <>
+              {reloadFailure ? <p>{t('systemSettings.password.' + reloadFailure)}</p> : null}
+              <div className="flex flex-wrap gap-2">
+                <Action
+                  variant="secondary"
+                  disabled={busy}
+                  loading={pending === 'reload'}
+                  onPress={() => void reloadLatest()}
+                >
+                  {t('systemSettings.password.replaceDraft')}
+                </Action>
+                {pending === 'reload' ? (
+                  <Action variant="quiet" onPress={cancelReload}>
+                    {t('systemSettings.password.cancelReload')}
+                  </Action>
+                ) : null}
+              </div>
+            </>
+          ) : null
+        }
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           label={t('systemSettings.password.minimum')}
           inputMode="numeric"
-          disabled={pending}
+          disabled={busy}
           {...form.registerField('minLength')}
           {...(form.hasError('minLength')
             ? { error: t('systemSettings.password.lengthError') }
@@ -143,7 +250,7 @@ function PasswordPolicyFields({
         <TextField
           label={t('systemSettings.password.maximum')}
           inputMode="numeric"
-          disabled={pending}
+          disabled={busy}
           {...form.registerField('maxLength')}
           {...(form.hasError('maxLength')
             ? { error: t('systemSettings.password.lengthError') }
@@ -157,18 +264,18 @@ function PasswordPolicyFields({
             description={t('systemSettings.password.complexityDescription')}
             checked={field.value}
             onCheckedChange={field.onChange}
-            disabled={pending}
+            disabled={busy}
           />
         )}
       </FoundationControlledField>
       <div className="flex flex-wrap gap-2">
-        <Action type="submit" disabled={pending || !form.isDirty} loading={form.isSubmitting}>
+        <Action type="submit" disabled={busy || stale || !form.isDirty} loading={form.isSubmitting}>
           {t('systemSettings.password.save')}
         </Action>
         {baseline.overridden ? (
           <Action
             variant="secondary"
-            disabled={pending}
+            disabled={busy || stale}
             onPress={() => {
               void persist(() => port.reset(baseline.version));
             }}

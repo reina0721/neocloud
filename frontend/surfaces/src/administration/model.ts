@@ -211,7 +211,7 @@ export type PasswordPolicy = z.infer<typeof passwordPolicySchema>;
 export type PasswordPolicyInput = Omit<PasswordPolicy, 'overridden'>;
 export interface AdministrationPort {
   passwordPolicy: {
-    read(): Promise<PasswordPolicy>;
+    read(signal?: AbortSignal): Promise<PasswordPolicy>;
     update(input: PasswordPolicyInput): Promise<PasswordPolicy>;
     reset(version: number): Promise<PasswordPolicy>;
   };

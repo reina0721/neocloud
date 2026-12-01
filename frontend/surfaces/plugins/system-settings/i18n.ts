@@ -52,6 +52,11 @@ export const pluginI18nResources = {
           save: '保存密码规则',
           restore: '恢复配置中的规则',
           saved: '密码规则已更新',
+          replaceDraft: '读取最新规则并替换草稿',
+          cancelReload: '取消读取',
+          reloadFailed: '暂时无法读取最新规则。草稿已保留，可以重试。',
+          revisionStillStale: '尚未读取到更新的规则版本。草稿已保留，可以重试。',
+          draftReplaced: '已用最新密码规则替换草稿',
         },
         site: {
           title: '站点信息',
@@ -169,6 +174,11 @@ export const pluginI18nResources = {
           save: 'Save password rules',
           restore: 'Restore configured rules',
           saved: 'Password rules updated',
+          replaceDraft: 'Read latest rules and replace draft',
+          cancelReload: 'Cancel reading',
+          reloadFailed: 'Could not read the latest rules. Your draft is still here. Try again.',
+          revisionStillStale: 'A newer version is unavailable. Your draft is still here. Try again.',
+          draftReplaced: 'Draft replaced with the latest password rules',
         },
         site: {
           title: 'Site information',

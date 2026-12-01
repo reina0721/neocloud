@@ -114,10 +114,11 @@ export function createAdministrationPort(
   }
   return {
     passwordPolicy: {
-      read: () =>
-        securityOperation(async () =>
-          passwordPolicySchema.parse(await json('/system/password-policy')),
-        ),
+      read: (signal) =>
+        securityOperation(async () => {
+          const value = await json('/system/password-policy', signal ? { signal } : {});
+          return passwordPolicySchema.parse(value);
+        }, signal),
       update: (value) =>
         securityOperation(async () =>
           passwordPolicySchema.parse(await write('/system/password-policy', value, 'PUT')),
