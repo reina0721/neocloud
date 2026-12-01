@@ -141,7 +141,9 @@ export function createPublicFilesRuntime(
     return value;
   };
   async function readMetadata(signal?: AbortSignal) {
-    metadata = publicShareSchema.parse(await call('', signal ? { signal } : {}));
+    const value = publicShareSchema.parse(await call('', signal ? { signal } : {}));
+    if (signal?.aborted) throw new FilesError('canceled');
+    metadata = value;
     directory = undefined;
     return metadata;
   }
@@ -374,6 +376,7 @@ export function createPublicFilesRuntime(
           ...(signal ? { signal } : {}),
         }),
       );
+      if (signal?.aborted) throw new FilesError('canceled');
       ticket = result.ticket;
       metadata = undefined;
       directory = undefined;
@@ -394,6 +397,7 @@ export function createPublicFilesRuntime(
         ),
       );
       const current = value.breadcrumbs.at(-1);
+      if (signal?.aborted) throw new FilesError('canceled');
       if (!current || (query.parent && current.id !== query.parent))
         throw new FilesError('unavailable');
       directory = { id: current.id, upload: value.permissions.upload };

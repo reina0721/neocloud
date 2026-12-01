@@ -69,6 +69,7 @@ export function PublicSharePage() {
     [notice, setNotice] = useState(''),
     [password, setPassword] = useState(''),
     [unlocking, setUnlocking] = useState(false),
+    [unlockNeedsRecheck, setUnlockNeedsRecheck] = useState(false),
     [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<readonly PublicFileEntry[]>([]),
     [batchFailures, setBatchFailures] = useState<readonly { id: string; message: string }[]>([]);
@@ -77,6 +78,7 @@ export function PublicSharePage() {
     [change, setChange] = useState<PublicChange>(),
     [uploading, setUploading] = useState(false);
   const reading = useRef<AbortController>(null);
+  const unlockRequest = useRef<AbortController>(null);
   const focusAfterNavigation = useRef<PublicFileQuery>(null);
   const currentBreadcrumb = useRef<HTMLSpanElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -96,6 +98,12 @@ export function PublicSharePage() {
     setNotice('');
     closeActions();
   }, [closeActions]);
+  const cancelUnlock = useCallback(() => {
+    const request = unlockRequest.current;
+    unlockRequest.current = null;
+    request?.abort();
+  }, []);
+  useEffect(() => cancelUnlock, [port, cancelUnlock]);
   useEffect(() => {
     const controller = new AbortController();
     reading.current = controller;
@@ -159,6 +167,9 @@ export function PublicSharePage() {
   const beginRead = () => {
     focusAfterNavigation.current = null;
     reading.current?.abort();
+    cancelUnlock();
+    setUnlocking(false);
+    setUnlockNeedsRecheck(false);
     setLoading(true);
     setFailure(undefined);
     setDirectoryUnavailable(false);
@@ -169,6 +180,36 @@ export function PublicSharePage() {
     beginRead();
     setRevision((value) => value + 1);
   };
+  async function unlock() {
+    if (loading || unlockNeedsRecheck || unlockRequest.current) return;
+    const request = new AbortController();
+    unlockRequest.current = request;
+    setUnlocking(true);
+    setFailure(undefined);
+    try {
+      await port.unlock(password, request.signal);
+      if (unlockRequest.current !== request) return;
+      setPassword('');
+      setSelected([]);
+      setSearch('');
+      setQuery(initialPublicQuery);
+      refresh();
+    } catch (error) {
+      if (unlockRequest.current !== request) return;
+      const code = errorCode(error);
+      if (['invalid', 'missing', 'forbidden', 'unauthenticated'].includes(code)) {
+        setPassword('');
+        clearDirectory();
+      }
+      if (code === 'invalid') setUnlockNeedsRecheck(true);
+      else setFailure(code);
+    } finally {
+      if (unlockRequest.current === request) {
+        unlockRequest.current = null;
+        setUnlocking(false);
+      }
+    }
+  }
   const navigate = (next: PublicFileQuery, focusDirectory = false) => {
     beginRead();
     setSelected([]);
@@ -295,7 +336,7 @@ export function PublicSharePage() {
           </a>
         ) : null}
         {notice ? <p role="status">{notice}</p> : null}
-        {loading && share && !share.locked ? <p role="status">{t('publicFiles.loading')}</p> : null}
+        {loading && share ? <p role="status">{t('publicFiles.loading')}</p> : null}
         {loading && !share ? (
           <StateSurface
             state="loading"
@@ -336,36 +377,35 @@ export function PublicSharePage() {
               )}
             </a>
           </section>
+        ) : unlockNeedsRecheck ? (
+          <StateSurface
+            state="error"
+            icon={<Cloud />}
+            title={t('publicFiles.unlockPolicyChanged')}
+            description={t('publicFiles.unlockPolicyChangedHint')}
+            announcement="urgent"
+            actionLabel={t('publicFiles.recheckAccess')}
+            onAction={refresh}
+          />
         ) : share?.locked || (!share && failure === 'locked') ? (
           <Section title={t('publicFiles.password')} contentInset>
             <form
               className="flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
-                setUnlocking(true);
-                setFailure(undefined);
-                void port
-                  .unlock(password)
-                  .then(() => {
-                    setPassword('');
-                    setSelected([]);
-                    setSearch('');
-                    setQuery(initialPublicQuery);
-                    refresh();
-                  })
-                  .catch((error: unknown) => setFailure(errorCode(error)))
-                  .finally(() => setUnlocking(false));
+                void unlock();
               }}
             >
               <PasswordField
                 label={t('publicFiles.password')}
                 value={password}
+                disabled={loading || unlocking}
                 purpose="current"
                 showLabel={t('publicFiles.showPassword')}
                 hideLabel={t('publicFiles.hidePassword')}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              <Action type="submit" loading={unlocking}>
+              <Action type="submit" disabled={loading} loading={unlocking}>
                 {t('publicFiles.unlock')}
               </Action>
             </form>
