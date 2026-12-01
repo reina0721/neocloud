@@ -1,5 +1,5 @@
 'use client';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { CurrentSiteLogo, useSiteProfile } from '@neocloud/surface/administration/runtime';
 import {
@@ -18,6 +18,7 @@ import { usePublicFiles } from '../../../src/files/runtime';
 import { formatFileBytes } from '../../../src/files/format';
 import {
   FilesError,
+  type FilesErrorCode,
   type PublicFileEntry,
   type PublicShare,
   type PublicFileListing,
@@ -41,6 +42,16 @@ const PublicUploadDialog = lazy(() =>
   import('./upload-dialog').then((module) => ({ default: module.PublicUploadDialog })),
 );
 
+function canBrowseRoot(share: PublicShare) {
+  return (
+    !share.locked && !share.denied && share.root?.kind === 'folder' && share.permissions?.browse
+  );
+}
+
+function errorCode(error: unknown): FilesErrorCode {
+  return error instanceof FilesError ? error.code : 'unavailable';
+}
+
 export function PublicSharePage() {
   const port = usePublicFiles(),
     { t } = useFrontendTranslation();
@@ -52,7 +63,8 @@ export function PublicSharePage() {
     [search, setSearch] = useState(''),
     [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true),
-    [failure, setFailure] = useState(''),
+    [failure, setFailure] = useState<FilesErrorCode>(),
+    [directoryUnavailable, setDirectoryUnavailable] = useState(false),
     [notice, setNotice] = useState(''),
     [password, setPassword] = useState(''),
     [unlocking, setUnlocking] = useState(false),
@@ -63,45 +75,92 @@ export function PublicSharePage() {
     [preview, setPreview] = useState<Readonly<{ entry: PublicFileEntry; edit: boolean }>>(),
     [change, setChange] = useState<PublicChange>(),
     [uploading, setUploading] = useState(false);
-  const errorText = (error: unknown) =>
-    t(`publicFiles.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
+  const reading = useRef<AbortController>(null);
+  const uploadSaved = useRef(false);
+  const closeActions = useCallback(() => {
+    setCreating(undefined);
+    setPreview(undefined);
+    setChange(undefined);
+    setUploading(false);
+    uploadSaved.current = false;
+  }, []);
+  const clearDirectory = useCallback(() => {
+    setShare(undefined);
+    setListing(undefined);
+    setSelected([]);
+    setBatchFailures([]);
+    setNotice('');
+    closeActions();
+  }, [closeActions]);
   useEffect(() => {
     const controller = new AbortController();
+    reading.current = controller;
     void (async () => {
       try {
         const value = await port.metadata(controller.signal);
         if (controller.signal.aborted) return;
-        setShare(value);
-        setListing(undefined);
-        setFailure('');
-        if (value.locked || value.denied) return;
-        if (value.root?.kind === 'folder' && value.permissions?.browse) {
+        if (!canBrowseRoot(value)) {
+          if (value.locked || value.denied || (query.parent && query.parent !== value.root?.id))
+            clearDirectory();
+          setShare(value);
+          return;
+        }
+        try {
           const entries = await port.entries(query, controller.signal);
-          if (!controller.signal.aborted) setListing(entries);
+          if (controller.signal.aborted) return;
+          setShare(value);
+          setListing(entries);
+          setSelected((current) =>
+            entries.items.filter((entry) => current.some((item) => item.id === entry.id)),
+          );
+          setBatchFailures((current) =>
+            current.filter((item) => entries.items.some((entry) => entry.id === item.id)),
+          );
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          const code = errorCode(error);
+          if (
+            !query.parent ||
+            query.parent === value.root?.id ||
+            (code !== 'forbidden' && code !== 'missing')
+          )
+            throw error;
+          clearDirectory();
+          // 目录请求失败时链接本身也可能已撤销，重新验证后再提供返回入口。
+          const root = await port.metadata(controller.signal);
+          if (controller.signal.aborted) return;
+          if (!canBrowseRoot(root)) setShare(root);
+          else if (query.parent !== root.root?.id) setDirectoryUnavailable(true);
+          else throw error;
         }
       } catch (error) {
         if (!controller.signal.aborted) {
-          setShare(undefined);
-          setListing(undefined);
-          setFailure(
-            t(`publicFiles.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-          );
+          clearDirectory();
+          setFailure(errorCode(error));
         }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     })();
-    return () => controller.abort();
-  }, [port, query, revision, t]);
-  const refresh = () => {
+    return () => {
+      controller.abort();
+      if (reading.current === controller) reading.current = null;
+    };
+  }, [port, query, revision, clearDirectory]);
+  const beginRead = () => {
+    reading.current?.abort();
     setLoading(true);
-    setFailure('');
+    setFailure(undefined);
+    setDirectoryUnavailable(false);
+    setListing(undefined);
+    closeActions();
+  };
+  const refresh = () => {
+    beginRead();
     setRevision((value) => value + 1);
   };
   const navigate = (next: PublicFileQuery) => {
-    setLoading(true);
-    setFailure('');
-    setListing(undefined);
+    beginRead();
     setSelected([]);
     setBatchFailures([]);
     setQuery(next);
@@ -113,8 +172,14 @@ export function PublicSharePage() {
   const root = share?.root,
     rights = listing?.permissions ?? share?.permissions,
     limits = share?.limits;
-  const items = root?.kind === 'folder' ? (listing?.items ?? []) : root ? [root] : [];
-  const parent = query.parent || root?.id || '';
+  const items = loading
+    ? []
+    : root?.kind === 'folder'
+      ? (listing?.items ?? [])
+      : root
+        ? [root]
+        : [];
+  const parent = listing?.breadcrumbs.at(-1)?.id ?? root?.id ?? '';
   const currentSelected = items.filter((entry) => selected.some((item) => item.id === entry.id));
   const toggle = (entry: PublicFileEntry, checked: boolean) =>
     setSelected((value) =>
@@ -127,9 +192,9 @@ export function PublicSharePage() {
   const run = (operation: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
-    setFailure('');
+    setFailure(undefined);
     void operation()
-      .catch((error: unknown) => setFailure(errorText(error)))
+      .catch((error: unknown) => setFailure(errorCode(error)))
       .finally(() => setBusy(false));
   };
   const applied = (result: SharedBatchResult) => {
@@ -172,7 +237,7 @@ export function PublicSharePage() {
           }
           secondary={
             <>
-              {!loading && share ? (
+              {!loading && share && (!query.parent || (!share.locked && !share.denied)) ? (
                 <a
                   className="rounded-control border border-border px-4 py-2 text-sm"
                   href={port.saveShortcutHref()}
@@ -180,9 +245,11 @@ export function PublicSharePage() {
                   {t('publicFiles.saveShortcut')}
                 </a>
               ) : null}
-              <Action variant="secondary" onPress={refresh}>
-                {t('publicFiles.refresh')}
-              </Action>
+              {!directoryUnavailable ? (
+                <Action variant="secondary" onPress={refresh}>
+                  {t('publicFiles.refresh')}
+                </Action>
+              ) : null}
             </>
           }
         />
@@ -192,7 +259,10 @@ export function PublicSharePage() {
           </p>
         ) : null}
         <PageHeader
-          title={share?.title || root?.name || t('publicFiles.title')}
+          title={
+            (!share?.locked && !share?.denied && (share?.title || root?.name)) ||
+            t('publicFiles.title')
+          }
           description={t(
             root?.kind === 'file'
               ? 'publicFiles.collaboration.rootProtected'
@@ -201,10 +271,10 @@ export function PublicSharePage() {
         />
         {failure ? (
           <p role="alert" className="text-danger">
-            {failure}
+            {t(`publicFiles.errors.${failure}`)}
           </p>
         ) : null}
-        {failure === t('publicFiles.errors.unauthenticated') ? (
+        {failure === 'unauthenticated' ? (
           <a href={port.signInHref()} className="text-sm text-brand underline">
             {t('publicFiles.access.signIn')}
           </a>
@@ -217,6 +287,16 @@ export function PublicSharePage() {
             icon={<Cloud />}
             title={t('publicFiles.loading')}
             description={t('publicFiles.collaboration.subtitle')}
+          />
+        ) : directoryUnavailable ? (
+          <StateSurface
+            state="permission-denied"
+            icon={<Cloud />}
+            title={t('publicFiles.childUnavailable')}
+            description={t('publicFiles.childUnavailableDescription')}
+            announcement="urgent"
+            actionLabel={t('publicFiles.returnToRoot')}
+            onAction={() => openFolder('')}
           />
         ) : share?.denied ? (
           <section className="space-y-4">
@@ -241,14 +321,14 @@ export function PublicSharePage() {
               )}
             </a>
           </section>
-        ) : share?.locked || (!share && failure === t('publicFiles.errors.locked')) ? (
+        ) : share?.locked || (!share && failure === 'locked') ? (
           <Section title={t('publicFiles.password')} contentInset>
             <form
               className="flex flex-wrap items-end gap-3"
               onSubmit={(event) => {
                 event.preventDefault();
                 setUnlocking(true);
-                setFailure('');
+                setFailure(undefined);
                 void port
                   .unlock(password)
                   .then(() => {
@@ -258,7 +338,7 @@ export function PublicSharePage() {
                     setQuery(initialPublicQuery);
                     refresh();
                   })
-                  .catch((error: unknown) => setFailure(errorText(error)))
+                  .catch((error: unknown) => setFailure(errorCode(error)))
                   .finally(() => setUnlocking(false));
               }}
             >
@@ -277,7 +357,7 @@ export function PublicSharePage() {
           </Section>
         ) : root && rights && limits ? (
           <>
-            {root.kind === 'folder' && (rights.create || rights.upload) ? (
+            {!loading && root.kind === 'folder' && (rights.create || rights.upload) ? (
               <Toolbar
                 label={t('publicFiles.title')}
                 primary={
@@ -381,7 +461,7 @@ export function PublicSharePage() {
               />
             ) : (
               <>
-                {selected.length ? (
+                {!loading && selected.length ? (
                   <Toolbar
                     label={t('publicFiles.collaboration.selected', { count: selected.length })}
                     primary={
@@ -423,7 +503,7 @@ export function PublicSharePage() {
                     }
                   />
                 ) : null}
-                {batchFailures.length ? (
+                {!loading && batchFailures.length ? (
                   <ul className="space-y-2 text-sm text-danger" aria-live="polite">
                     {batchFailures.map((item) => (
                       <li key={item.id}>
@@ -604,8 +684,13 @@ export function PublicSharePage() {
                 <PublicUploadDialog
                   parent={parent}
                   limit={limits.batchEntries}
-                  onClose={() => setUploading(false)}
-                  onSaved={refresh}
+                  onClose={() => {
+                    setUploading(false);
+                    if (uploadSaved.current) refresh();
+                  }}
+                  onSaved={() => {
+                    uploadSaved.current = true;
+                  }}
                 />
               ) : null}
             </Suspense>

@@ -13,6 +13,9 @@ const zh = {
   download: '下载文件',
   empty: '目录为空',
   emptyDescription: '此分享目录目前没有可见文件。',
+  childUnavailable: '无法访问此分享子目录',
+  childUnavailableDescription: '目录已不存在或访问权限已变化。',
+  returnToRoot: '返回分享根目录',
   errors: {
     missing: '分享已撤销、已到期或内容不可访问。',
     locked: '请输入正确的访问密码；访问凭据可能已经过期。',
@@ -37,6 +40,10 @@ const en = {
   download: 'Download file',
   empty: 'Empty folder',
   emptyDescription: 'This shared folder has no visible files.',
+  childUnavailable: 'This shared subfolder is unavailable',
+  childUnavailableDescription:
+    'The folder no longer exists or its access permissions have changed.',
+  returnToRoot: 'Return to share root',
   errors: {
     missing: 'This share is revoked, expired, or unavailable.',
     locked: 'Enter the correct password. Your access grant may have expired.',

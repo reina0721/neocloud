@@ -373,12 +373,14 @@ export function PersonalShell({ children }: Readonly<{ children: ReactNode }>) {
           placement="left"
           composition="navigation"
         >
-          <PersonalNav
-            pathname={pathname}
-            zh={zh}
-            canAdmin={canAdmin}
-            onNavigate={() => setMobileOpen(false)}
-          />
+          <div className="flex h-full min-h-0 flex-col">
+            <PersonalNav
+              pathname={pathname}
+              zh={zh}
+              canAdmin={canAdmin}
+              onNavigate={() => setMobileOpen(false)}
+            />
+          </div>
         </DrawerSurface>
 
         <main

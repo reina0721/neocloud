@@ -371,7 +371,8 @@ func (s *Sharing) Unlock(ctx context.Context, token, password string) (UnlockRes
 	if err != nil {
 		return UnlockResult{}, err
 	}
-	if snapshot.Share.PasswordHash == "" {
+	verified := snapshot.Share
+	if verified.PasswordHash == "" {
 		return UnlockResult{}, model.ErrInvalid
 	}
 	release, err := s.acquireKDF(ctx)
@@ -380,10 +381,10 @@ func (s *Sharing) Unlock(ctx context.Context, token, password string) (UnlockRes
 	}
 	defer release()
 	now := s.files.clock.Now().UTC()
-	if err := s.store.ReserveShareAttempt(ctx, snapshot.Share.ID, now, s.policy.AttemptWindow, s.policy.AttemptLimit); err != nil {
+	if err := s.store.ReserveShareAttempt(ctx, verified.ID, now, s.policy.AttemptWindow, s.policy.AttemptLimit); err != nil {
 		return UnlockResult{}, err
 	}
-	match, err := s.passwords.Verify(snapshot.Share.PasswordHash, password)
+	match, err := s.passwords.Verify(verified.PasswordHash, password)
 	if err != nil {
 		return UnlockResult{}, fmt.Errorf("verify share password: %w", err)
 	}
@@ -393,20 +394,29 @@ func (s *Sharing) Unlock(ctx context.Context, token, password string) (UnlockRes
 	if !match {
 		return UnlockResult{}, model.ErrShareLocked
 	}
-	// KDF 期间可能发生撤销或到期，签发前重新检查；读取内容时仍会再次检查。
+	// 验证结果仅适用于读取密码时的分享版本，签发事务会再次核对该版本。
 	current, err := s.inspect(ctx, token, "")
 	if err != nil {
 		return UnlockResult{}, err
+	}
+	if current.Share.ID != verified.ID {
+		return UnlockResult{}, model.ErrMissing
+	}
+	if current.Share.PasswordHash == "" {
+		return UnlockResult{}, model.ErrInvalid
+	}
+	if current.Share.Revision != verified.Revision {
+		return UnlockResult{}, model.ErrShareLocked
 	}
 	ticket, err := newCapabilitySecret()
 	if err != nil {
 		return UnlockResult{}, err
 	}
 	expires := s.files.clock.Now().UTC().Add(s.policy.GrantTTL)
-	if current.Share.ExpiresAt.Before(expires) {
-		expires = current.Share.ExpiresAt
+	if verified.ExpiresAt.Before(expires) {
+		expires = verified.ExpiresAt
 	}
-	if err := s.store.PutShareGrant(ctx, model.ShareGrant{Digest: credentialDigest("grant", ticket), ShareID: current.Share.ID, ShareRevision: current.Share.Revision, ExpiresAt: expires}, s.files.clock.Now().UTC()); err != nil {
+	if err := s.store.PutShareGrant(ctx, model.ShareGrant{Digest: credentialDigest("grant", ticket), ShareID: verified.ID, ShareRevision: verified.Revision, ExpiresAt: expires}, s.files.clock.Now().UTC()); err != nil {
 		return UnlockResult{}, err
 	}
 	return UnlockResult{Ticket: ticket, ExpiresAt: expires}, nil
