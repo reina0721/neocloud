@@ -1886,26 +1886,30 @@ export function FilesPage({
                   </div>
                 </div>
               </div>
+              {listing && !loading && !navigating ? (
+                <p
+                  role="status"
+                  className={
+                    search || filterKey
+                      ? `mt-1 text-xs text-ink-muted${hasSelection ? '' : ' @min-[48rem]:sr-only'}`
+                      : 'sr-only'
+                  }
+                >
+                  {t('files.explorer.results', {
+                    count: listing.total,
+                    scope: trash
+                      ? t('files.explorer.scopeTrash')
+                      : filters.scope === 'tree'
+                        ? t('files.explorer.scopeTree')
+                        : searchesAllFiles
+                          ? t('files.explorer.scopeAll')
+                          : t('files.explorer.scopeFolder'),
+                  })}
+                </p>
+              ) : null}
             </div>
           }
         />
-        {listing && !loading && !navigating ? (
-          <p
-            role="status"
-            className={search || filterKey ? 'text-xs text-ink-muted md:sr-only' : 'sr-only'}
-          >
-            {t('files.explorer.results', {
-              count: listing.total,
-              scope: trash
-                ? t('files.explorer.scopeTrash')
-                : filters.scope === 'tree'
-                  ? t('files.explorer.scopeTree')
-                  : searchesAllFiles
-                    ? t('files.explorer.scopeAll')
-                    : t('files.explorer.scopeFolder'),
-            })}
-          </p>
-        ) : null}
         {clipboard.entries.length ? (
           <section
             aria-label={t(
