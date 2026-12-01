@@ -24,8 +24,7 @@ export const systemUpdateMessages = {
           managedDocker:
             '已有双镜像 Docker 实例可由宿主管理者接管到单个托管容器。接管沿用原端口和数据，此后的应用升级在本页完成。',
           managedDockerGuide: '接管已有 Docker 实例',
-          docker:
-            '如需保留双镜像部署，可在宿主机的实例安装目录启用维护网关。操作会短暂停服。',
+          docker: '如需保留双镜像部署，可在宿主机的实例安装目录启用维护网关。操作会短暂停服。',
           dockerAccess: '通过受信 HTTPS 或本机回环地址打开维护页。',
           dockerGuide: '双镜像版维护网关说明',
           native:
@@ -43,6 +42,8 @@ export const systemUpdateMessages = {
           dismiss: '返回',
           noRollback: '当前没有可用的兼容整包回退版本。',
           noUpdate: '没有较新的兼容整包',
+          committedEnded: '版本已登记，任务已结束',
+          checkCurrentVersion: '请核对上方当前运行的 Go 和 Web 版本。',
           submitFailed: '请求未确认。请先查看当前任务，再决定是否重试。',
           confirm: {
             apply: '下载并验签兼容的正式整包，再一起切换 Go 和 Web。交接期间部分请求可能短暂等待。',
@@ -114,7 +115,8 @@ export const systemUpdateMessages = {
           managedDockerGuide: 'Adopt an existing Docker instance',
           docker:
             'To keep the paired-image deployment, enable the maintenance gateway from the instance directory on the host. The service briefly stops.',
-          dockerAccess: 'Open the maintenance page through trusted HTTPS or a local loopback address.',
+          dockerAccess:
+            'Open the maintenance page through trusted HTTPS or a local loopback address.',
           dockerGuide: 'Paired-image maintenance gateway guide',
           native:
             'If you installed the native Go and Web release, start the instance with neocloud-host to upgrade or roll back here.',
@@ -131,6 +133,8 @@ export const systemUpdateMessages = {
           dismiss: 'Go back',
           noRollback: 'No compatible complete release is available for rollback.',
           noUpdate: 'No newer compatible release',
+          committedEnded: 'Version recorded, task ended',
+          checkCurrentVersion: 'Check the current Go and Web versions above.',
           submitFailed: 'The request was not confirmed. Check the current task before retrying.',
           confirm: {
             apply:

@@ -1284,20 +1284,21 @@ export function FilesPage({
         { ...fileActions.queueCopy, disabled: clipboard.pending || hasSelectedShortcut },
         { ...fileActions.queueCut, disabled: clipboard.pending || hasSelectedShortcut },
       ];
+  const selectionArchiveLinks: MenuSubmenu = {
+    id: 'selection-archive-links',
+    label: t('files.explorer.menuArchiveLinks'),
+    icon: <Archive className="size-4" />,
+    options: [
+      fileActions.zip,
+      ...(targets.every((entry) => entry.kind === 'file')
+        ? [{ ...fileActions.directLinks, disabled: targets.length > directLinkBatchLimit }]
+        : []),
+    ],
+  };
   const selectionSubmenus: readonly MenuSubmenu[] = trash
     ? []
     : [
-        {
-          id: 'selection-archive-links',
-          label: t('files.explorer.menuArchiveLinks'),
-          icon: <Archive className="size-4" />,
-          options: [
-            { ...fileActions.zip, disabled: hasSelectedShortcut },
-            ...(targets.every((entry) => entry.kind === 'file')
-              ? [{ ...fileActions.directLinks, disabled: targets.length > directLinkBatchLimit }]
-              : []),
-          ],
-        },
+        ...(hasSelectedShortcut ? [] : [selectionArchiveLinks]),
         {
           id: 'selection-tags',
           label: t('files.annotations.tags'),

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   FoundationControlledField,
   FoundationForm,
@@ -26,50 +26,115 @@ import { SiteAddressesFields } from './site-addresses-fields';
 
 const logoFields = ['lightLogo', 'darkLogo'] as const;
 const linkFields = ['termsUrl', 'privacyUrl'] as const;
+type SiteProfileAdmin = NonNullable<ReturnType<typeof useSiteProfile>['admin']>;
 
 function profileDraft(profile: SiteProfile): SiteProfile {
   return { ...profile, siteAddresses: profile.siteAddresses ?? { primary: '', alternatives: [] } };
 }
 
 function ProfileForm({
-  initial,
+  saved,
+  admin,
   canWrite,
-  reload,
-}: Readonly<{ initial: SiteProfileManagement; canWrite: boolean; reload: () => void }>) {
+  checkingAccess,
+  adopt,
+  readDenied,
+}: Readonly<{
+  saved: SiteProfileManagement;
+  admin: SiteProfileAdmin;
+  canWrite: boolean;
+  checkingAccess: boolean;
+  adopt: (value: SiteProfileManagement) => void;
+  readDenied: () => void;
+}>) {
   const { t } = useFrontendTranslation();
-  const { admin } = useSiteProfile();
   const { notify } = useFeedback();
-  const [saved, setSaved] = useState(initial);
   const [failure, setFailure] = useState<SiteProfileError['code']>();
+  const [reloadFailure, setReloadFailure] = useState<'reloadFailed' | 'revisionStillStale'>();
+  const [pendingRead, setPendingRead] = useState<AbortController | null>(null);
+  const lifetime = useRef<{ read: AbortController | null } | null>(null);
   const [preview, setPreview] = useState<Partial<Pick<SiteProfile, 'lightLogo' | 'darkLogo'>>>({});
+  useLayoutEffect(() => {
+    const scope: { read: AbortController | null } = { read: null };
+    lifetime.current = scope;
+    return () => {
+      lifetime.current = null;
+      scope.read?.abort();
+    };
+  }, [admin, canWrite]);
+  const stale = failure === 'conflict';
+  const reloading = canWrite && pendingRead !== null && !pendingRead.signal.aborted;
   const form = useFoundationForm({
     schema: siteProfileSchema,
-    defaultValues: profileDraft(initial.profile),
+    defaultValues: profileDraft(saved.profile),
   });
   useRegisterDirtySource({
     pageId: 'system-settings.site',
     message: () => t('identityProduct.unsaved'),
     isDirty: () => form.isDirty,
-    isSubmitting: () => form.isSubmitting,
+    isSubmitting: () => form.isSubmitting || reloading,
   });
   const label = (key: string) => t('systemSettings.site.' + key);
-  const disabled = !canWrite || form.isSubmitting;
+  const disabled = !canWrite || checkingAccess || form.isSubmitting || reloading;
+  const blockMutation = disabled || stale;
   const invalid = (key: keyof SiteProfile) =>
     form.hasError(key) ? { error: label('invalid') } : {};
+  function adoptProfile(value: SiteProfileManagement) {
+    adopt(value);
+    setPreview({});
+    form.reset(profileDraft(value.profile));
+    setFailure(undefined);
+  }
   async function save(profile: SiteProfile) {
-    if (!admin || !canWrite) return;
+    const scope = lifetime.current;
+    if (!canWrite || checkingAccess || stale || !scope || scope.read) return;
     setFailure(undefined);
     try {
       const result = await admin.save({ revision: saved.revision, profile });
-      setSaved(result);
-      setPreview({});
-      form.reset(profileDraft(result.profile));
+      if (lifetime.current !== scope) return;
+      adoptProfile(result);
       notify({ title: label('saved'), tone: 'success' });
     } catch (error) {
-      setFailure(error instanceof SiteProfileError ? error.code : 'unavailable');
+      if (lifetime.current === scope)
+        setFailure(error instanceof SiteProfileError ? error.code : 'unavailable');
     }
   }
+  async function reload() {
+    const scope = lifetime.current;
+    if (disabled || !stale || !scope || scope.read) return;
+    const request = new AbortController();
+    scope.read = request;
+    setPendingRead(request);
+    setReloadFailure(undefined);
+    try {
+      const latest = await admin.read(request.signal);
+      if (request.signal.aborted || lifetime.current !== scope) return;
+      if (latest.revision <= saved.revision) {
+        setReloadFailure('revisionStillStale');
+        return;
+      }
+      adoptProfile(latest);
+      notify({ title: label('draftReplaced'), tone: 'success' });
+    } catch (error) {
+      if (request.signal.aborted || lifetime.current !== scope) return;
+      if (error instanceof SiteProfileError && error.code === 'forbidden') readDenied();
+      else setReloadFailure('reloadFailed');
+    } finally {
+      if (lifetime.current === scope && scope.read === request) {
+        scope.read = null;
+        setPendingRead(null);
+      }
+    }
+  }
+  function cancelReload() {
+    const scope = lifetime.current;
+    if (!scope?.read) return;
+    scope.read.abort();
+    scope.read = null;
+    setPendingRead(null);
+  }
   function reset() {
+    if (blockMutation || lifetime.current?.read) return;
     form.reset(profileDraft(saved.profile));
     setPreview({});
     setFailure(undefined);
@@ -78,14 +143,31 @@ function ProfileForm({
     <FoundationForm form={form} onSubmit={save} className="min-w-0 space-y-4">
       {!canWrite ? <p className="text-sm text-ink-muted">{label('readonly')}</p> : null}
       {failure ? (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid gap-2">
           <p className="text-sm text-danger" role="alert">
             {label(failure)}
           </p>
-          {failure === 'conflict' ? (
-            <Action variant="secondary" onPress={reload}>
-              {label('reload')}
-            </Action>
+          {stale && reloadFailure ? (
+            <p className="text-sm text-danger" role="alert">
+              {label(reloadFailure)}
+            </p>
+          ) : null}
+          {stale && canWrite ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Action
+                variant="secondary"
+                disabled={disabled}
+                loading={reloading}
+                onPress={() => void reload()}
+              >
+                {label('replaceDraft')}
+              </Action>
+              {reloading ? (
+                <Action variant="quiet" onPress={cancelReload}>
+                  {label('cancelReload')}
+                </Action>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -156,7 +238,7 @@ function ProfileForm({
                       <Action
                         size="sm"
                         variant="secondary"
-                        disabled={!candidate.success || src === field.value}
+                        disabled={disabled || !candidate.success || src === field.value}
                         onPress={() => setPreview((value) => ({ ...value, [name]: field.value }))}
                       >
                         {label(name === 'darkLogo' ? 'previewDark' : 'previewLight')}
@@ -196,12 +278,12 @@ function ProfileForm({
       {canWrite ? (
         <FormActions
           secondary={
-            <Action variant="quiet" disabled={form.isSubmitting || !form.isDirty} onPress={reset}>
+            <Action variant="quiet" disabled={blockMutation || !form.isDirty} onPress={reset}>
               {t('systemSettings.reset')}
             </Action>
           }
           primary={
-            <Action type="submit" disabled={form.isSubmitting || !form.isDirty}>
+            <Action type="submit" disabled={blockMutation || !form.isDirty}>
               {label('save')}
             </Action>
           }
@@ -211,47 +293,76 @@ function ProfileForm({
   );
 }
 
-export function SiteProfilePage() {
+function AuthorizedSiteProfile({
+  admin,
+  canWrite,
+  checkingAccess,
+}: Readonly<{ admin: SiteProfileAdmin; canWrite: boolean; checkingAccess: boolean }>) {
   const { t } = useFrontendTranslation();
-  const { admin } = useSiteProfile();
-  const access = useProductAccess();
-  const canRead = access.data?.permissions.includes('settings.read') === true;
-  const canWrite = access.data?.permissions.includes('settings.update') === true;
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<SiteProfileManagement | 'failed'>();
+  const [result, setResult] = useState<SiteProfileManagement | 'unavailable' | 'forbidden'>();
   function reload() {
     setResult(undefined);
     setAttempt((value) => value + 1);
   }
   useEffect(() => {
-    if (!admin || !canRead) return;
     const controller = new AbortController();
     void admin.read(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) setResult(value);
       },
-      () => {
-        if (!controller.signal.aborted) setResult('failed');
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setResult(
+            error instanceof SiteProfileError && error.code === 'forbidden'
+              ? 'forbidden'
+              : 'unavailable',
+          );
       },
     );
     return () => controller.abort();
-  }, [admin, attempt, canRead]);
+  }, [admin, attempt]);
+  if (typeof result === 'string')
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="alert">{t('systemSettings.site.' + result)}</p>
+        <Action variant="secondary" onPress={reload}>
+          {t('systemSettings.site.reload')}
+        </Action>
+      </div>
+    );
+  if (!result) return <p role="status">{t('administration.loading')}</p>;
+  return (
+    <ProfileForm
+      saved={result}
+      admin={admin}
+      canWrite={canWrite}
+      checkingAccess={checkingAccess}
+      adopt={setResult}
+      readDenied={() => setResult('forbidden')}
+    />
+  );
+}
+
+export function SiteProfilePage() {
+  const { t } = useFrontendTranslation();
+  const { admin } = useSiteProfile();
+  const access = useProductAccess({ retainDuringRefresh: true });
+  const allowed = access.data?.permissions.includes('settings.read') ? access.data : null;
   const label = (key: string) => t('systemSettings.site.' + key);
   return (
     <Page>
       <PageHeader title={label('page')} description={label('intro')} />
       <SettingsSections active="site" />
-      {!admin || (!access.loading && !canRead) ? (
+      {!admin || (!access.loading && !allowed) ? (
         <p role="status">{label(access.error || !admin ? 'unavailable' : 'forbidden')}</p>
-      ) : result === 'failed' ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p role="alert">{label('unavailable')}</p>
-          <Action variant="secondary" onPress={reload}>
-            {label('reload')}
-          </Action>
-        </div>
-      ) : result ? (
-        <ProfileForm initial={result} canWrite={canWrite} reload={reload} />
+      ) : allowed ? (
+        <AuthorizedSiteProfile
+          key={allowed.user.id}
+          admin={admin}
+          canWrite={allowed.permissions.includes('settings.update')}
+          checkingAccess={access.loading}
+        />
       ) : (
         <p role="status">{t('administration.loading')}</p>
       )}

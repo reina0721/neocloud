@@ -311,26 +311,26 @@ export function FileWorkspace({
   }
   const renderNavigation = (close: () => void, rail: boolean, mobile: boolean) => (
     <div className="surface-file-navigation flex h-full min-h-0 flex-col">
-      <div
-        className={
-          rail
-            ? 'flex shrink-0 flex-col items-center gap-1'
-            : 'flex shrink-0 items-center justify-between gap-2'
-        }
-      >
-        <FileLink
-          target="files"
-          title={siteName}
-          onNavigate={close}
-          className="flex min-w-0 items-center gap-3 px-4 py-2 text-base font-semibold"
+      {!mobile ? (
+        <div
+          className={
+            rail
+              ? 'flex shrink-0 flex-col items-center gap-1'
+              : 'flex shrink-0 items-center justify-between gap-2'
+          }
         >
-          <CurrentSiteLogo
-            className="size-6 shrink-0"
-            fallback={<Cloud className="size-6 shrink-0 text-brand" />}
-          />
-          <span className={rail ? 'sr-only' : 'truncate'}>{siteName}</span>
-        </FileLink>
-        {!mobile ? (
+          <FileLink
+            target="files"
+            title={siteName}
+            onNavigate={close}
+            className="flex min-w-0 items-center gap-3 px-4 py-2 text-base font-semibold"
+          >
+            <CurrentSiteLogo
+              className="size-6 shrink-0"
+              fallback={<Cloud className="size-6 shrink-0 text-brand" />}
+            />
+            <span className={rail ? 'sr-only' : 'truncate'}>{siteName}</span>
+          </FileLink>
           <IconAction
             label={t(collapsed ? 'files.workspace.expand' : 'files.workspace.collapse')}
             onPress={toggleSidebar}
@@ -338,8 +338,8 @@ export function FileWorkspace({
           >
             <Menu className="size-6" />
           </IconAction>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {!mobile && desktopNavigation && !isTrash ? (
         <div className={rail ? 'mt-3 flex shrink-0 justify-center' : 'mt-3 flex shrink-0 px-3'}>
           {renderCreationMenu(rail)}

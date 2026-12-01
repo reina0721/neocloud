@@ -279,16 +279,23 @@ access_origin() {
   printf 'http://%s:%s' "$host" "$port"
 }
 show_deployment() {
-  local listen=$bind
-  local api="neocloud-api:$version-$arch" web="neocloud-web:$version-$arch"
-  if [[ -f $root/releases/$version/images.env ]]; then
-    api=$(sed -n 's/^API_IMAGE=//p' "$root/releases/$version/images.env")
-    web=$(sed -n 's/^WEB_IMAGE=//p' "$root/releases/$version/images.env")
+  local listen=$bind containers images
+  if [[ $runtime == managed ]]; then
+    containers="${project}-managed-1"
+    images="neocloud-managed:$version-$arch"
+  else
+    local api="neocloud-api:$version-$arch" web="neocloud-web:$version-$arch"
+    if [[ -f $root/releases/$version/images.env ]]; then
+      api=$(sed -n 's/^API_IMAGE=//p' "$root/releases/$version/images.env")
+      web=$(sed -n 's/^WEB_IMAGE=//p' "$root/releases/$version/images.env")
+    fi
+    containers="${project}-backend-1、${project}-web-1"
+    images="$api、$web"
   fi
   if [[ $listen == *:* && $listen != \[*\] ]]; then listen="[$listen]"; fi
   printf '安装目录：%s\n数据目录：%s → /app/.data（app.db、storage/、transfers/）\n配置：%s/runtime.env\n数据库备份：%s/backups\n' "$root" "$data_dir" "$root" "$root"
-  printf 'Compose 项目：%s\n容器：%s-backend-1、%s-web-1\n网络：%s_default\n镜像：%s、%s\n' \
-    "$project" "$project" "$project" "$project" "$api" "$web"
+  printf 'Compose 项目：%s\n容器：%s\n网络：%s_default\n镜像：%s\n' \
+    "$project" "$containers" "$project" "$images"
   if [[ $layout == true ]]; then printf '实例归属卷：%s-instance\n' "$project"; fi
   if [[ $runtime == managed ]]; then
     printf '端口：%s:%s → 托管 Web 8080/tcp；管理端口仅在容器内监听\n' "$listen" "$port"

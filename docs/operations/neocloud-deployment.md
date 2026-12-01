@@ -70,6 +70,8 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 
 在线入口可在脚本名后加 `plan`，检查依赖、部署参数、Docker 资源与本机端口，无需创建实例。直接使用 Release 安装器时，`plan` 显示名称、路径与端口映射，无需连接 Docker 或写入安装目录。使用 `--version` 或带有 `version.txt` 的 `--release-dir` 时可离线预览。`plan --check` 额外通过本机 Docker 和 `ss` 检查项目名、数据目录和端口冲突。若曾显式传入不同的安装参数，请按状态输出中的实际实例与路径管理。
 
+容器和镜像按计划选定的部署方式显示。托管模式列出一个 `managed` 服务，双镜像模式列出 `backend` 和 `web` 服务。
+
 ### 安装向导
 
 下载在线安装入口后，可执行 `sudo -H bash ./neocloud-install.sh wizard`，按提示确认安装目录和监听地址。双镜像向导需要已安装的 Cosign，并可选择启用宿主网关。向导默认使用运行账户的 `~/neocloud`、`0.0.0.0:4180`。需要其他端口时，在命令末尾加 `--port`。安装中断后，可用向导中确认的目录和原版本重新运行安装命令。[安装 Cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
@@ -79,6 +81,8 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 在线首次安装导入托管镜像后，还需准备对应版本的应用整包，必要时从 GitHub 下载。验签后初始化数据库。终端会报告整包准备和等待托管容器就绪的阶段。
 
 系统所有者在「系统更新」检查、升级或兼容回退。容器内的 `neocloud-host` 下载并验签 `managed-full` 附件，排空旧请求并成对切换 Go 和 Web。应用升级期间沿用容器，交接超出等待预算的请求可能收到带重试提示的 503。`install.sh status` 分别显示托管镜像和实际程序版本。需要换宿主程序或基础镜像时，执行 `install.sh update-runtime --version vX.Y.Z`。[原生整包的升级与回退](backend-archive.md#更新与备份恢复)
+
+版本已写入更新记录且当前任务已经结束时，面板会提示核对运行版本。可在同页对照 Go 与 Web 当前版本和该任务的目标版本，并打开「服务运行状态」查看就绪状态。
 
 指定托管正式标签可用 `bash scripts/deploy-docker.sh up --version vX.Y.Z --dir /opt/neocloud`。断网安装时，在发布附件目录准备与架构匹配的 `_docker-managed.tar.gz`、`_managed-full.zip`、`install.sh`、`version.txt`、`checksums.txt` 和 `checksums.txt.sigstore.json`，独立准备 Sigstore 信任目录。先按下面的离线流程核验安装器，再执行 `install.sh install --runtime managed --release-dir <附件目录> --trust-dir <信任目录>`。已有验签缓存的容器可离线重启。
 

@@ -93,6 +93,7 @@ export function NativeUpdateControls({
   if (accessLost) return <p role="status">{t('systemUpdate.status.owner-required')}</p>;
 
   const job = status.job;
+  const committedEnded = job?.phase === 'committed' && job.done;
   const versions = t('systemUpdate.native.versions', {
     go: status.current,
     web: status.webVersion,
@@ -109,12 +110,19 @@ export function NativeUpdateControls({
             <p role="status" className="flex flex-wrap items-baseline gap-2">
               <StatusPill tone={job.phase === 'failed' ? 'danger' : 'neutral'}>
                 {t(
-                  job.phase === 'succeeded' && !job.target
-                    ? 'systemUpdate.native.noUpdate'
-                    : `systemUpdate.native.phases.${job.phase}`,
+                  committedEnded
+                    ? 'systemUpdate.native.committedEnded'
+                    : job.phase === 'succeeded' && !job.target
+                      ? 'systemUpdate.native.noUpdate'
+                      : `systemUpdate.native.phases.${job.phase}`,
                 )}
               </StatusPill>
               {job.target ? <span className="tabular-nums">{job.target}</span> : null}
+              {committedEnded ? (
+                <span className="basis-full text-ink-muted">
+                  {t('systemUpdate.native.checkCurrentVersion')}
+                </span>
+              ) : null}
             </p>
           ) : null}
           {!status.canRollback && !running ? (
