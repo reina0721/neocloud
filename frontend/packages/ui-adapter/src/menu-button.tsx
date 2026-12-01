@@ -7,7 +7,14 @@ import Paper from '@mui/material/Paper';
 import MenuItem from '@mui/material/MenuItem';
 import ListSubheader from '@mui/material/ListSubheader';
 import Divider from '@mui/material/Divider';
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 export type MenuAction = Readonly<{
   id: string;
   label: string;
@@ -94,13 +101,16 @@ export function MenuButton({
   const open = controlled ? isOpen : internalOpen;
   const id = useId();
   const submenuId = id + '-submenu';
-  const [submenu, setSubmenu] = useState<{
-    id: string;
-    anchor: HTMLElement;
-    layout: 'adjacent' | 'stacked';
-  } | null>(null);
-  const returnToTrigger = useRef<string | null>(null);
-  if (!open && submenu) setSubmenu(null);
+  const [branch, setBranch] = useState<
+    | { id: string; anchor: HTMLElement; layout: 'adjacent' | 'stacked' }
+    | { returnTo: string }
+    | null
+  >(null);
+  const rootList = useRef<HTMLUListElement>(null);
+  const submenu = branch && 'anchor' in branch ? branch : null;
+  const returnTo = branch && 'returnTo' in branch ? branch.returnTo : undefined;
+  if (!open && branch) setBranch(null);
+  else if (submenu && submenu.layout !== submenuLayout) setBranch({ returnTo: submenu.id });
   const submenuItem = submenu
     ? groups
         ?.flatMap((group) => group.items)
@@ -110,29 +120,29 @@ export function MenuButton({
     : undefined;
   const stackedSubmenu = submenu?.layout === 'stacked' ? submenuItem : undefined;
   const adjacentSubmenu = submenu?.layout === 'adjacent' ? submenuItem : undefined;
-  const stackedId = stackedSubmenu?.id;
+  const backId = stackedSubmenu ? `${id}-back-${stackedSubmenu.id}` : undefined;
+  const focusItemId = backId ?? (returnTo ? `${id}-trigger-${returnTo}` : undefined);
 
   useLayoutEffect(() => {
-    if (!open) returnToTrigger.current = null;
-    if (stackedId || !returnToTrigger.current) return;
-    document.getElementById(returnToTrigger.current)?.focus();
-    returnToTrigger.current = null;
-  }, [open, stackedId]);
+    const list = rootList.current;
+    if (!open || !focusItemId || !list) return;
+    const item = list.ownerDocument.getElementById(focusItemId);
+    if (item && list.contains(item)) item.focus();
+    else list.focus({ preventScroll: true });
+  }, [focusItemId, open]);
 
   const radio = submenuItem?.selectedId !== undefined;
   const point = contextAnchor?.point;
   const setOpen = (next: boolean) => {
-    if (!next) setSubmenu(null);
+    if (!next) setBranch(null);
     if (!controlled) setInternalOpen(next);
     onOpenChange?.(next);
   };
   const closeSubmenu = () => {
-    if (stackedSubmenu) returnToTrigger.current = `${id}-trigger-${stackedSubmenu.id}`;
-    else submenu?.anchor.focus({ preventScroll: true });
-    setSubmenu(null);
+    if (submenu) setBranch({ returnTo: submenu.id });
   };
   const openSubmenu = (item: MenuChoice | MenuSubmenu, element: HTMLElement) =>
-    setSubmenu({ id: item.id, anchor: element, layout: submenuLayout });
+    setBranch({ id: item.id, anchor: element, layout: submenuLayout });
   const act = (id: string) => {
     setOpen(false);
     onAction(id);
@@ -257,6 +267,7 @@ export function MenuButton({
             tabIndex: 0,
           },
           list: {
+            ref: rootList,
             'aria-label': stackedSubmenu?.label ?? menuLabel,
             onKeyDown: (event: KeyboardEvent<HTMLUListElement>) => {
               if (stackedSubmenu && event.key === 'ArrowLeft') {
@@ -270,7 +281,7 @@ export function MenuButton({
       >
         {stackedSubmenu
           ? [
-              <MenuItem key="submenu-back" autoFocus className="ui-option" onClick={closeSubmenu}>
+              <MenuItem key="submenu-back" id={backId} className="ui-option" onClick={closeSubmenu}>
                 <span aria-hidden="true">‹</span>
                 <span className="flex-1">{submenuBackLabel}</span>
               </MenuItem>,
