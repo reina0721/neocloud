@@ -163,6 +163,8 @@ DialogSurface 的 `footerAction` 用于由业务拥有的提交或结果操作�
 
 `MenuButton` 使用互斥的平铺 `items` 或分组 `groups`。分组可放普通动作、一层动作子菜单或单选偏好子菜单。普通子项使用 `menuitem`，单选项携带所选值并使用 `menuitemradio`。身份摘要组合在首组 Header，装饰头像隐藏重复名称。
 
+菜单和相邻子菜单的最小宽度随可用视口收缩。窄视口或字号放大后，动作标签和当前值可换行，保持图标和层级指示可见。
+
 `submenuLayout="adjacent"` 用于宽区域，鼠标悬停、点击或方向键可打开相邻子菜单。`submenuLayout="stacked"` 用于窄区域，点击或方向键在同一菜单中显示二级操作，保留当前组名与 `submenuBackLabel` 返回动作。返回动作、Escape 或左方向键恢复父菜单和原入口焦点。MUI 继续管理菜单、单选项、窗口边界与外部关闭。视口宽度和最大高度受限，滚动保留可操作内容。两种构成在 `/ui-elements/overlays` 使用同一组件和菜单数据。
 
 `MenuButton` 可通过 `isOpen/onOpenChange` 接入语义触发器。文件菜单使用 `contextAnchor` 指定打开位置和关闭后的焦点。鼠标提供坐标，键盘提供触发元素，三点按钮沿用普通菜单入口。批量菜单可用 `menuLabel` 声明操作范围。`CheckboxField` 的 `presentation="control-only"` 只隐藏可见标签，保留完整 accessible name 和原有选择/键盘行为，用于已经显示文件名的紧凑条目。
