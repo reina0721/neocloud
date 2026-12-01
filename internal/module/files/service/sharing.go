@@ -369,10 +369,11 @@ type PublicShare struct {
 	ExpiresAt      time.Time          `json:"expiresAt"`
 }
 type PublicShareLimits struct {
-	MaxFileBytes    int64 `json:"maxFileBytes"`
-	MaxTextBytes    int64 `json:"maxTextBytes"`
-	MaxPreviewBytes int64 `json:"maxPreviewBytes"`
-	BatchEntries    int   `json:"batchEntries"`
+	MaxFileBytes        int64 `json:"maxFileBytes"`
+	MaxTextBytes        int64 `json:"maxTextBytes"`
+	MaxPreviewBytes     int64 `json:"maxPreviewBytes"`
+	BatchEntries        int   `json:"batchEntries"`
+	ArchiveBatchEntries int   `json:"archiveBatchEntries"`
 }
 
 func (s *Sharing) Metadata(ctx context.Context, token, ticket string) (PublicShare, error) {
@@ -400,7 +401,13 @@ func (s *Sharing) Metadata(ctx context.Context, token, ticket string) (PublicSha
 		revision := snapshot.Share.Revision
 		result.Revision = &revision
 		result.Permissions = &permissions
-		result.Limits = &PublicShareLimits{MaxFileBytes: s.files.policy.MaxFileBytes, MaxTextBytes: s.files.policy.MaxTextBytes, MaxPreviewBytes: s.files.policy.MaxMediaBytes, BatchEntries: s.policy.BatchEntries}
+		result.Limits = &PublicShareLimits{
+			MaxFileBytes:        s.files.policy.MaxFileBytes,
+			MaxTextBytes:        s.files.policy.MaxTextBytes,
+			MaxPreviewBytes:     s.files.policy.MaxMediaBytes,
+			BatchEntries:        s.policy.BatchEntries,
+			ArchiveBatchEntries: min(s.policy.BatchEntries, s.files.policy.MaxBatchEntries),
+		}
 		root, _ := model.Find(snapshot.Entries, snapshot.Share.RootID)
 		entry := publicEntry(root)
 		entry.Permissions = permissions

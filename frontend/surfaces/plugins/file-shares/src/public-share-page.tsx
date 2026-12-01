@@ -261,6 +261,10 @@ export function PublicSharePage() {
         : [];
   const parent = listing?.breadcrumbs.at(-1)?.id ?? root?.id ?? '';
   const currentSelected = items.filter((entry) => selected.some((item) => item.id === entry.id));
+  const canDownloadSelection =
+    currentSelected.length > 0 && currentSelected.every((entry) => entry.permissions.download);
+  const archiveLimit = limits?.archiveBatchEntries ?? limits?.batchEntries ?? 0;
+  const archiveSelectionTooLarge = currentSelected.length > archiveLimit;
   const pageSelection = items.slice(0, limits?.batchEntries ?? 0);
   const toggle = (entry: PublicFileEntry, checked: boolean) =>
     setSelected((value) =>
@@ -577,11 +581,10 @@ export function PublicSharePage() {
                         <span>
                           {t('publicFiles.collaboration.selected', { count: selected.length })}
                         </span>
-                        {currentSelected.length > 0 &&
-                        currentSelected.every((entry) => entry.permissions.download) ? (
+                        {canDownloadSelection ? (
                           <Action
                             variant="secondary"
-                            disabled={busy}
+                            disabled={busy || archiveSelectionTooLarge}
                             onPress={() => run(() => port.archive(currentSelected))}
                           >
                             {t('publicFiles.collaboration.archive')}
@@ -607,6 +610,11 @@ export function PublicSharePage() {
                             </Action>
                           ) : null,
                         )}
+                        {canDownloadSelection && archiveSelectionTooLarge ? (
+                          <p role="status" className="basis-full text-xs text-ink-muted">
+                            {t('publicFiles.collaboration.archiveLimit', { count: archiveLimit })}
+                          </p>
+                        ) : null}
                       </div>
                     }
                   />

@@ -4279,6 +4279,9 @@ components:
     PublicShareLimits:
       additionalProperties: false
       properties:
+        archiveBatchEntries:
+          format: int64
+          type: integer
         batchEntries:
           format: int64
           type: integer
@@ -4296,6 +4299,7 @@ components:
         - maxTextBytes
         - maxPreviewBytes
         - batchEntries
+        - archiveBatchEntries
       type: object
     PublicText:
       additionalProperties: false

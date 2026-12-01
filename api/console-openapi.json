@@ -39331,6 +39331,10 @@
       "PublicShareLimits": {
         "additionalProperties": false,
         "properties": {
+          "archiveBatchEntries": {
+            "format": "int64",
+            "type": "integer"
+          },
           "batchEntries": {
             "format": "int64",
             "type": "integer"
@@ -39352,7 +39356,8 @@
           "maxFileBytes",
           "maxTextBytes",
           "maxPreviewBytes",
-          "batchEntries"
+          "batchEntries",
+          "archiveBatchEntries"
         ],
         "type": "object"
       },

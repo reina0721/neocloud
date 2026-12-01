@@ -201,6 +201,7 @@ export const publicShareLimitsSchema = z.object({
   maxTextBytes: z.number().int().positive().max(1048576),
   maxPreviewBytes: z.number().int().positive().max(33554432),
   batchEntries: z.number().int().positive().max(20),
+  archiveBatchEntries: z.number().int().positive().max(20).optional(),
 });
 export const publicShareSchema = z
   .object({
