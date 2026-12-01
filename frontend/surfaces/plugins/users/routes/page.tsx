@@ -1,34 +1,17 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
-import { IdentityError, defaultUserQuery } from '@neocloud/surface/identity/runtime';
-import { useIdentityQuery } from '../../../src/identity/use-query';
-import { IdentityQueryState } from '../../../src/identity/query-state';
-import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
-import { useFrontendTranslation } from '@neocloud/i18n';
+import { defaultUserQuery, userQuerySchema } from '../../../src/identity/model';
 import { UsersPage } from '../src/users-page';
 export default function UsersRoute() {
   const params = useSearchParams();
-  const { t } = useFrontendTranslation();
-  const parsed = useIdentityQuery(`users.params:${params.toString()}`, async () => {
-    const { userQuerySchema } = await import('../../../src/identity/model');
-    const query = userQuerySchema.safeParse({
-      q: params.get('q') ?? '',
-      status: params.get('status') ?? 'all',
-      roleId: params.get('roleId') ?? 'all',
-      sort: params.get('sort') ?? 'name',
-      direction: params.get('direction') ?? 'asc',
-      page: params.has('page') ? Number(params.get('page')) : defaultUserQuery.page,
-      pageSize: params.has('pageSize') ? Number(params.get('pageSize')) : defaultUserQuery.pageSize,
-    });
-    if (!query.success) throw new IdentityError('validation');
-    return query.data;
+  const parsed = userQuerySchema.safeParse({
+    q: params.get('q') ?? defaultUserQuery.q,
+    status: params.get('status') ?? defaultUserQuery.status,
+    roleId: params.get('roleId') ?? defaultUserQuery.roleId,
+    sort: params.get('sort') ?? defaultUserQuery.sort,
+    direction: params.get('direction') ?? defaultUserQuery.direction,
+    page: params.has('page') ? Number(params.get('page')) : defaultUserQuery.page,
+    pageSize: params.has('pageSize') ? Number(params.get('pageSize')) : defaultUserQuery.pageSize,
   });
-  return parsed.data ? (
-    <UsersPage key={params.toString()} query={parsed.data} />
-  ) : (
-    <Page>
-      <PageHeader title={t('users.title')} description={t('users.description')} />
-      <IdentityQueryState error={parsed.error} retry={parsed.reload} />
-    </Page>
-  );
+  return <UsersPage location={params.toString()} query={parsed.success ? parsed.data : null} />;
 }

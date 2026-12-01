@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useFrontendTranslation, formatDate, formatTimeOfDay, formatNumber } from '@neocloud/i18n';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import {
@@ -22,13 +22,18 @@ import { IdentityError, useIdentityPort } from '@neocloud/surface/identity/runti
 import { useProductInbox } from '../../../src/identity/use-inbox';
 import { useIdentityQuery } from '../../../src/identity/use-query';
 import { defaultInboxQuery, type InboxQuery } from './query-model';
+import { inboxQuerySchema } from './query';
 import {
   IdentityModeNotice,
   IdentityMutationError,
   IdentityQueryState,
   IdentityEmptyState,
 } from '../../../src/identity/query-state';
-export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQuery | null }>) {
+export function InboxPage({
+  id,
+  query,
+  queryKey,
+}: Readonly<{ id?: string; query?: InboxQuery | null; queryKey?: string }>) {
   const { t, locale } = useFrontendTranslation();
   const port = useIdentityPort();
   const region = usePreferencesPort<Preferences>().getSnapshot().localeRegion;
@@ -40,6 +45,8 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
   const inbox = useProductInbox({ query: { ...filters, pageSize: 20 }, ...(id ? { id } : {}) });
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [localPage, setLocalPage] = useState(1);
+  const [appliedQueryKey, setAppliedQueryKey] = useState(queryKey);
+  const [showListMutationError, setShowListMutationError] = useState(false);
   const navigation = usePluginNavigation();
   const listLocation = {
     q: filters.q,
@@ -49,6 +56,15 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
   };
   const [filterError, setFilterError] = useState<IdentityError | null>(null);
   const [search, setSearch] = useState(filters.q);
+  const searchInput = useRef<HTMLInputElement>(null);
+  if (appliedQueryKey !== queryKey) {
+    setAppliedQueryKey(queryKey);
+    setSearch(filters.q);
+    setFilterError(null);
+    setSelectedIds([]);
+    setLocalPage(1);
+    setShowListMutationError(false);
+  }
   const selected =
     id === undefined
       ? null
@@ -63,6 +79,12 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
   const pages = Math.max(1, Math.ceil(inbox.total / 20));
   const page = filters.page;
   const items = inbox.remote;
+  const selectedItems = items.filter((item) => selectedIds.includes(item.id));
+  const listError = inbox.error ?? (query === null ? new IdentityError('validation') : null);
+  const listReady = !inbox.loading && !listError;
+  const listAccessDenied =
+    id === undefined && (listError?.code === 'unauthenticated' || listError?.code === 'forbidden');
+  const hasFilters = Boolean(filters.q || filters.category !== 'all' || filters.read !== 'all');
   let association = selected?.target
     ? route(selected.target.routeId, selected.target.params ?? {}, {
         query: selected.target.query ?? {},
@@ -90,8 +112,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
   );
   function apply(patch: Partial<InboxQuery>) {
     setFilterError(null);
-    void (async () => {
-      const { inboxQuerySchema } = await import('./query');
+    try {
       const parsed = inboxQuerySchema.safeParse({ ...filters, ...patch });
       if (!parsed.success) {
         setFilterError(new IdentityError('validation'));
@@ -107,9 +128,19 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
           },
         ),
       );
-    })().catch((error: unknown) => {
+    } catch (error) {
       setFilterError(error instanceof IdentityError ? error : new IdentityError('unavailable'));
-    });
+    }
+  }
+  function resetFilters() {
+    searchInput.current?.focus();
+    setSearch('');
+    setFilterError(null);
+    navigation.navigate(route('notifications'));
+  }
+  function markListRead(ids?: readonly string[]) {
+    setShowListMutationError(true);
+    return ids ? inbox.markRead(ids) : inbox.markAllRead();
   }
   const unavailable =
     id !== undefined && !selected && !inbox.loading ? new IdentityError('not-found') : null;
@@ -122,16 +153,18 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
         description={t('notifications.description')}
         actions={
           id === undefined ? (
-            <Action
-              variant="secondary"
-              disabled={inbox.pending || inbox.unread === 0 || Boolean(inbox.error)}
-              leadingIcon={<CheckCheck className="size-4" />}
-              onPress={() => {
-                void inbox.markAllRead();
-              }}
-            >
-              {t('management.markAll')}
-            </Action>
+            listAccessDenied ? null : (
+              <Action
+                variant="secondary"
+                disabled={!listReady || inbox.pending || inbox.unread === 0}
+                leadingIcon={<CheckCheck className="size-4" />}
+                onPress={() => {
+                  void markListRead();
+                }}
+              >
+                {t('management.markAll')}
+              </Action>
+            )
           ) : (
             <RouteLink target={route('notifications', {}, { query: listLocation })}>
               {t('notifications.back')}
@@ -140,11 +173,14 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
         }
       />
       <IdentityModeNotice mode={port.mode} />
-      <IdentityMutationError error={inbox.failure ?? filterError} />
-      {inbox.error ||
-      unavailable ||
-      query === null ||
-      (inbox.loading && (!inbox.items.length || (id !== undefined && !selected))) ? (
+      {!listAccessDenied ? (
+        <IdentityMutationError
+          error={(id !== undefined || showListMutationError ? inbox.failure : null) ?? filterError}
+        />
+      ) : null}
+      {listAccessDenied ||
+      (id !== undefined &&
+        (inbox.error || unavailable || query === null || (inbox.loading && !selected))) ? (
         <IdentityQueryState
           error={
             inbox.error ?? unavailable ?? (query === null ? new IdentityError('validation') : null)
@@ -195,7 +231,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
       ) : (
         <Collection
           title={t('notifications.messages')}
-          count={t('shell.unreadCount', { count: inbox.unread })}
+          {...(listReady ? { count: t('shell.unreadCount', { count: inbox.unread }) } : {})}
           tools={
             <IconAction
               label={t('identityProduct.refresh')}
@@ -208,6 +244,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
           }
           query={
             <CollectionQuery
+              label={t('notifications.search')}
               search={
                 <form
                   onSubmit={(event) => {
@@ -220,6 +257,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
                     placeholder={t('notifications.search')}
                     submitLabel={t('notifications.search')}
                     value={search}
+                    inputRef={searchInput}
                     onValueChange={(value) => {
                       setSearch(value);
                       if (!value && filters.q) {
@@ -265,12 +303,12 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
                 </>
               }
               reset={
-                filters.q || filters.category !== 'all' || filters.read !== 'all' ? (
+                hasFilters ? (
                   <Action
                     variant="quiet"
                     size="sm"
                     leadingIcon={<X className="size-3.5" />}
-                    onPress={() => navigation.navigate(route('notifications'))}
+                    onPress={resetFilters}
                   >
                     {t('identityProduct.clear')}
                   </Action>
@@ -279,67 +317,60 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
             />
           }
           bulk={
-            <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-muted/30 px-4 py-2">
-              <div className="flex items-center gap-3">
-                <CheckboxField
-                  label={t('notifications.selectPage')}
-                  checked={Boolean(items.length) && selectedIds.length === items.length}
-                  disabled={inbox.pending || !items.length}
-                  onCheckedChange={(checked) =>
-                    setSelectedIds(checked ? items.map((item) => item.id) : [])
-                  }
-                />
-                {selectedIds.length ? (
-                  <span className="text-xs font-medium text-ink-muted">
-                    {t('pagePatterns.content.selected', { count: selectedIds.length })}
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-2">
-                {selectedIds.length ? (
-                  <Action size="sm" variant="quiet" onPress={() => setSelectedIds([])}>
-                    {t('identityProduct.clear')}
+            listReady ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-muted/30 px-4 py-2">
+                <div className="flex items-center gap-3">
+                  <CheckboxField
+                    label={t('notifications.selectPage')}
+                    checked={Boolean(items.length) && selectedItems.length === items.length}
+                    disabled={inbox.pending || !items.length}
+                    onCheckedChange={(checked) =>
+                      setSelectedIds(checked ? items.map((item) => item.id) : [])
+                    }
+                  />
+                  {selectedItems.length ? (
+                    <span className="text-xs font-medium text-ink-muted">
+                      {t('pagePatterns.content.selected', { count: selectedItems.length })}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  {selectedItems.length ? (
+                    <Action size="sm" variant="quiet" onPress={() => setSelectedIds([])}>
+                      {t('identityProduct.clear')}
+                    </Action>
+                  ) : null}
+                  <Action
+                    size="sm"
+                    variant="secondary"
+                    disabled={inbox.pending || !selectedItems.some((item) => !item.read)}
+                    onPress={() => {
+                      const submittedSelection = selectedIds;
+                      void markListRead(
+                        selectedItems.filter((item) => !item.read).map((item) => item.id),
+                      ).then(() =>
+                        setSelectedIds((current) =>
+                          current === submittedSelection ? [] : current,
+                        ),
+                      );
+                    }}
+                  >
+                    {t('notifications.batch')}
                   </Action>
-                ) : null}
-                <Action
-                  size="sm"
-                  variant="secondary"
-                  disabled={
-                    !selectedIds.length ||
-                    inbox.pending ||
-                    !items.some((item) => selectedIds.includes(item.id) && !item.read)
-                  }
-                  onPress={() => {
-                    void inbox
-                      .markRead(
-                        items
-                          .filter((item) => selectedIds.includes(item.id) && !item.read)
-                          .map((item) => item.id),
-                      )
-                      .then(() => setSelectedIds([]));
-                  }}
-                >
-                  {t('notifications.batch')}
-                </Action>
+                </div>
               </div>
-            </div>
+            ) : null
           }
           content={
-            items.length === 0 ? (
+            !listReady ? (
+              <IdentityQueryState error={listError} retry={inbox.reload} />
+            ) : items.length === 0 ? (
               <div className="p-6">
                 <IdentityEmptyState
                   title={t('management.empty')}
                   description={t('notifications.description')}
-                  clearLabel={
-                    filters.q || filters.category !== 'all' || filters.read !== 'all'
-                      ? t('identityProduct.clear')
-                      : undefined
-                  }
-                  onClear={
-                    filters.q || filters.category !== 'all' || filters.read !== 'all'
-                      ? () => navigation.navigate(route('notifications'))
-                      : undefined
-                  }
+                  clearLabel={hasFilters ? t('identityProduct.clear') : undefined}
+                  onClear={hasFilters ? resetFilters : undefined}
                 />
               </div>
             ) : (
@@ -391,7 +422,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
                               size="sm"
                               disabled={inbox.pending}
                               onPress={() => {
-                                void inbox.markRead([item.id]);
+                                void markListRead([item.id]);
                               }}
                             >
                               {t('management.read')}
@@ -410,29 +441,31 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
             )
           }
           pagination={
-            <CollectionPagination
-              summary={t('management.pagination', {
-                page: formatNumber(locale, page),
-                pages: formatNumber(locale, pages),
-                total: formatNumber(locale, inbox.total),
-              })}
-              pager={
-                <PaginationControl
-                  label={t('notifications.messages')}
-                  page={page}
-                  totalPages={pages}
-                  disabled={inbox.loading || inbox.pending}
-                  previousLabel={t('management.previous')}
-                  nextLabel={t('management.next')}
-                  getPageLabel={(p) => formatNumber(locale, p)}
-                  onPageChange={(p) => apply({ page: p })}
-                />
-              }
-            />
+            listReady ? (
+              <CollectionPagination
+                summary={t('management.pagination', {
+                  page: formatNumber(locale, page),
+                  pages: formatNumber(locale, pages),
+                  total: formatNumber(locale, inbox.total),
+                })}
+                pager={
+                  <PaginationControl
+                    label={t('notifications.messages')}
+                    page={page}
+                    totalPages={pages}
+                    disabled={inbox.pending}
+                    previousLabel={t('management.previous')}
+                    nextLabel={t('management.next')}
+                    getPageLabel={(p) => formatNumber(locale, p)}
+                    onPageChange={(p) => apply({ page: p })}
+                  />
+                }
+              />
+            ) : null
           }
         />
       )}
-      {id === undefined && localFiltered.length ? (
+      {id === undefined && !listAccessDenied && localFiltered.length ? (
         <Section
           title={t('notifications.localEvents')}
           description={t('notifications.localEventsHint')}
@@ -456,7 +489,7 @@ export function InboxPage({ id, query }: Readonly<{ id?: string; query?: InboxQu
                       variant="quiet"
                       disabled={inbox.pending}
                       onPress={() => {
-                        void inbox.markRead([item.id]);
+                        void markListRead([item.id]);
                       }}
                     >
                       {t('management.read')}

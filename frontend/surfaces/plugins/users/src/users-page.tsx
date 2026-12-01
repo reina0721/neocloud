@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDate, formatNumber, useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
 import {
@@ -39,6 +39,7 @@ import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
 import { rehydrateStore } from '@neocloud/state-foundation';
 import type { Preferences } from '@neocloud/surface/preferences-model';
 import { useIdentityQuery } from '../../../src/identity/use-query';
+import { userQuerySchema } from '../../../src/identity/model';
 import {
   IdentityQueryState,
   IdentityModeNotice,
@@ -48,8 +49,49 @@ import { useUsersColumnLayoutStore } from '../stores/column-layout';
 import { userListContext, userListParameters } from './user-list-context';
 import { browserCsvExport } from './csv-export';
 
-export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
+type DirectoryIdentity = Readonly<{
+  accountId: string | null;
+  port: ReturnType<typeof useIdentityPort>;
+}>;
+
+type DirectoryScope = DirectoryIdentity & Readonly<{ location: string }>;
+
+type DirectoryState = Readonly<{
+  scope: DirectoryScope;
+  search: string;
+  searchTooLong: boolean;
+  filterError: IdentityError | null;
+  advancedOpen: boolean;
+  selected: readonly string[];
+  batchNames: ReadonlyMap<string, string>;
+  batchResult: BatchStatusResult | null;
+  batchTarget: 'active' | 'disabled' | null;
+  batchPending: boolean;
+  columnOverride: readonly string[] | null;
+}>;
+
+function initialDirectoryState(scope: DirectoryScope, search: string): DirectoryState {
+  return {
+    scope,
+    search,
+    searchTooLong: false,
+    filterError: null,
+    advancedOpen: false,
+    selected: [],
+    batchNames: new Map(),
+    batchResult: null,
+    batchTarget: null,
+    batchPending: false,
+    columnOverride: null,
+  };
+}
+
+export function UsersPage({
+  location,
+  query,
+}: Readonly<{ location: string; query: UserQuery | null }>) {
   const titleId = useId();
+  const searchErrorId = useId();
   const port = useIdentityPort();
   const { t, locale } = useFrontendTranslation();
   const { notify } = useFeedback();
@@ -67,16 +109,8 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
     () => preferencesPort.getSnapshot().dataDisplay.rememberColumnLayout,
     () => preferencesPort.getSnapshot().dataDisplay.rememberColumnLayout,
   );
-  const [filterError, setFilterError] = useState<IdentityError | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [selected, setSelected] = useState<readonly string[]>([]);
-  const [batchNames, setBatchNames] = useState<ReadonlyMap<string, string>>(new Map());
-  const [batchResult, setBatchResult] = useState<BatchStatusResult | null>(null);
-  const [batchTarget, setBatchTarget] = useState<'active' | 'disabled' | null>(null);
-  const [batchPending, setBatchPending] = useState(false);
-  const batchLock = useRef(false);
   const selectionControl = useRef<HTMLDivElement>(null);
-  const [search, setSearch] = useState(query?.q ?? '');
+  const searchInput = useRef<HTMLInputElement>(null);
   const result = useIdentityQuery(`users:${JSON.stringify(query)}`, async (service) => {
     if (!query) throw new IdentityError('validation');
     const access = await service.access();
@@ -87,12 +121,71 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
     ]);
     return { access, page, roles };
   });
+  const { accountId } = result;
+  const [directory, setDirectory] = useState(() =>
+    initialDirectoryState({ port, accountId, location }, query?.q ?? ''),
+  );
+  const {
+    scope,
+    search,
+    searchTooLong,
+    filterError,
+    advancedOpen,
+    selected,
+    batchNames,
+    batchResult,
+    batchTarget,
+    batchPending,
+    columnOverride,
+  } = directory;
+  if (scope.location !== location || scope.port !== port || scope.accountId !== accountId) {
+    setDirectory(initialDirectoryState({ port, accountId, location }, query?.q ?? ''));
+  }
+  function updateDirectory(
+    update:
+      | Partial<Omit<DirectoryState, 'scope'>>
+      | ((current: DirectoryState) => Partial<Omit<DirectoryState, 'scope'>>),
+  ) {
+    setDirectory((current) =>
+      current.scope === scope
+        ? { ...current, ...(typeof update === 'function' ? update(current) : update) }
+        : current,
+    );
+  }
+  const batchLock = useRef<DirectoryScope | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (batchLock.current === scope) batchLock.current = null;
+    },
+    [scope],
+  );
+  const data = result.loading ? null : result.data;
+  const readDenied = result.error?.code === 'forbidden' || result.error?.code === 'unauthenticated';
+  const [confirmedRead, setConfirmedRead] = useState<DirectoryIdentity | null>(null);
+  const sameReader = confirmedRead?.port === port && confirmedRead.accountId === accountId;
+  if (data && accountId && !sameReader) setConfirmedRead({ port, accountId });
+  else if (confirmedRead && (!sameReader || readDenied || !query)) {
+    setConfirmedRead(null);
+    if (sameReader && readDenied) {
+      setDirectory(initialDirectoryState({ port, accountId, location }, query?.q ?? ''));
+    }
+  }
+  // 等待新结果时仅保留同一身份此前获准使用的查询区，不复用旧行或旧权限动作。
+  const showCollection = data || (sameReader && !readDenied);
+  const canUpdateStatus = data?.access.permissions.includes('users.status');
+
   function apply(patch: Partial<UserQuery>) {
-    setFilterError(null);
-    void (async () => {
-      const { userQuerySchema } = await import('../../../src/identity/model');
+    if (patch.q !== undefined && !userQuerySchema.shape.q.safeParse(patch.q).success) {
+      updateDirectory({ searchTooLong: true, filterError: null });
+      return;
+    }
+    updateDirectory({ searchTooLong: false, filterError: null });
+    try {
       const parsed = userQuerySchema.safeParse({ ...(query ?? defaultUserQuery), ...patch });
-      if (!parsed.success) return;
+      if (!parsed.success) {
+        updateDirectory({ filterError: new IdentityError('validation') });
+        return;
+      }
       const next = parsed.data;
       navigation.navigate(
         route(
@@ -103,33 +196,45 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
           },
         ),
       );
-    })().catch((error: unknown) => {
-      setFilterError(error instanceof IdentityError ? error : new IdentityError('unavailable'));
-    });
+    } catch (error) {
+      updateDirectory({
+        filterError: error instanceof IdentityError ? error : new IdentityError('unavailable'),
+      });
+    }
   }
-  const clear = () => navigation.navigate(route('users'));
-  const data = result.data;
+  const clear = () => {
+    searchInput.current?.focus();
+    updateDirectory({ search: '', searchTooLong: false, filterError: null });
+    navigation.navigate(route('users'));
+  };
   const selectedUsers = data?.page.items.filter((user) => selected.includes(user.id)) ?? [];
   async function submitBatch() {
-    if (!batchTarget || batchLock.current || !selectedUsers.length) return;
-    batchLock.current = true;
-    setBatchPending(true);
-    setBatchNames(new Map(selectedUsers.map((user) => [user.id, user.name])));
+    if (!canUpdateStatus || !batchTarget || batchLock.current === scope || !selectedUsers.length)
+      return;
+    batchLock.current = scope;
+    updateDirectory({
+      batchPending: true,
+      batchNames: new Map(selectedUsers.map((user) => [user.id, user.name])),
+    });
     try {
       const response = await port.batchStatus({
         status: batchTarget,
         items: selectedUsers.map(({ id, version }) => ({ id, version })),
       });
-      setBatchResult(response);
-      setSelected(response.items.filter((item) => !item.success).map((item) => item.id));
-      setBatchTarget(null);
-      result.reload();
+      updateDirectory({
+        batchResult: response,
+        selected: response.items.filter((item) => !item.success).map((item) => item.id),
+        batchTarget: null,
+      });
+      if (batchLock.current === scope) result.reload();
     } catch (error) {
-      setFilterError(error instanceof IdentityError ? error : new IdentityError('unavailable'));
+      updateDirectory({
+        filterError: error instanceof IdentityError ? error : new IdentityError('unavailable'),
+      });
       throw error;
     } finally {
-      batchLock.current = false;
-      setBatchPending(false);
+      if (batchLock.current === scope) batchLock.current = null;
+      updateDirectory({ batchPending: false });
     }
   }
   const roleLabel = (id: string) =>
@@ -194,7 +299,6 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
   ];
   // 列设置：用户目录列显隐/顺序按登录用户持久化（users 插件私有 store），
   // 恢复时 normalizeColumnLayout 过滤退役列并把姓名标识列固定在首位。
-  const [columnOverride, setColumnOverride] = useState<readonly string[] | null>(null);
   const userId = data?.access.user.id;
   const savedColumnLayout = useUsersColumnLayoutStore((state) =>
     userId ? state.layouts[userId] : undefined,
@@ -216,12 +320,12 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
     return column ? [column] : [];
   });
   const persistColumnOrder = (order: readonly string[]) => {
-    setColumnOverride(order);
+    updateDirectory({ columnOverride: order });
     if (!userId || !rememberColumnLayout) return;
     useUsersColumnLayoutStore.getState().saveLayout(userId, { visibleOrder: order });
   };
   const resetColumnOrder = () => {
-    setColumnOverride(null);
+    updateDirectory({ columnOverride: null });
     if (userId) useUsersColumnLayoutStore.getState().resetLayout(userId);
   };
   const columnSettingsText: ColumnSettingsText = {
@@ -269,7 +373,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                 id: 'q',
                 label: `${t('users.search')}: ${query.q}`,
                 onRemove: () => {
-                  setSearch('');
+                  updateDirectory({ search: '' });
                   apply({ q: '', page: 1 });
                 },
               },
@@ -337,7 +441,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
       />
       <IdentityModeNotice mode={port.mode} />
       <IdentityMutationError error={filterError} />
-      {batchResult ? (
+      {!readDenied && batchResult ? (
         <ul
           aria-live="polite"
           className="grid gap-1 rounded-control bg-surface-muted/50 px-3 py-2 text-sm"
@@ -367,7 +471,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
           actionLabel={t('identityProduct.clear')}
           onAction={clear}
         />
-      ) : result.error || !data ? (
+      ) : !showCollection ? (
         <IdentityQueryState error={result.error} retry={result.reload} />
       ) : (
         <Collection
@@ -378,9 +482,11 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
               <div className="min-w-0 grow basis-96">
                 <CollectionQuery
+                  label={t('users.search')}
                   density="compact"
                   search={
                     <form
+                      aria-describedby={searchTooLong ? searchErrorId : undefined}
                       onSubmit={(event) => {
                         event.preventDefault();
                         apply({ q: search, page: 1 });
@@ -391,13 +497,19 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                         placeholder={t('users.searchPlaceholder')}
                         submitLabel={t('users.search')}
                         value={search}
+                        inputRef={searchInput}
                         onValueChange={(val) => {
-                          setSearch(val);
+                          updateDirectory({ search: val, searchTooLong: false });
                           if (!val && query.q) {
                             apply({ q: '', page: 1 });
                           }
                         }}
                       />
+                      {searchTooLong ? (
+                        <p id={searchErrorId} role="alert" className="mt-1 text-xs text-danger">
+                          {t('users.searchTooLong', { limit: userQuerySchema.shape.q.maxLength })}
+                        </p>
+                      ) : null}
                     </form>
                   }
                   filters={
@@ -419,9 +531,10 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                         presentation="toolbar"
                         label={t('identityProduct.roles')}
                         value={query.roleId}
+                        disabled={!data}
                         options={[
                           { value: 'all', label: t('identityProduct.all') },
-                          ...data.roles.map((role) => ({
+                          ...(data?.roles ?? []).map((role) => ({
                             value: role.id,
                             label: roleLabel(role.id),
                           })),
@@ -477,24 +590,23 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                   advancedLabel={t('users.advancedFilters')}
                   advancedOpenLabel={t('users.advancedFiltersOpen')}
                   advancedOpen={advancedOpen}
-                  onAdvancedOpenChange={setAdvancedOpen}
+                  onAdvancedOpenChange={(open) => updateDirectory({ advancedOpen: open })}
                   activeFilters={activeFilters}
                   activeFiltersLabel={t('users.activeFilters')}
                   {...(hasActiveQuery
                     ? {
-                        onResetFilters: () => {
-                          setSearch('');
-                          clear();
-                        },
+                        onResetFilters: clear,
                         resetFiltersLabel: t('users.resetFilters'),
                       }
                     : {})}
                 />
               </div>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                <span className="text-xs text-ink-muted">
-                  {t('users.count', { countFormatted: formatNumber(locale, data.page.total) })}
-                </span>
+                {data ? (
+                  <span className="text-xs text-ink-muted">
+                    {t('users.count', { countFormatted: formatNumber(locale, data.page.total) })}
+                  </span>
+                ) : null}
                 <IconAction
                   label={t('identityProduct.refresh')}
                   size="sm"
@@ -504,7 +616,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                 >
                   <RefreshCw className="size-4" />
                 </IconAction>
-                {data.access.permissions.includes('users.status') && data.page.items.length ? (
+                {data && canUpdateStatus && data.page.items.length ? (
                   <>
                     <div ref={selectionControl} tabIndex={-1} className="shrink-0">
                       <CheckboxField
@@ -512,7 +624,9 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                         checked={selectedUsers.length === data.page.items.length}
                         disabled={batchPending}
                         onCheckedChange={(checked) =>
-                          setSelected(checked ? data.page.items.map((user) => user.id) : [])
+                          updateDirectory({
+                            selected: checked ? data.page.items.map((user) => user.id) : [],
+                          })
                         }
                       />
                     </div>
@@ -526,7 +640,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                             size="sm"
                             variant="quiet"
                             onPress={() => {
-                              setSelected([]);
+                              updateDirectory({ selected: [] });
                               selectionControl.current?.focus();
                             }}
                           >
@@ -537,7 +651,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                             variant="secondary"
                             disabled={batchPending}
                             leadingIcon={<UserCheck className="size-3.5" />}
-                            onPress={() => setBatchTarget('active')}
+                            onPress={() => updateDirectory({ batchTarget: 'active' })}
                           >
                             {t('users.batchEnable')}
                           </Action>
@@ -546,7 +660,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                             variant="secondary"
                             disabled={batchPending}
                             leadingIcon={<UserX className="size-3.5" />}
-                            onPress={() => setBatchTarget('disabled')}
+                            onPress={() => updateDirectory({ batchTarget: 'disabled' })}
                           >
                             {t('users.batchDisable')}
                           </Action>
@@ -555,108 +669,115 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                     ) : null}
                   </>
                 ) : null}
-                <div className="min-w-0 max-w-full">
-                  <CollectionToolbar
-                    label={t('users.toolbar')}
-                    inset="compact"
-                    {...(!selectedUsers.length
-                      ? {
-                          columnSettings: {
-                            triggerLabel: t('users.columnSettings'),
-                            columns: columns.map((column) => ({
-                              id: column.id,
-                              label: column.label,
-                              mandatory: column.id === 'name',
-                            })),
-                            visibleOrder: visibleColumnIds,
-                            onChange: persistColumnOrder,
-                            onReset: resetColumnOrder,
-                            text: columnSettingsText,
-                          },
-                          density: {
-                            label: t('users.density'),
-                            value: tableDensity,
-                            labels: {
-                              compact: t('users.densityCompact'),
-                              standard: t('users.densityStandard'),
-                              comfortable: t('users.densityComfortable'),
+                {data ? (
+                  <div className="min-w-0 max-w-full">
+                    <CollectionToolbar
+                      label={t('users.toolbar')}
+                      inset="compact"
+                      {...(!selectedUsers.length
+                        ? {
+                            columnSettings: {
+                              triggerLabel: t('users.columnSettings'),
+                              columns: columns.map((column) => ({
+                                id: column.id,
+                                label: column.label,
+                                mandatory: column.id === 'name',
+                              })),
+                              visibleOrder: visibleColumnIds,
+                              onChange: persistColumnOrder,
+                              onReset: resetColumnOrder,
+                              text: columnSettingsText,
                             },
-                            onChange: changeDensity,
-                          },
-                        }
-                      : {})}
-                    {...(data.access.permissions.includes('users.read')
-                      ? {
-                          exportMenu: {
-                            label: t('users.export'),
-                            menuLabel: t('users.exportMenu'),
-                            items: [
-                              {
-                                id: 'page',
-                                label: t('users.exportPage', { count: data.page.items.length }),
-                                onSelect: () => void exportCsv(data.page.items, 'users-page.csv'),
+                            density: {
+                              label: t('users.density'),
+                              value: tableDensity,
+                              labels: {
+                                compact: t('users.densityCompact'),
+                                standard: t('users.densityStandard'),
+                                comfortable: t('users.densityComfortable'),
                               },
-                              ...(selectedUsers.length > 0
-                                ? [
-                                    {
-                                      id: 'selection',
-                                      label: t('users.exportSelection', {
-                                        count: selectedUsers.length,
-                                      }),
-                                      onSelect: () =>
-                                        void exportCsv(selectedUsers, 'users-selection.csv'),
-                                    },
-                                  ]
-                                : []),
-                            ],
-                          },
-                        }
-                      : {})}
-                  />
-                </div>
+                              onChange: changeDensity,
+                            },
+                          }
+                        : {})}
+                      {...(data.access.permissions.includes('users.read')
+                        ? {
+                            exportMenu: {
+                              label: t('users.export'),
+                              menuLabel: t('users.exportMenu'),
+                              items: [
+                                {
+                                  id: 'page',
+                                  label: t('users.exportPage', { count: data.page.items.length }),
+                                  onSelect: () => void exportCsv(data.page.items, 'users-page.csv'),
+                                },
+                                ...(selectedUsers.length > 0
+                                  ? [
+                                      {
+                                        id: 'selection',
+                                        label: t('users.exportSelection', {
+                                          count: selectedUsers.length,
+                                        }),
+                                        onSelect: () =>
+                                          void exportCsv(selectedUsers, 'users-selection.csv'),
+                                      },
+                                    ]
+                                  : []),
+                              ],
+                            },
+                          }
+                        : {})}
+                    />
+                  </div>
+                ) : null}
               </div>
             </div>
           }
           content={
-            <div aria-busy={result.loading || undefined}>
-              <DataTable
-                label={t('users.collection')}
-                columns={visibleColumns}
-                rows={data.page.items}
-                {...(data.access.permissions.includes('users.status')
-                  ? {
-                      selection: {
-                        mode: 'multiple' as const,
-                        // 只把当前页仍存在的选中项交给表格：刷新/翻页后自动剪除失效选择。
-                        selectedIds: selectedUsers.map((user) => user.id),
-                        onSelectionChange: (ids: readonly string[]) => {
-                          if (!batchPending) setSelected(ids);
+            data ? (
+              <div>
+                <DataTable
+                  label={t('users.collection')}
+                  columns={visibleColumns}
+                  rows={data.page.items}
+                  {...(canUpdateStatus
+                    ? {
+                        selection: {
+                          mode: 'multiple' as const,
+                          // 只把当前页仍存在的选中项交给表格：刷新/翻页后自动剪除失效选择。
+                          selectedIds: selectedUsers.map((user) => user.id),
+                          onSelectionChange: (ids: readonly string[]) => {
+                            if (!batchPending) updateDirectory({ selected: ids });
+                          },
                         },
-                      },
-                    }
-                  : {})}
-                emptyContent={empty}
-                density={tableDensity}
-                pinnedColumnIds={['name']}
-                rowSeparators={preferences.dataDisplay.rowSeparators}
-                stickyHeader={preferences.dataDisplay.stickyHeader}
-                sort={{
-                  columnId: query.sort,
-                  direction: query.direction === 'asc' ? 'ascending' : 'descending',
-                  onSortChange: (columnId, direction) => {
-                    if (columnId === 'name' || columnId === 'email' || columnId === 'createdAt')
-                      apply({
-                        sort: columnId,
-                        direction: direction === 'ascending' ? 'asc' : 'desc',
-                        page: 1,
-                      });
-                  },
-                }}
-              />
-            </div>
+                      }
+                    : {})}
+                  emptyContent={empty}
+                  density={tableDensity}
+                  pinnedColumnIds={['name']}
+                  rowSeparators={preferences.dataDisplay.rowSeparators}
+                  stickyHeader={preferences.dataDisplay.stickyHeader}
+                  sort={{
+                    columnId: query.sort,
+                    direction: query.direction === 'asc' ? 'ascending' : 'descending',
+                    onSortChange: (columnId, direction) => {
+                      if (columnId === 'name' || columnId === 'email' || columnId === 'createdAt')
+                        apply({
+                          sort: columnId,
+                          direction: direction === 'ascending' ? 'asc' : 'desc',
+                          page: 1,
+                        });
+                    },
+                  }}
+                />
+              </div>
+            ) : (
+              <IdentityQueryState error={result.error} retry={result.reload} />
+            )
           }
           narrowContent={
-            data.page.items.length ? (
+            data &&
+            (data.page.items.length ? (
               <ul
                 data-reveal-items
                 className="divide-y divide-border"
@@ -664,7 +785,7 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
               >
                 {data.page.items.map((user) => (
                   <li key={user.id} className="flex items-start gap-2 px-3 py-2">
-                    {data.access.permissions.includes('users.status') ? (
+                    {canUpdateStatus ? (
                       <div className="pt-0.5">
                         <CheckboxField
                           label={t('users.selectUser', { name: user.name })}
@@ -672,9 +793,11 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
                           checked={selected.includes(user.id)}
                           disabled={batchPending}
                           onCheckedChange={(checked) =>
-                            setSelected((prior) =>
-                              checked ? [...prior, user.id] : prior.filter((id) => id !== user.id),
-                            )
+                            updateDirectory(({ selected: prior }) => ({
+                              selected: checked
+                                ? [...prior, user.id]
+                                : prior.filter((id) => id !== user.id),
+                            }))
                           }
                         />
                       </div>
@@ -694,10 +817,10 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
               </ul>
             ) : (
               empty
-            )
+            ))
           }
           pagination={
-            pages > 1 || query.page > 1 ? (
+            data && (pages > 1 || query.page > 1) ? (
               <CollectionPagination
                 summary={t('users.page', {
                   page: formatNumber(locale, query.page),
@@ -731,9 +854,9 @@ export function UsersPage({ query }: Readonly<{ query: UserQuery | null }>) {
         cancelLabel={t('users.batchCancel')}
         confirmLabel={t('users.batchApply')}
         failureMessage={t('users.batchFailure')}
-        isOpen={batchTarget !== null}
+        isOpen={Boolean(canUpdateStatus && batchTarget)}
         onOpenChange={(open) => {
-          if (!open) setBatchTarget(null);
+          if (!open) updateDirectory({ batchTarget: null });
         }}
         onConfirm={submitBatch}
       />

@@ -10,6 +10,7 @@ export const pluginI18nResources = {
         nav: '审计日志',
         records: '操作记录',
         description: '只读记录管理操作的时间、主体、对象和结果。不会收集密码或表单内容。',
+        invalidQueryDescription: '此链接的审计筛选条件无效。清除筛选后可以重新查询。',
         search: '搜索操作主体或对象',
         operation: '操作类型',
         result: '操作结果',
@@ -70,6 +71,8 @@ export const pluginI18nResources = {
         records: 'Operation records',
         description:
           'Read-only management records include time, actor, object and result. Passwords and form contents are excluded.',
+        invalidQueryDescription:
+          'The filters in this link are invalid. Clear them to search again.',
         search: 'Search actors or objects',
         operation: 'Operation',
         result: 'Result',

@@ -1,5 +1,5 @@
 'use client';
-import { lazy, Suspense, useEffect, useId, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useFrontendTranslation, formatDate, formatTimeOfDay, formatNumber } from '@neocloud/i18n';
 import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
 import {
@@ -31,8 +31,8 @@ import { RefreshCw } from '../../../src/action-icons';
 import {
   IdentityError,
   auditOperations,
-  defaultAuditQuery,
   useIdentityPort,
+  useProductAccess,
   type AuditQuery,
   type AuditRecord,
 } from '@neocloud/surface/identity/runtime';
@@ -43,6 +43,7 @@ import {
   IdentityMutationError,
   IdentityEmptyState,
 } from '../../../src/identity/query-state';
+import { auditQuerySchema } from '../../../src/identity/model';
 import { useAuditColumnLayoutStore } from '../stores/column-layout';
 import { browserCsvExport } from './csv-export';
 const DatePickerField = lazy(() =>
@@ -55,7 +56,12 @@ const AuditTable = lazy(() =>
     default: module.AuditTable,
   })),
 );
-export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
+const auditAccessDenied = new IdentityError('forbidden');
+
+export function AuditPage({
+  query: filters,
+  queryScope,
+}: Readonly<{ query: AuditQuery; queryScope: string }>) {
   const titleId = useId();
   const { t, locale } = useFrontendTranslation();
   const { notify } = useFeedback();
@@ -74,7 +80,9 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
     () => preferencesPort.getSnapshot().dataDisplay.rememberColumnLayout,
     () => preferencesPort.getSnapshot().dataDisplay.rememberColumnLayout,
   );
-  const filters = query ?? defaultAuditQuery;
+  const access = useProductAccess();
+  const canRead = access.data?.permissions.includes('audit.read') === true;
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState(filters.q);
   const [actor, setActor] = useState(filters.actor ?? '');
   const [object, setObject] = useState(filters.object ?? '');
@@ -84,12 +92,15 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
   // 高级筛选（actor/object/日期）默认折叠：与既有行为一致，深链筛选也先展示 chips 再展开。
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const result = useIdentityQuery(`audit:${JSON.stringify(query)}`, async (service) => {
-    if (!query) throw new IdentityError('validation');
-    const access = await service.access();
-    if (!access.permissions.includes('audit.read')) throw new IdentityError('forbidden');
-    return service.audit(query);
-  });
+  const result = useIdentityQuery(
+    `audit:${canRead}:${JSON.stringify(filters)}`,
+    async (service) => {
+      if (!canRead) throw auditAccessDenied;
+      return service.audit(filters);
+    },
+  );
+  const denied = result.error?.code === 'forbidden' || result.error?.code === 'unauthenticated';
+  const data = canRead && !result.loading ? result.data : null;
   const location = (value: AuditQuery) => ({
     q: value.q,
     operation: value.operation,
@@ -102,17 +113,13 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
     pageSize: String(value.pageSize),
   });
   function apply(patch: Partial<AuditQuery>) {
+    const parsed = auditQuerySchema.safeParse({ ...filters, ...patch });
+    if (!parsed.success) {
+      setFailure(new IdentityError('validation'));
+      return;
+    }
     setFailure(null);
-    void import('../../../src/identity/model')
-      .then(({ auditQuerySchema }) => {
-        const parsed = auditQuerySchema.safeParse({ ...filters, ...patch });
-        if (!parsed.success) {
-          setFailure(new IdentityError('validation'));
-          return;
-        }
-        navigation.navigate(route('audit', {}, { query: location(parsed.data) }));
-      })
-      .catch(() => setFailure(new IdentityError('unavailable')));
+    navigation.navigate(route('audit', {}, { query: location(parsed.data) }));
   }
   const timestamp = (value: string) =>
     formatDate(locale, value, region.timeZone === 'auto' ? {} : { timeZone: region.timeZone }) +
@@ -139,6 +146,23 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
   ];
   // 列设置（audit 插件私有 store，独立 ownership；受 dataDisplay.rememberColumnLayout 控制）。
   const [columnOverride, setColumnOverride] = useState<readonly string[] | null>(null);
+  const [draftScope, setDraftScope] = useState({ port, queryScope, accountId: result.accountId });
+  if (
+    draftScope.port !== port ||
+    draftScope.queryScope !== queryScope ||
+    draftScope.accountId !== result.accountId
+  ) {
+    setDraftScope({ port, queryScope, accountId: result.accountId });
+    setSearch(filters.q);
+    setActor(filters.actor ?? '');
+    setObject(filters.object ?? '');
+    setFrom(filters.from ?? '');
+    setTo(filters.to ?? '');
+    setFailure(null);
+    setFiltersOpen(false);
+    setSelected([]);
+    setColumnOverride(null);
+  }
   const savedColumnOrder = useAuditColumnLayoutStore((state) => state.visibleOrder);
   useEffect(() => {
     rehydrateStore(useAuditColumnLayoutStore);
@@ -178,7 +202,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
     const outcome = preferencesPort.updateCategory('dataDisplay', { tableDensity: value });
     if (!outcome.ok) notify({ title: t('audit.densityFailure'), tone: 'danger' });
   };
-  const selectedRecords = result.data?.items.filter((record) => selected.includes(record.id)) ?? [];
+  const selectedRecords = data?.items.filter((record) => selected.includes(record.id)) ?? [];
   const csvColumns: readonly CsvColumn[] = [
     { id: 'time', label: t('audit.time') },
     { id: 'operation', label: t('audit.operation') },
@@ -202,11 +226,13 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
     }
   };
   const resetFilters = () => {
+    searchInput.current?.focus();
     setSearch('');
     setActor('');
     setObject('');
     setFrom('');
     setTo('');
+    setFailure(null);
     setFiltersOpen(false);
     navigation.navigate(route('audit'));
   };
@@ -217,6 +243,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
             id: 'q',
             label: t('audit.withQuery', { value: filters.q }),
             onRemove: () => {
+              searchInput.current?.focus();
               setSearch('');
               apply({ q: '', page: 1 });
             },
@@ -290,7 +317,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
         ]
       : []),
   ];
-  const pages = Math.max(1, Math.ceil((result.data?.total ?? 0) / filters.pageSize));
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / filters.pageSize));
 
   return (
     <Page density="compact">
@@ -302,14 +329,19 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
       />
       <IdentityModeNotice mode={port.mode} />
       <IdentityMutationError error={failure} />
-      {result.error || !result.data ? (
+      {!canRead ? (
+        <IdentityQueryState
+          error={access.error ?? (access.data ? auditAccessDenied : null)}
+          retry={access.reload}
+        />
+      ) : denied ? (
         <IdentityQueryState error={result.error} retry={result.reload} />
       ) : (
         <Collection
           density="compact"
           labelledBy={titleId}
           title={t('audit.records')}
-          count={formatNumber(locale, result.data.total)}
+          {...(data ? { count: formatNumber(locale, data.total) } : {})}
           tools={
             <IconAction
               label={t('identityProduct.refresh')}
@@ -323,6 +355,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
           query={
             <CollectionQuery
               density="compact"
+              label={t('audit.search')}
               search={
                 <form
                   onSubmit={(event) => {
@@ -335,6 +368,7 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
                     placeholder={t('audit.search')}
                     submitLabel={t('audit.search')}
                     value={search}
+                    inputRef={searchInput}
                     onValueChange={(val) => {
                       setSearch(val);
                       if (!val && filters.q) {
@@ -432,125 +466,137 @@ export function AuditPage({ query }: Readonly<{ query: AuditQuery | null }>) {
             />
           }
           toolbar={
-            <CollectionToolbar
-              label={t('audit.toolbar')}
-              inset="compact"
-              columnSettings={{
-                triggerLabel: t('audit.columnSettings'),
-                columns: columns.map((column) => ({
-                  id: column.id,
-                  label: column.label,
-                  mandatory: column.id === 'operation',
-                })),
-                visibleOrder: visibleColumnIds,
-                onChange: persistColumnOrder,
-                onReset: resetColumnOrder,
-                text: columnSettingsText,
-              }}
-              density={{
-                label: t('audit.density'),
-                value: tableDensity,
-                labels: {
-                  compact: t('audit.densityCompact'),
-                  standard: t('audit.densityStandard'),
-                  comfortable: t('audit.densityComfortable'),
-                },
-                onChange: changeDensity,
-              }}
-              exportMenu={{
-                label: t('audit.export'),
-                menuLabel: t('audit.exportMenu'),
-                items: [
-                  {
-                    id: 'page',
-                    label: t('audit.exportPage', { count: result.data?.items.length ?? 0 }),
-                    onSelect: () => void exportCsv(result.data?.items ?? [], 'audit-page.csv'),
+            data ? (
+              <CollectionToolbar
+                label={t('audit.toolbar')}
+                inset="compact"
+                columnSettings={{
+                  triggerLabel: t('audit.columnSettings'),
+                  columns: columns.map((column) => ({
+                    id: column.id,
+                    label: column.label,
+                    mandatory: column.id === 'operation',
+                  })),
+                  visibleOrder: visibleColumnIds,
+                  onChange: persistColumnOrder,
+                  onReset: resetColumnOrder,
+                  text: columnSettingsText,
+                }}
+                density={{
+                  label: t('audit.density'),
+                  value: tableDensity,
+                  labels: {
+                    compact: t('audit.densityCompact'),
+                    standard: t('audit.densityStandard'),
+                    comfortable: t('audit.densityComfortable'),
                   },
-                  ...(selectedRecords.length > 0
-                    ? [
-                        {
-                          id: 'selection',
-                          label: t('audit.exportSelection', {
-                            count: selectedRecords.length,
-                          }),
-                          onSelect: () => void exportCsv(selectedRecords, 'audit-selection.csv'),
-                        },
-                      ]
-                    : []),
-                ],
-              }}
-            />
+                  onChange: changeDensity,
+                }}
+                exportMenu={{
+                  label: t('audit.export'),
+                  menuLabel: t('audit.exportMenu'),
+                  items: [
+                    {
+                      id: 'page',
+                      label: t('audit.exportPage', { count: data.items.length }),
+                      onSelect: () => void exportCsv(data.items, 'audit-page.csv'),
+                    },
+                    ...(selectedRecords.length > 0
+                      ? [
+                          {
+                            id: 'selection',
+                            label: t('audit.exportSelection', {
+                              count: selectedRecords.length,
+                            }),
+                            onSelect: () => void exportCsv(selectedRecords, 'audit-selection.csv'),
+                          },
+                        ]
+                      : []),
+                  ],
+                }}
+              />
+            ) : undefined
           }
           content={
-            <div aria-busy={result.loading || undefined}>
-              {selectedRecords.length > 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/30 px-4 py-2">
-                  <span aria-live="polite" className="text-xs font-medium text-ink-muted">
-                    {t('audit.selected', { count: selectedRecords.length })}
-                  </span>
-                  <Action size="sm" variant="quiet" onPress={() => setSelected([])}>
-                    {t('identityProduct.clear')}
-                  </Action>
-                </div>
-              ) : null}
-              <Suspense fallback={<BusyIndicator label={t('identityProduct.loading')} />}>
-                <AuditTable
-                  columns={visibleColumns}
-                  density={tableDensity}
-                  rows={result.data.items}
-                  selection={{
-                    mode: 'multiple',
-                    selectedIds: selectedRecords.map((record) => record.id),
-                    onSelectionChange: setSelected,
-                  }}
-                />
-              </Suspense>
-            </div>
+            data ? (
+              <>
+                {selectedRecords.length > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/30 px-4 py-2">
+                    <span aria-live="polite" className="text-xs font-medium text-ink-muted">
+                      {t('audit.selected', { count: selectedRecords.length })}
+                    </span>
+                    <Action size="sm" variant="quiet" onPress={() => setSelected([])}>
+                      {t('identityProduct.clear')}
+                    </Action>
+                  </div>
+                ) : null}
+                <Suspense fallback={<BusyIndicator label={t('identityProduct.loading')} />}>
+                  <AuditTable
+                    columns={visibleColumns}
+                    density={tableDensity}
+                    rows={data.items}
+                    selection={{
+                      mode: 'multiple',
+                      selectedIds: selectedRecords.map((record) => record.id),
+                      onSelectionChange: setSelected,
+                    }}
+                  />
+                </Suspense>
+              </>
+            ) : (
+              <IdentityQueryState error={result.error} retry={result.reload} />
+            )
           }
           narrowContent={
-            <ul data-reveal-items className="divide-y divide-border">
-              {result.data.items.map((record) => (
-                <li key={record.id} className="grid min-w-0 gap-2.5 p-4">
-                  <p className="text-xs tabular-nums text-ink-muted">
-                    {timestamp(record.createdAt)}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    {operation(record)}
-                    {status(record)}
-                  </div>
-                  <p className="break-words text-sm">
-                    {t('audit.actor')}: {record.actorName} · {t('audit.object')}:{' '}
-                    {record.objectName}
-                  </p>
-                </li>
-              ))}
-              {!result.data.items.length ? (
-                <li className="p-6">
-                  <IdentityEmptyState title={t('audit.empty')} description={t('audit.readonly')} />
-                </li>
-              ) : null}
-            </ul>
+            data ? (
+              <ul data-reveal-items className="divide-y divide-border">
+                {data.items.map((record) => (
+                  <li key={record.id} className="grid min-w-0 gap-2.5 p-4">
+                    <p className="text-xs tabular-nums text-ink-muted">
+                      {timestamp(record.createdAt)}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      {operation(record)}
+                      {status(record)}
+                    </div>
+                    <p className="break-words text-sm">
+                      {t('audit.actor')}: {record.actorName} · {t('audit.object')}:{' '}
+                      {record.objectName}
+                    </p>
+                  </li>
+                ))}
+                {!data.items.length ? (
+                  <li className="p-6">
+                    <IdentityEmptyState
+                      title={t('audit.empty')}
+                      description={t('audit.readonly')}
+                    />
+                  </li>
+                ) : null}
+              </ul>
+            ) : undefined
           }
           pagination={
-            <CollectionPagination
-              summary={t('management.pagination', {
-                page: formatNumber(locale, filters.page),
-                pages: formatNumber(locale, pages),
-                total: formatNumber(locale, result.data.total),
-              })}
-              pager={
-                <PaginationControl
-                  label={t('audit.records')}
-                  page={filters.page}
-                  totalPages={pages}
-                  disabled={result.loading}
-                  previousLabel={t('management.previous')}
-                  nextLabel={t('management.next')}
-                  getPageLabel={(p) => formatNumber(locale, p)}
-                  onPageChange={(p) => apply({ page: p })}
-                />
-              }
-            />
+            data ? (
+              <CollectionPagination
+                summary={t('management.pagination', {
+                  page: formatNumber(locale, filters.page),
+                  pages: formatNumber(locale, pages),
+                  total: formatNumber(locale, data.total),
+                })}
+                pager={
+                  <PaginationControl
+                    label={t('audit.records')}
+                    page={filters.page}
+                    totalPages={pages}
+                    previousLabel={t('management.previous')}
+                    nextLabel={t('management.next')}
+                    getPageLabel={(p) => formatNumber(locale, p)}
+                    onPageChange={(p) => apply({ page: p })}
+                  />
+                }
+              />
+            ) : undefined
           }
         />
       )}
