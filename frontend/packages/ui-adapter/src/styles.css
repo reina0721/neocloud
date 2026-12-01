@@ -239,7 +239,7 @@
     .ui-search-bar:hover:not(:has(> .ui-search-bar-input:disabled)) {
       background-color: color-mix(in srgb, var(--color-ink) 5%, var(--color-surface-muted));
     }
-    .ui-search-bar:has(> .ui-search-bar-input:focus-visible) {
+    .ui-search-bar:has(> .ui-search-bar-input:focus) {
       outline: var(--spacing-focus-ring-width) solid var(--color-ink-muted);
       outline-offset: calc(-1 * var(--spacing-focus-ring-width));
     }
@@ -248,7 +248,7 @@
       padding-block: calc(var(--spacing) * 2);
       padding-inline: var(--spacing);
     }
-    .ui-search-bar-input:focus-visible {
+    .ui-search-bar-input:focus {
       outline: none;
     }
     .ui-search-bar-input::placeholder {
@@ -257,9 +257,10 @@
     }
     @media (forced-colors: active) {
       .ui-search-bar {
-        border: 1px solid CanvasText;
+        outline: 1px solid CanvasText;
+        outline-offset: -1px;
       }
-      .ui-search-bar:has(> .ui-search-bar-input:focus-visible) {
+      .ui-search-bar:has(> .ui-search-bar-input:focus) {
         outline-color: Highlight;
       }
     }
