@@ -2404,7 +2404,14 @@ export function FilesPage({
             onApply={(next) => {
               const encoded = encodeFileFilters(next);
               setAdvancedOpen(false);
-              navigate({ parent, category, trash: trash ? 'true' : '', filter: encoded });
+              navigate({
+                parent,
+                category,
+                trash: trash ? 'true' : '',
+                // 已有高级关键词时，弹窗里的关键词没有包含独立的顶栏条件。
+                search: filters.keywords ? search : '',
+                filter: encoded,
+              });
             }}
           />
         </Suspense>

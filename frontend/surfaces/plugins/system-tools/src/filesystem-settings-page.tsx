@@ -139,72 +139,86 @@ function numberBounds(field: NumberField, defaults: FilesystemSettings['defaults
     : { min: 1, max: defaults[field] };
 }
 
+type FilesystemEditor = Readonly<{
+  view: FilesystemSettings;
+  draft: Draft;
+  saved: boolean;
+  conflict: boolean;
+  reloadFailed: boolean;
+}>;
+
+function filesystemEditor(view: FilesystemSettings, saved = false): FilesystemEditor {
+  return { view, draft: toDraft(view.overrides), saved, conflict: false, reloadFailed: false };
+}
+
+function hasDraftChanges({ view, draft }: FilesystemEditor) {
+  const saved = toDraft(view.overrides);
+  return fields.some((key) => draft[key] !== saved[key]);
+}
+
 function FilesystemSettingsForm({
-  initial,
+  editor,
+  onEditorChange,
+  saving,
+  onSaving,
   onAccessLost,
   labels,
 }: {
-  initial: FilesystemSettings;
+  editor: FilesystemEditor;
+  onEditorChange: (next: FilesystemEditor) => void;
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
   onAccessLost: () => void;
   labels: typeof zh;
 }) {
   const files = useFiles();
   const { t } = useFrontendTranslation();
-  const [view, setView] = useState(initial);
-  const [draft, setDraft] = useState(() => toDraft(initial.overrides));
+  const { view, draft, saved, conflict, reloadFailed } = editor;
   const [confirm, setConfirm] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [conflict, setConflict] = useState(false);
-  const [pending, setPending] = useState<'save' | 'reload'>();
+  const [reloading, setReloading] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
-  const [reloadFailed, setReloadFailed] = useState(false);
   const readRequest = useRef<AbortController | null>(null);
   const conflictBanner = useRef<HTMLParagraphElement>(null);
+  const focusConflict = useRef(false);
   useEffect(() => () => readRequest.current?.abort(), []);
   useEffect(() => {
-    if (conflict) conflictBanner.current?.focus();
+    if (conflict && focusConflict.current) {
+      focusConflict.current = false;
+      conflictBanner.current?.focus();
+    }
   }, [conflict]);
-  const currentDraft = toDraft(view.overrides);
-  const dirty = fields.some((key) => draft[key] !== currentDraft[key]);
+  const dirty = hasDraftChanges(editor);
   const invalidFields = numericFields.filter((key) => {
     const raw = draft[key];
     const { min, max } = numberBounds(key, view.defaults);
     return raw !== '' && (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max);
   });
-  const fieldsDisabled = !view.canSave || pending !== undefined;
+  const busy = saving || reloading;
+  const fieldsDisabled = !view.canSave || busy;
   const canSubmit = !fieldsDisabled && dirty && invalidFields.length === 0 && !conflict;
-  useRegisterDirtySource({
-    pageId: 'system-tools.filesystem-settings',
-    message: () => t('identityProduct.unsaved'),
-    isDirty: () => dirty,
-    isSubmitting: () => pending === 'save',
-  });
 
   async function reload() {
-    if (pending || readRequest.current) return;
+    if (busy || readRequest.current) return;
     const request = new AbortController();
     readRequest.current = request;
-    setPending('reload');
-    setReloadFailed(false);
+    setReloading(true);
+    onEditorChange({ ...editor, reloadFailed: false });
     try {
       const latest = await files.readFilesystemSettings(request.signal);
       if (request.signal.aborted) return;
       if (latest.revision < view.revision || (conflict && latest.revision === view.revision)) {
-        setReloadFailed(true);
+        onEditorChange({ ...editor, reloadFailed: true });
         return;
       }
-      setView(latest);
-      setDraft(toDraft(latest.overrides));
-      setConflict(false);
-      setSaved(false);
+      onEditorChange(filesystemEditor(latest));
     } catch (error) {
       if (request.signal.aborted) return;
       if (error instanceof FilesError && ['unauthenticated', 'forbidden'].includes(error.code))
         onAccessLost();
-      else setReloadFailed(true);
+      else onEditorChange({ ...editor, reloadFailed: true });
     } finally {
       if (readRequest.current === request) readRequest.current = null;
-      if (!request.signal.aborted) setPending(undefined);
+      if (!request.signal.aborted) setReloading(false);
     }
   }
 
@@ -224,22 +238,20 @@ function FilesystemSettingsForm({
     for (const key of booleanFields) {
       if (draft[key] !== '') overrides[key] = draft[key] === 'true';
     }
-    setPending('save');
+    onSaving(true);
     try {
       const updated = await files.saveFilesystemSettings({ revision: view.revision, overrides });
-      setView(updated);
-      setDraft(toDraft(updated.overrides));
-      setSaved(true);
-      setReloadFailed(false);
+      onEditorChange(filesystemEditor(updated, true));
     } catch (error) {
       if (error instanceof FilesError && error.code === 'conflict') {
-        setConflict(true);
+        focusConflict.current = true;
+        onEditorChange({ ...editor, conflict: true });
         setConfirm(false);
         return;
       }
       throw error;
     } finally {
-      setPending(undefined);
+      onSaving(false);
     }
   };
 
@@ -254,8 +266,8 @@ function FilesystemSettingsForm({
         <p>{labels.description}</p>
         <Action
           variant="secondary"
-          disabled={pending !== undefined}
-          loading={pending === 'reload'}
+          disabled={busy}
+          loading={reloading}
           onPress={requestReload}
         >
           {conflict ? labels.reloadLatest : t('files.refresh')}
@@ -299,10 +311,8 @@ function FilesystemSettingsForm({
                     display(view.defaults[key]),
                     display(view.configured[key]),
                   );
-                  const update = (value: string) => {
-                    setSaved(false);
-                    setDraft({ ...draft, [key]: value });
-                  };
+                  const update = (value: string) =>
+                    onEditorChange({ ...editor, draft: { ...draft, [key]: value }, saved: false });
                   if (key === 'pagination') {
                     return (
                       <SelectField
@@ -369,10 +379,7 @@ function FilesystemSettingsForm({
             <Action
               variant="secondary"
               disabled={fieldsDisabled}
-              onPress={() => {
-                setSaved(false);
-                setDraft(toDraft({}));
-              }}
+              onPress={() => onEditorChange({ ...editor, draft: toDraft({}), saved: false })}
             >
               {labels.reset}
             </Action>
@@ -420,34 +427,54 @@ function FilesystemSettingsForm({
   );
 }
 
-function FilesystemSettingsBody() {
+export function FilesystemSettingsPage() {
   const files = useFiles();
   const { t, locale } = useFrontendTranslation();
-  const labels = locale.startsWith('zh') ? zh : en;
+  const chinese = locale.startsWith('zh');
+  const labels = chinese ? zh : en;
+  const title = t('systemTools.nav.filesystem');
   const state = useCatalogRequest(
     useCallback((signal) => files.readFilesystemSettings(signal), [files]),
   );
-  return (
+  // 标签页会卸载面板。草稿属于当前文件系统页面，按已读快照隔离。
+  const [retained, setRetained] = useState<{
+    initial: FilesystemSettings;
+    editor: FilesystemEditor;
+  }>();
+  const [saving, setSaving] = useState(false);
+  const initial = state.result && 'value' in state.result ? state.result.value : undefined;
+  const editor = initial
+    ? retained?.initial === initial
+      ? retained.editor
+      : filesystemEditor(initial)
+    : undefined;
+  useRegisterDirtySource({
+    pageId: 'system-tools.filesystem-settings',
+    message: () => t('identityProduct.unsaved'),
+    isDirty: () => Boolean(editor && hasDraftChanges(editor)),
+    isSubmitting: () => saving,
+  });
+  const parameters = (
     <div className="min-w-0 space-y-4">
       {!state.result ? <p role="status">{t('administration.loading')}</p> : null}
       {state.result && 'error' in state.result ? (
         <CatalogFailure error={state.result.error} retry={state.refresh} />
       ) : null}
-      {state.result && 'value' in state.result ? (
+      {initial && editor ? (
         <FilesystemSettingsForm
-          initial={state.result.value}
-          onAccessLost={state.refresh}
+          editor={editor}
+          onEditorChange={(next) => setRetained({ initial, editor: next })}
+          saving={saving}
+          onSaving={setSaving}
+          onAccessLost={() => {
+            setRetained(undefined);
+            state.refresh();
+          }}
           labels={labels}
         />
       ) : null}
     </div>
   );
-}
-
-export function FilesystemSettingsPage() {
-  const { t, locale } = useFrontendTranslation();
-  const chinese = locale.startsWith('zh');
-  const title = t('systemTools.nav.filesystem');
   return (
     <Page>
       <PageHeader
@@ -464,7 +491,7 @@ export function FilesystemSettingsPage() {
           {
             id: 'parameters',
             label: chinese ? '参数设置' : 'Settings',
-            content: <FilesystemSettingsBody />,
+            content: parameters,
           },
           {
             id: 'icons',
