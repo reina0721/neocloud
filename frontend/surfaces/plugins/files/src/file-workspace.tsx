@@ -580,25 +580,22 @@ export function FileWorkspace({
           { id: 'clipboard', label: t('files.uploadClipboard') },
           { id: 'folder', label: t('files.newFolder') },
           ...templates.map(({ id, title }) => ({ id, label: title })),
-        ]
-          .map((item) => ({ ...item, disabled: !storage }))
-          .concat([
-            ...(storage && (!creationPolicy || creationPolicy === 'error')
-              ? [
-                  {
-                    id: 'creation-status',
-                    label:
-                      creationPolicy === 'error'
-                        ? locale.startsWith('zh')
-                          ? '无法读取新建文件映射，重新打开可重试。'
-                          : 'File mappings could not be loaded. Reopen the menu to retry.'
-                        : t('files.previewLoading'),
-                    disabled: true,
-                  },
-                ]
-              : []),
-            { id: 'downloads', label: t('files.downloads.title'), disabled: false },
-          ])}
+          ...(!creationPolicy || creationPolicy === 'error'
+            ? [
+                {
+                  id: 'creation-status',
+                  label:
+                    creationPolicy === 'error'
+                      ? locale.startsWith('zh')
+                        ? '无法读取新建文件映射，重新打开可重试。'
+                        : 'File mappings could not be loaded. Reopen the menu to retry.'
+                      : t('files.previewLoading'),
+                  disabled: true,
+                },
+              ]
+            : []),
+          { id: 'downloads', label: t('files.downloads.title') },
+        ]}
         onOpenChange={loadCreationMenu}
         onAction={(action) => {
           if (action === 'downloads') port.navigate('downloads');
