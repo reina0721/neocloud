@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
+import { useFeedback } from '@neocloud/ui-adapter/feedback-context';
 import { TextField, SelectField, CheckboxField } from '@neocloud/ui-adapter/form-field';
 import { DataTable } from '@neocloud/ui-adapter/data-display';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
@@ -16,6 +17,7 @@ function MenuEditor({
 }: Readonly<{ menu: MenuItem; menus: readonly MenuItem[]; onSaved: () => void }>) {
   const port = useRequiredAdministration();
   const { t } = useFrontendTranslation();
+  const { notify } = useFeedback();
   const [value, setValue] = useState(menu);
   const [failure, setFailure] = useState<string>();
   return (
@@ -27,13 +29,15 @@ function MenuEditor({
       confirmLabel={t('administration.save')}
       {...(failure ? { failureMessage: failure } : {})}
       onConfirm={async () => {
+        setFailure(undefined);
         try {
           await port.saveMenu(value);
-          onSaved();
         } catch (error) {
           setFailure(t('administration.failureDescription'));
           throw error;
         }
+        notify({ title: t('menus.saveSuccess'), tone: 'success' });
+        onSaved();
       }}
     >
       <TextField

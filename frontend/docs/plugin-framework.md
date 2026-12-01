@@ -484,6 +484,8 @@ expectedVersion)`、`resetPresentation`、`clear`、`clearAll`、`recover`（清
   navigation id，不另抄 URL、权限表或菜单覆盖。加载中、读取失败和没有入口分别呈现；
   重试更新原有身份与菜单来源。Provider 不拥有路由、持久化或后端授权；独立运行时入口
   随管理 Shell 按需装载，避免将 React 上下文传递到登录与文件工作区的初始依赖。
+- Backend 菜单管理以带版本的服务端写入结果确认保存，成功后重读管理列表。Host 独立更新导航呈现，
+  读取失败时由导航提示重试。只有最新发起的导航读取可以更新快照和失败状态。
 - Backend 管理概览 `/workspace` 不依赖待办权限；待办区域分别要求 `todos:read/write`。
   分享、任务、节点与存储管理入口分别使用对应原生读取权限。Backend 隐藏会重复回到文件的
   静态根概览；mock 的概览保留。

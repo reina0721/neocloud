@@ -6,10 +6,17 @@ export const useServerNavigationStore = createAppStore<{
   ready: boolean;
   failed: boolean;
 }>(() => ({ overrides: {}, ready: false, failed: false }));
+let pendingRefresh: AbortController | undefined;
+
 export async function refreshServerNavigation(base: string): Promise<void> {
+  pendingRefresh?.abort();
+  const request = new AbortController();
+  pendingRefresh = request;
   try {
     const { loadNavigation } = await import('./navigation-response');
-    const result = await loadNavigation(base);
+    if (request.signal.aborted) return;
+    const result = await loadNavigation(base, request.signal);
+    if (request.signal.aborted) return;
     const overrides: Record<string, NavigationOverrides[string]> = {};
     for (const menu of result.items) {
       overrides[menu.id] = {
@@ -23,7 +30,10 @@ export async function refreshServerNavigation(base: string): Promise<void> {
     }
     useServerNavigationStore.setState({ overrides, ready: true, failed: false });
   } catch (error) {
+    if (request.signal.aborted) return;
     useServerNavigationStore.setState({ ready: false, failed: true });
     throw error;
+  } finally {
+    if (pendingRefresh === request) pendingRefresh = undefined;
   }
 }

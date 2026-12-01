@@ -207,7 +207,7 @@ export function createAdministrationPort(
         },
         'PUT',
       );
-      await refreshServerNavigation(base);
+      void refreshServerNavigation(base).catch(() => undefined);
     },
     dictionaries: async () => dictionariesSchema.parse(await json('/dictionaries')),
     saveDictionary: async (value, existing) =>
