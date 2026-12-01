@@ -18,7 +18,7 @@ import {
 } from '../../../src/administration';
 import { IdentityError } from '../../../src/identity/errors';
 import { IdentityMutationError, IdentityQueryState } from '../../../src/identity/query-state';
-import { useIdentityQuery } from '../../../src/identity/use-query';
+import { useIdentityQueryWithSnapshot } from '../../../src/identity/use-query';
 
 type Values = Pick<PasswordPolicy, 'requireComplexity'> & { minLength: string; maxLength: string };
 type PolicyOperation = { kind: 'save' } | { kind: 'reload'; request: AbortController };
@@ -57,7 +57,7 @@ function PasswordPolicyLoader({
 }: Readonly<{ port: AdministrationPort['passwordPolicy']; retry: () => void }>) {
   const { t } = useFrontendTranslation();
   const [accessError, setAccessError] = useState<IdentityError | null>(null);
-  const query = useIdentityQuery('instance-password-policy', async () => {
+  const query = useIdentityQueryWithSnapshot('instance-password-policy', async () => {
     try {
       return await port.read();
     } catch (error) {
@@ -66,21 +66,24 @@ function PasswordPolicyLoader({
     }
   });
   const error = accessError ?? query.error;
-  if (!query.data && !error) return null;
+  const current = query.data ?? query.retained;
+  if (!current && !error) return null;
   return (
     <Section
       title={t('systemSettings.password.title')}
       description={t('systemSettings.password.description')}
     >
-      {query.data && !accessError ? (
+      {current && !accessError ? (
         <PasswordPolicyFields
-          observed={query.data}
+          observed={current}
           port={port}
-          checkingAccess={query.loading}
+          checkingAccess={query.loading || query.retained !== null}
+          refreshError={query.error}
+          retryRefresh={query.reload}
           onAccessLost={setAccessError}
         />
       ) : (
-        <IdentityQueryState error={error} retry={retry} />
+        <IdentityQueryState error={error} retry={accessError ? retry : query.reload} />
       )}
     </Section>
   );
@@ -90,11 +93,15 @@ function PasswordPolicyFields({
   observed,
   port,
   checkingAccess,
+  refreshError,
+  retryRefresh,
   onAccessLost,
 }: Readonly<{
   observed: PasswordPolicy;
   port: AdministrationPort['passwordPolicy'];
   checkingAccess: boolean;
+  refreshError: IdentityError | null;
+  retryRefresh: () => void;
   onAccessLost: (error: IdentityError) => void;
 }>) {
   const { t } = useFrontendTranslation();
@@ -119,6 +126,13 @@ function PasswordPolicyFields({
   const stale = error?.code === 'conflict' || observed.version > baseline.version;
   const feedback =
     stale && error?.code !== 'conflict' ? new IdentityError('conflict', 'stale-version') : error;
+  const mutationGate = useRef<{ baseline: PasswordPolicy; port: typeof port } | null>(null);
+  useLayoutEffect(() => {
+    mutationGate.current = stale || checkingAccess ? null : { baseline, port };
+    return () => {
+      mutationGate.current = null;
+    };
+  }, [baseline, checkingAccess, port, stale]);
   const form = useFoundationForm<Values>({
     defaultValues: formValues(baseline),
     schema: () =>
@@ -131,7 +145,8 @@ function PasswordPolicyFields({
     isSubmitting: () => pending !== undefined,
   });
   async function persist(save: () => Promise<PasswordPolicy>) {
-    if (stale || checkingAccess || operation.current) return;
+    const gate = mutationGate.current;
+    if (gate?.baseline !== baseline || gate.port !== port || operation.current) return;
     const active = { kind: 'save' } as const;
     operation.current = active;
     setPending(active.kind);
@@ -205,6 +220,16 @@ function PasswordPolicyFields({
         )
       }
     >
+      {refreshError ? (
+        <IdentityMutationError
+          error={refreshError}
+          recovery={
+            <Action variant="secondary" size="sm" onPress={retryRefresh}>
+              {t('identityProduct.retry')}
+            </Action>
+          }
+        />
+      ) : null}
       <p className="text-sm text-ink-muted">
         {t(
           baseline.overridden

@@ -26,7 +26,7 @@ import {
   type RegistrationSettingsInput,
   type IdentityPort,
 } from '@neocloud/surface/identity/runtime';
-import { useIdentityQuery } from '../../../src/identity/use-query';
+import { useIdentityQueryWithSnapshot } from '../../../src/identity/use-query';
 import { SettingsSections } from './settings-sections';
 import { PasswordPolicySection } from './password-policy';
 import {
@@ -124,12 +124,14 @@ function SettingsForm({
   allowed,
   canReadRoles,
   refreshing,
+  refreshError,
   retry,
 }: Readonly<{
   snapshot: RegistrationSnapshot;
   allowed: boolean;
   canReadRoles: boolean;
   refreshing: boolean;
+  refreshError: IdentityError | null;
   retry: () => void;
 }>) {
   const { t, locale } = useFrontendTranslation();
@@ -144,6 +146,10 @@ function SettingsForm({
   const { catalog, settings } = reloaded?.previous === snapshot ? reloaded.current : snapshot;
   const roleOptions = catalog.kind === 'ready' ? catalog.roleOptions : null;
   const saved = settings.version >= baseline.version ? settings : baseline;
+  const observed = useRef({ version: saved.version, baseline, refreshing, roleOptions });
+  useLayoutEffect(() => {
+    observed.current = { version: saved.version, baseline, refreshing, roleOptions };
+  }, [baseline, refreshing, roleOptions, saved.version]);
   const registrationBlocked = saved.enabled && !saved.available;
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<IdentityError | null>(null);
@@ -220,6 +226,15 @@ function SettingsForm({
   const roleChangeNeedsCatalog = (roleId: string) =>
     roleOptions === null && roleId !== baseline.defaultRoleId;
   const unconfirmedRoleChange = confirmation && roleChangeNeedsCatalog(confirmation.defaultRoleId);
+  function eligibleRole(values: RegistrationSettingsInput) {
+    const { defaultRoleId: roleId } = values;
+    if (!values.enabled && (!roleId || roleId === baseline.defaultRoleId)) return true;
+    // 未读取目录时只能沿用已保存角色，资格由服务端复核。
+    return roleOptions
+      ? roleOptions.some((role) => role.id === roleId && role.eligible)
+      : roleId !== '';
+  }
+  const confirmedRoleUnavailable = confirmation !== null && !eligibleRole(confirmation);
   async function reload() {
     if (!requiresReload || !accessScope.current || busy || reloadRequest.current) return;
     const request = Symbol();
@@ -231,7 +246,7 @@ function SettingsForm({
       if (reloadRequest.current !== request) return;
       const latest = current.settings;
       if (
-        latest.version < saved.version ||
+        latest.version < observed.current.version ||
         (reason === 'stale-version' && latest.version === baseline.version)
       ) {
         setReloadFailure(new IdentityError('conflict', 'stale-version'));
@@ -265,6 +280,7 @@ function SettingsForm({
       busy ||
       requiresReload ||
       unconfirmedRoleChange ||
+      confirmedRoleUnavailable ||
       reloadRequest.current
     )
       throw policyFailure ?? new IdentityError(allowed ? 'unavailable' : 'forbidden');
@@ -310,6 +326,16 @@ function SettingsForm({
         </Action>
       </div>
     ) : null;
+  const refreshFeedback = refreshError ? (
+    <IdentityMutationError
+      error={refreshError}
+      recovery={
+        <Action variant="secondary" size="sm" onPress={retry}>
+          {t('identityProduct.retry')}
+        </Action>
+      }
+    />
+  ) : null;
   return (
     <Section
       title={t('systemSettings.title')}
@@ -341,16 +367,20 @@ function SettingsForm({
         form={form}
         className="grid gap-6 p-5 sm:p-6"
         onSubmit={(values) => {
-          if (!accessScope.current || busy || requiresReload || reloadRequest.current) return;
+          const latest = observed.current;
+          if (
+            !accessScope.current ||
+            busy ||
+            requiresReload ||
+            reloadRequest.current ||
+            latest.refreshing ||
+            latest.baseline !== baseline ||
+            latest.roleOptions !== roleOptions ||
+            latest.version > baseline.version
+          )
+            return;
           if (roleChangeNeedsCatalog(values.defaultRoleId)) return;
-          const needsEligibleRole =
-            values.enabled ||
-            (values.defaultRoleId !== '' && values.defaultRoleId !== baseline.defaultRoleId);
-          // 未读取目录时只能沿用已保存角色，资格由服务端复核。
-          const canSubmitRole = roleOptions
-            ? roleOptions.some((role) => role.id === values.defaultRoleId && role.eligible)
-            : values.defaultRoleId !== '';
-          if (needsEligibleRole && !canSubmitRole) {
+          if (!eligibleRole(values)) {
             setInvalidRole(true);
             return;
           }
@@ -367,6 +397,7 @@ function SettingsForm({
         ) : null}
         {!confirmation ? (
           <>
+            {refreshFeedback}
             <IdentityMutationError error={policyFailure} />
             {recovery}
           </>
@@ -509,7 +540,10 @@ function SettingsForm({
             </p>
             {unconfirmedRoleChange ? (
               <p role="alert">{t('systemSettings.hiddenRoleDraft')}</p>
+            ) : confirmedRoleUnavailable ? (
+              <p role="alert">{t('systemSettings.invalid')}</p>
             ) : null}
+            {refreshFeedback}
             {recovery}
           </div>
         }
@@ -532,7 +566,13 @@ function SettingsForm({
           }
           setConfirmation(null);
         }}
-        confirmDisabled={!allowed || busy || requiresReload || Boolean(unconfirmedRoleChange)}
+        confirmDisabled={
+          !allowed ||
+          busy ||
+          requiresReload ||
+          Boolean(unconfirmedRoleChange) ||
+          confirmedRoleUnavailable
+        }
         onConfirm={save}
       />
     </Section>
@@ -541,30 +581,32 @@ function SettingsForm({
 export function RegistrationSettingsPage() {
   const { t } = useFrontendTranslation();
   const port = useIdentityPort();
-  const query = useIdentityQuery('registration-settings', async (service) => {
+  const query = useIdentityQueryWithSnapshot('registration-settings', async (service) => {
     const access = await service.access();
     if (!access.permissions.includes('settings.read')) throw new IdentityError('forbidden');
     const canReadRoles = access.permissions.includes('roles.read');
     const snapshot = await readRegistrationSnapshot(service, canReadRoles);
     return { snapshot, canReadRoles, allowed: access.permissions.includes('settings.update') };
   });
+  const current = query.data ?? query.retained;
   return (
     <Page>
       <PageHeader title={t('systemSettings.nav')} description={t('systemSettings.description')} />
       {port.mode === 'backend' ? <SettingsSections active="registration" /> : null}
       <IdentityModeNotice mode={port.mode} />
       {port.mode === 'backend' ? (
-        <PasswordPolicySection key={`password-policy:${port.currentUserId() ?? ''}`} />
+        <PasswordPolicySection key={`password-policy:${query.accountId ?? ''}`} />
       ) : null}
-      {query.error || !query.data ? (
+      {!current ? (
         <IdentityQueryState error={query.error} retry={query.reload} />
       ) : (
         <SettingsForm
-          key={port.currentUserId()}
-          snapshot={query.data.snapshot}
-          allowed={query.data.allowed}
-          canReadRoles={query.data.canReadRoles}
-          refreshing={query.loading}
+          key={query.accountId}
+          snapshot={current.snapshot}
+          allowed={current.allowed}
+          canReadRoles={current.canReadRoles}
+          refreshing={query.loading || query.retained !== null}
+          refreshError={query.error}
           retry={query.reload}
         />
       )}
