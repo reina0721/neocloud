@@ -1,11 +1,16 @@
 /** Browser layout adapter: selection visibility and responsive orientation only. */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-const subscribeNarrow = (notify: () => void) => {
-  globalThis.addEventListener('resize', notify);
-  return () => globalThis.removeEventListener('resize', notify);
-};
-const narrowSnapshot = () => globalThis.innerWidth < 768;
+// 和 Tailwind md 布局互补，断点跟随浏览器设置的初始字号。
+const narrowLayoutQuery = '(width < 48rem)';
+
+function subscribeNarrow(notify: () => void) {
+  const query = window.matchMedia(narrowLayoutQuery);
+  query.addEventListener('change', notify);
+  return () => query.removeEventListener('change', notify);
+}
+
+const narrowSnapshot = () => window.matchMedia(narrowLayoutQuery).matches;
 
 export function useNarrowLayout(): boolean {
   return useSyncExternalStore(subscribeNarrow, narrowSnapshot, () => false);
