@@ -196,54 +196,126 @@ jobs:
           archive="neocloud_${GITHUB_REF_NAME}_linux_amd64_managed-full.zip"
           files=("$archive" "$archive.spdx.json" checksums.txt checksums.txt.sigstore.json)
           notes="仅用于从 $DEMO_BASELINE（$DEMO_BASELINE_COMMIT）更新现有 Linux amd64 托管 Demo。请指定目标标签。"
+          title="NeoCloud $GITHUB_REF_NAME · Linux amd64 Demo"
+          release_api="repos/$GITHUB_REPOSITORY/releases"
+          fail() {
+            printf '%s\n' "$*" >&2
+            exit 1
+          }
           verify_demo_tag() {
             local refs tag_object commit
-            if ! refs="$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")"; then
-              printf '无法读取目标发布标签的远端引用。\n' >&2
-              return 1
-            fi
+            refs="$(git -C "$GITHUB_WORKSPACE" ls-remote --exit-code origin "$GITHUB_REF" "$GITHUB_REF^{}")" ||
+              fail '无法读取目标发布标签的远端引用。'
             tag_object="$(awk -v ref="$GITHUB_REF" '$2 == ref { print $1 }' <<< "$refs")"
             commit="$(awk -v ref="$GITHUB_REF^{}" '$2 == ref { print $1 }' <<< "$refs")"
-            if [[ "$tag_object" != "$DEMO_TAG_OBJECT" || "$commit" != "$GITHUB_SHA" ]]; then
-              printf '目标发布标签或提交已变化，已停止发布。\n' >&2
-              return 1
-            fi
+            [[ "$tag_object" == "$DEMO_TAG_OBJECT" && "$commit" == "$GITHUB_SHA" ]] ||
+              fail '目标发布标签或提交已变化，已停止发布。'
           }
-          release_rows() {
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
-              jq -c --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)]'
+          verify_general_latest() {
+            local latest
+            latest="$(gh api "$release_api/latest" --jq .tag_name)" || fail '无法读取通用最新版本。'
+            [[ "$latest" == "$GENERAL_LATEST" ]] || fail '通用最新版本已变化。'
           }
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          is_demo_draft() {
+            jq -e --argjson id "$release_id" --arg tag "$GITHUB_REF_NAME" --arg title "$title" '
+              .id == $id and .tag_name == $tag and .name == $title and .draft == true and .prerelease == true
+            ' <<< "$1" >/dev/null
+          }
+          has_expected_assets() {
+            local file
+            jq -e '(.assets | length) == 4' <<< "$1" >/dev/null || return 1
+            for file in "${files[@]}"; do
+              jq -e --arg name "$file" --arg digest "${digests[$file]}" '
+                [.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1
+              ' <<< "$1" >/dev/null || return 1
+            done
+          }
+          read_draft() {
+            local check="$1" draft attempt
+            for attempt in 1 2 3 4 5; do
+              if draft="$(timeout 20s gh api "$release_path")" && is_demo_draft "$draft" && "$check" "$draft"; then
+                printf '%s\n' "$draft"
+                return 0
+              fi
+              if (( attempt < 5 )); then sleep 2; fi
+            done
+            return 1
+          }
+          verify_public_demo() {
+            local attempt
+            for attempt in 1 2 3 4 5; do
+              if timeout 20s gh api "$release_api/tags/$GITHUB_REF_NAME" |
+                jq -e --argjson id "$release_id" --arg tag "$GITHUB_REF_NAME" --arg notes "$notes" '
+                  .id == $id and .tag_name == $tag and .draft == false and .prerelease == true and .body == $notes
+                ' >/dev/null; then
+                return 0
+              fi
+              if (( attempt < 5 )); then sleep 2; fi
+            done
+            fail "无法核对已公开的 Demo 发布 $release_id。"
+          }
+
+          verify_general_latest
           verify_demo_tag
-          matches="$(release_rows)"
-          if jq -e 'length == 0' <<< "$matches" >/dev/null; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --latest=false \
-              --title "NeoCloud $GITHUB_REF_NAME · Linux amd64 Demo" \
-              --notes "$notes"
-          fi
-          release_rows | jq -e --arg archive "$archive" '
-            length == 1 and (.[0] | .draft == true and .prerelease == true and
-              all(.assets[]; .name == $archive or .name == ($archive + ".spdx.json") or
-                .name == "checksums.txt" or .name == "checksums.txt.sigstore.json"))
-          ' >/dev/null
-          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-          matches="$(release_rows)"
-          jq -e 'length == 1 and (.[0] | .draft == true and .prerelease == true and (.assets | length == 4))' \
-            <<< "$matches" >/dev/null
+          matches="$(gh api --paginate --slurp "$release_api?per_page=100" |
+            jq -c --arg tag "$GITHUB_REF_NAME" '[.[][] | select(.tag_name == $tag)]')" ||
+            fail '无法查找同标签的 Demo 草稿。'
+          case "$(jq -er length <<< "$matches")" in
+            0)
+              draft="$(gh api --method POST "$release_api" \
+                -f tag_name="$GITHUB_REF_NAME" -f target_commitish="$GITHUB_SHA" -f name="$title" -f body="$notes" \
+                -F draft=true -F prerelease=true -f make_latest=false)" || fail '无法创建 Demo 发布草稿。'
+              ;;
+            1)
+              draft="$(jq -ce '.[0] | select(.draft == true)' <<< "$matches")" ||
+                fail '同标签已有公开发布，不能改写。'
+              ;;
+            *) fail '同标签的发布记录无法唯一确定。' ;;
+          esac
+          release_id="$(jq -er .id <<< "$draft")" || fail 'Demo 发布草稿没有返回 ID。'
+          [[ "$release_id" =~ ^[1-9][0-9]*$ ]] || fail 'Demo 发布草稿 ID 无效。'
+          release_path="$release_api/$release_id"
+          draft="$(read_draft true)" || fail "无法按 ID $release_id 核对 Demo 草稿的标签、名称与状态。"
+          jq -e --arg archive "$archive" '
+            .assets | all(.[]; .name == $archive or .name == ($archive + ".spdx.json") or
+              .name == "checksums.txt" or .name == "checksums.txt.sigstore.json")
+          ' <<< "$draft" >/dev/null || fail "Demo 草稿 $release_id 含有非预期附件。"
+          upload_url="$(jq -er .upload_url <<< "$draft")" || fail 'Demo 草稿未提供附件上传地址。'
+          upload_path="https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets"
+          [[ "$upload_url" == "$upload_path{?name,label}" ]] || fail 'Demo 草稿的附件上传地址与草稿 ID 不符。'
+
+          verify_demo_tag
+          declare -A digests
           for file in "${files[@]}"; do
-            digest="$(sha256sum -- "$file" | cut -d ' ' -f1)"
-            jq -e --arg name "$file" --arg digest "sha256:$digest" '
-              [.[0].assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1
-            ' <<< "$matches" >/dev/null
+            digest="$(sha256sum -- "$file" | cut -d ' ' -f1)" || fail "无法计算附件校验值 $file。"
+            digests[$file]="sha256:$digest"
+            asset="$(jq -ec --arg name "$file" '
+              [.assets[] | select(.name == $name)] |
+                if length == 0 then {} elif length == 1 then .[0] else error("duplicate asset") end
+            ' <<< "$draft")" || fail "无法唯一核对已有附件 $file。"
+            if jq -e --arg digest "${digests[$file]}" '.state == "uploaded" and .digest == $digest' \
+                <<< "$asset" >/dev/null; then
+              continue
+            fi
+            asset_id="$(jq -r '.id // empty' <<< "$asset")"
+            if [[ -n "$asset_id" ]]; then
+              [[ "$asset_id" =~ ^[1-9][0-9]*$ ]] || fail "已有附件 ID 无效 $file。"
+              gh api --method DELETE "$release_api/assets/$asset_id" >/dev/null || fail "无法替换草稿附件 $file。"
+            fi
+            uploaded="$(curl --silent --show-error --fail --proto '=https' --connect-timeout 15 --max-time 240 \
+              --header @- --header 'Accept: application/vnd.github+json' --header 'Content-Type: application/octet-stream' \
+              --data-binary "@$file" "$upload_path?name=$file" <<< "Authorization: Bearer $GH_TOKEN")" ||
+              fail "无法上传草稿附件 $file。"
+            jq -e --arg name "$file" '.name == $name and .state == "uploaded"' <<< "$uploaded" >/dev/null ||
+              fail "草稿附件上传回执无效 $file。"
           done
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          read_draft has_expected_assets >/dev/null || fail "无法核对 Demo 草稿 $release_id 的四个附件及 SHA-256。"
+          verify_general_latest
           verify_demo_tag
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false --notes "$notes"
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" |
-            jq -e --arg tag "$GITHUB_REF_NAME" --arg notes "$notes" '
-              .tag_name == $tag and .draft == false and .prerelease == true and .body == $notes
-            ' >/dev/null
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GENERAL_LATEST"
+          gh api --method PATCH "$release_path" -F draft=false -F prerelease=true -f make_latest=false \
+            -f body="$notes" >/dev/null || fail "无法公开 Demo 草稿 $release_id。"
+          verify_public_demo
+          verify_general_latest
           printf 'Demo：%s (%s) → %s (%s)\n通用最新版本：%s\n' \
             "$DEMO_BASELINE" "$DEMO_BASELINE_COMMIT" "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GENERAL_LATEST" >> "$GITHUB_STEP_SUMMARY"
 

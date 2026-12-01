@@ -130,8 +130,10 @@ test("正式 tag 先验证源码，再构建和检查实际附件", async () => 
   assert.match(demo, /--base-version "\$DEMO_BASELINE" --base-commit "\$DEMO_BASELINE_COMMIT"/);
   assert.equal([...demo.matchAll(/\bsign-blob\b/g)].length, 1);
   assert.match(demo, /--certificate-identity "https:\/\/github\.com\/\$GITHUB_REPOSITORY\/\.github\/workflows\/release\.yml@\$GITHUB_REF"/);
-  assert.match(demo, /gh release edit "\$GITHUB_REF_NAME" --draft=false --prerelease --latest=false/);
-  assert.match(demo, /releases\/latest" --jq \.tag_name\)" = "\$GENERAL_LATEST"/);
+  assert.match(demo, /gh api --method POST "\$release_api"[\s\S]+-F draft=true -F prerelease=true -f make_latest=false/);
+  assert.match(demo, /release_path="\$release_api\/\$release_id"[\s\S]+read_draft has_expected_assets/);
+  assert.match(demo, /gh api --method PATCH "\$release_path" -F draft=false -F prerelease=true -f make_latest=false/);
+  assert.match(demo, /gh api "\$release_api\/latest" --jq \.tag_name[\s\S]+\[\[ "\$latest" == "\$GENERAL_LATEST" \]\]/);
   assert.doesNotMatch(demo, /go test|goreleaser release|build-docker-|--apply-public-update/);
   assert.match(release, /git cat-file -t/);
   assert.match(release, /git merge-base --is-ancestor[^\n]+refs\/remotes\/origin\/main/);
