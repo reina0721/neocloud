@@ -65,6 +65,7 @@ export const zhDownloads = {
   cancel: '取消下载',
   retarget: '修改保存目标',
   retargetHint: '仅暂停或失败任务可以修改目录与名称。不会覆盖已有文件。',
+  retargetUnavailable: '任务当前无法修改保存目标。可返回离线下载查看进度。',
   remove: '移除记录',
   removeHint: '只移除所选任务记录和未发布候选，已保存的文件会保留。',
   restartHint: '清除本任务的下载前缀与来源验证信息，从零重新请求来源。',
@@ -213,6 +214,8 @@ export const enDownloads = {
   retarget: 'Change destination',
   retargetHint:
     'Change the folder and name of a paused or failed task. Existing files are never overwritten.',
+  retargetUnavailable:
+    'The destination cannot be changed now. Return to Downloads to see progress.',
   remove: 'Remove record',
   removeHint: 'Remove selected records and unpublished candidates. Saved files are kept.',
   restartHint:

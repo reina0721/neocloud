@@ -591,8 +591,10 @@ export function createFilesRuntime(
     releaseCandidate: (id) => {
       sources.delete(id);
     },
-    download: async (entry) => {
-      await port.detail(entry.id);
+    download: async (entry, signal) => {
+      await port.detail(entry.id, signal);
+      assertCurrent();
+      if (signal?.aborted) throw new FilesError('canceled');
       nativeDownload(base + native + '/' + encodeURIComponent(entry.id) + '/content', entry.name);
     },
     preview: async (entry, signal, source) => {

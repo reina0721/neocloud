@@ -2512,7 +2512,7 @@ export function FilesPage({
       ) : null}
       {quickPreview.preview ? (
         <Suspense fallback={<p role="status">{t('files.previewLoading')}</p>}>
-          <QuickFilePreview controller={quickPreview} download={(entry) => void download(entry)} />
+          <QuickFilePreview controller={quickPreview} />
         </Suspense>
       ) : null}
       {versionEntry ? (

@@ -391,6 +391,45 @@ export function DownloadTargetDialog({
     [ready, setReady] = useState(false),
     [failure, setFailure] = useState('');
   const [current, setCurrent] = useState(task);
+  const [readFailure, setReadFailure] = useState('');
+  const [pending, setPending] = useState<'read' | 'save'>();
+  const request = useRef<AbortController | 'save'>(undefined);
+  const canRetarget =
+    (current.state === 'paused' || current.state === 'failed') &&
+    !current.cancelRequested &&
+    !current.metadataLimited;
+  const errorText = (error: unknown) =>
+    t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
+
+  useEffect(
+    () => () => {
+      if (request.current instanceof AbortController) request.current.abort();
+      request.current = undefined;
+    },
+    [],
+  );
+
+  async function readLatest() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending('read');
+    setReadFailure('');
+    try {
+      const value = await port.read(current, controller.signal);
+      if (request.current !== controller) return;
+      if (value.id !== current.id) throw new FilesError('unavailable');
+      setCurrent(value);
+      setFailure('');
+    } catch (error) {
+      if (request.current === controller) setReadFailure(errorText(error));
+    } finally {
+      if (request.current === controller) {
+        request.current = undefined;
+        setPending(undefined);
+      }
+    }
+  }
   return (
     <DialogSurface
       triggerLabel={t('files.downloads.retarget')}
@@ -402,43 +441,59 @@ export function DownloadTargetDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      confirmDisabled={!ready || !name.trim()}
+      confirmDisabled={!ready || !name.trim() || !canRetarget || Boolean(pending)}
       failureMessage={failure}
       onConfirm={async () => {
+        if (request.current) throw new FilesError('busy');
+        if (!ready || !name.trim() || !canRetarget) throw new FilesError('invalid');
+        request.current = 'save';
+        setPending('save');
+        setFailure('');
         try {
           await port.retarget(current, parent, name);
-          onSaved();
+          if (request.current === 'save') onSaved();
         } catch (error) {
-          setFailure(t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`));
+          if (request.current === 'save') setFailure(errorText(error));
           throw error;
+        } finally {
+          if (request.current === 'save') {
+            request.current = undefined;
+            setPending(undefined);
+          }
         }
       }}
     >
       <div className="space-y-4">
-        <TextField
-          label={t('files.downloads.targetName')}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <DownloadFolders parent={parent} onChange={setParent} onReady={setReady} />
+        <fieldset className="min-w-0 space-y-4" disabled={Boolean(pending)}>
+          <TextField
+            label={t('files.downloads.targetName')}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <DownloadFolders parent={parent} onChange={setParent} onReady={setReady} />
+        </fieldset>
         <Action
           variant="secondary"
-          onPress={() => {
-            void port
-              .read(current)
-              .then((value) => {
-                setCurrent(value);
-                setFailure('');
-              })
-              .catch((error: unknown) =>
-                setFailure(
-                  t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-                ),
-              );
-          }}
+          loading={pending === 'read'}
+          disabled={pending === 'save'}
+          onPress={() => void readLatest()}
         >
           {t('files.downloads.readLatest')}
         </Action>
+        {readFailure ? (
+          <p role="alert" className="text-sm text-danger">
+            {readFailure}
+          </p>
+        ) : null}
+        {!canRetarget ? (
+          <p role="status" className="text-sm text-ink-muted">
+            {t(
+              current.metadataLimited
+                ? 'files.downloads.metadataLimited'
+                : 'files.downloads.retargetUnavailable',
+            )}
+          </p>
+        ) : null}
       </div>
     </DialogSurface>
   );

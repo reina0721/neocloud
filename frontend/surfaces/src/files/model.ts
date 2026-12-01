@@ -321,7 +321,7 @@ export type FilesPort = Readonly<{
   observeListEnd(element: HTMLElement, onVisible: () => void): () => void;
   subscribeDrop(listener: (candidates: readonly UploadCandidate[]) => void): () => void;
   releaseCandidate(id: string): void;
-  download(entry: FileEntry): Promise<void>;
+  download(entry: FileEntry, signal?: AbortSignal): Promise<void>;
   preview(entry: FileEntry, signal?: AbortSignal, source?: 'file-application'): Promise<string>;
   openEpub(entry: EpubEntry, signal: AbortSignal): Promise<EpubBook>;
   epubReading?: EpubReadingPort;
