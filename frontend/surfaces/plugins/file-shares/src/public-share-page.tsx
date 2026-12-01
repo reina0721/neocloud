@@ -13,7 +13,7 @@ import { Action } from '@neocloud/ui-adapter/action';
 import { CheckboxField, PasswordField, SelectField } from '@neocloud/ui-adapter/form-field';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
-import { Cloud, FileGlyph } from '../../../src/files/icons';
+import { Cloud, FileGlyph, Search } from '../../../src/files/icons';
 import { usePublicFiles } from '../../../src/files/runtime';
 import { formatFileBytes } from '../../../src/files/format';
 import {
@@ -78,6 +78,7 @@ export function PublicSharePage() {
   const reading = useRef<AbortController>(null);
   const focusAfterNavigation = useRef<PublicFileQuery>(null);
   const currentBreadcrumb = useRef<HTMLSpanElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const uploadSaved = useRef(false);
   const closeActions = useCallback(() => {
     setCreating(undefined);
@@ -177,6 +178,10 @@ export function PublicSharePage() {
   const openFolder = (parent: string) => {
     setSearch('');
     navigate({ ...query, parent, search: '', page: 1 }, true);
+  };
+  const updateSearch = (value: string) => {
+    setSearch(value);
+    if (!value && query.search) navigate({ ...query, search: '', page: 1 });
   };
   const root = share?.root,
     rights = listing?.permissions ?? share?.permissions,
@@ -410,10 +415,8 @@ export function PublicSharePage() {
                       placeholder={t('publicFiles.collaboration.search')}
                       submitLabel={t('publicFiles.collaboration.searchAction')}
                       value={search}
-                      onValueChange={(value) => {
-                        setSearch(value);
-                        if (!value && query.search) navigate({ ...query, search: '', page: 1 });
-                      }}
+                      inputRef={searchInput}
+                      onValueChange={updateSearch}
                     />
                   </div>
                   <SelectField
@@ -628,12 +631,23 @@ export function PublicSharePage() {
                       );
                     })}
                   </div>
-                  {items.length === 0 && !loading ? (
+                  {listing?.items.length === 0 && !loading ? (
                     <StateSurface
                       state="empty"
-                      icon={<Cloud />}
-                      title={t('publicFiles.empty')}
-                      description={t('publicFiles.emptyDescription')}
+                      icon={query.search ? <Search /> : <Cloud />}
+                      title={t(query.search ? 'publicFiles.noMatches' : 'publicFiles.empty')}
+                      description={t(
+                        query.search ? 'publicFiles.noMatchesDescription' : 'publicFiles.emptyDescription',
+                      )}
+                      {...(query.search
+                        ? {
+                            actionLabel: t('publicFiles.clearSearch'),
+                            onAction: () => {
+                              updateSearch('');
+                              searchInput.current?.focus();
+                            },
+                          }
+                        : {})}
                     />
                   ) : null}
                 </Section>
