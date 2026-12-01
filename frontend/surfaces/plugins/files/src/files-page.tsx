@@ -1410,23 +1410,21 @@ export function FilesPage({
           ...(shortcut
             ? []
             : [
-                {
-                  id: 'archives',
-                  label: t('files.explorer.menuArchives'),
-                  icon: <Archive className="size-4" />,
-                  options: [
-                    fileActions.zip,
-                    ...(file && archiveFile(entry)
-                      ? [
-                          {
-                            id: 'browse-archive',
-                            label: t('files.archives.title'),
-                            icon: <Archive className="size-4" />,
-                          },
-                        ]
-                      : []),
-                  ],
-                },
+                file && archiveFile(entry)
+                  ? {
+                      id: 'archives',
+                      label: t('files.explorer.menuArchives'),
+                      icon: <Archive className="size-4" />,
+                      options: [
+                        {
+                          id: 'browse-archive',
+                          label: t('files.archives.title'),
+                          icon: <Archive className="size-4" />,
+                        },
+                        fileActions.zip,
+                      ],
+                    }
+                  : fileActions.zip,
                 file
                   ? {
                       id: 'links-access',
