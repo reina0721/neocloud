@@ -79,7 +79,6 @@
       text-overflow: ellipsis;
     }
     .ui-navigation-item[data-compact='true'] {
-      min-height: var(--spacing-mobile-navigation);
       justify-content: center;
       padding-inline: calc(var(--spacing) * 3);
     }

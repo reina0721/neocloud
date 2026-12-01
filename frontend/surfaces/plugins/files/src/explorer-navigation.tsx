@@ -34,7 +34,7 @@ export function ExplorerNavigation({
         <aside
           className={
             'surface-file-sidebar hidden h-full min-h-0 py-3 md:block md:shrink-0 ' +
-            (collapsed ? 'px-2 md:w-20' : 'px-3 md:w-56')
+            (collapsed ? 'px-2 md:w-20' : 'px-3 md:w-48 lg:w-56')
           }
         >
           {children(() => {}, false)}
