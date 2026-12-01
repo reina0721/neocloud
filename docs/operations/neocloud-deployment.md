@@ -86,7 +86,7 @@ sudo -H bash ./neocloud-install.sh --name cloud-main --dir /opt/neocloud-main \
 sudo -H bash ./neocloud-install.sh migrate-managed --dir /root/neocloud
 ```
 
-脚本先预检当前版本和提交，再停止旧服务、校验完整备份，以相同应用版本启动托管容器。保留原 Compose 项目名、SQLite、文件、传输暂存、端口和 `runtime.env`。使用 HTTPS 反代时，保留原代理地址和 Host 转发，确保 `PUBLIC_ORIGIN` 指向原站点，必要时用 `--trusted-proxy <容器看到的直连代理IP>` 指定精确地址。端口绑定为本机回环时，脚本可使用现有 Compose 网络的 IPv4 网关。切换后从原 HTTPS 地址核对页面和同源写入口。接管失败时，脚本会先停候选，再按原状态尝试启动旧服务。可用同一命令重试，已校验的迁移前备份留在 `backups/`。
+脚本先预检当前版本和提交，再停止旧服务、校验完整备份，以相同应用版本启动托管容器。停止后会短暂复查 Compose 项目的应用和迁移容器。相关容器仍在运行或 Docker 无法确认状态时，接管会在创建备份前中止。保留原 Compose 项目名、SQLite、文件、传输暂存、端口和 `runtime.env`。使用 HTTPS 反代时，保留原代理地址和 Host 转发，确保 `PUBLIC_ORIGIN` 指向原站点，必要时用 `--trusted-proxy <容器看到的直连代理IP>` 指定精确地址。端口绑定为本机回环时，脚本可使用现有 Compose 网络的 IPv4 网关。切换后从原 HTTPS 地址核对页面和同源写入口。接管失败时，脚本会先停候选，再按原状态尝试启动旧服务。可用同一命令重试，已校验的迁移前备份留在 `backups/`。
 
 部署脚本的 `--version` 选择托管镜像标签，初始应用仍使用旧实例版本。离线接管通过新版签名 `install.sh` 执行 `migrate-managed --release-dir <托管发布目录> --initial-release-dir <旧版整包发布目录> --trust-dir <信任目录> --offline`。源码构建及自行编写的 Compose 继续使用各自的部署流程。
 

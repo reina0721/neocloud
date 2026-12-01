@@ -23,8 +23,9 @@ managed_migration_unit_state() {
 }
 
 managed_migration_ps() {
+  local format='{{.Label "com.docker.compose.service"}}'
   docker ps --filter "label=com.docker.compose.project=$project" \
-    --format '{{.Label "com.docker.compose.service"}}'
+    --format "${1:-$format}"
 }
 
 managed_migration_gate() {
@@ -127,9 +128,25 @@ managed_migration_read() {
 }
 
 managed_migration_stopped() {
-  local services
-  services=$(managed_migration_ps) || return 1
-  ! grep -Eq '^(backend|web|migrate|managed)$' <<< "$services"
+  local attempt services active
+  # Compose 停止完成后，等待 Docker 更新状态及一次性容器完成退出。
+  for attempt in {1..6}; do
+    if services=$(managed_migration_ps 2>/dev/null) &&
+      active=$(awk '/^(backend|web|migrate|managed)$/' <<< "$services"); then
+      [[ -n $active ]] || return 0
+    else
+      active=
+    fi
+    ((attempt == 6)) || sleep 1
+  done
+  if [[ -n $active ]]; then
+    printf 'Docker 项目内仍有未停止的服务：%s\n' "${active//$'\n'/、}" >&2
+    managed_migration_ps '{{.Label "com.docker.compose.service"}} {{.State}}' 2>/dev/null |
+      awk '/^(backend|web|migrate|managed) (running|paused|restarting|removing|created|exited|dead)$/ { print "  " $0 }' >&2 || true
+  else
+    printf '复查后仍无法读取 Docker 项目的容器状态。\n' >&2
+  fi
+  return 1
 }
 
 managed_migration_backup() {
@@ -260,7 +277,7 @@ managed_migrate() (
     managed_migration_systemctl disable --now "$migration_units-gateway.service" "$migration_units-maintenance.service"
   fi
   managed_migration_legacy compose_at stop backend web
-  managed_migration_stopped || fail '旧服务或迁移容器尚未停止，未创建备份'
+  managed_migration_stopped || fail '未能确认旧服务和迁移容器已停止，未创建备份'
   managed_migration_backup || fail '完整备份未通过校验，未启动托管容器'
   progress "已校验迁移前完整备份：$migration_backup"
   managed_migration_record starting || fail '无法记录备份后状态，未启动托管容器'
