@@ -5,7 +5,7 @@ export type { IdentityErrorCode, IdentityErrorReason, IdentityFieldIssue } from 
 export type * from './model';
 export { permissionCodes, auditOperations, defaultUserQuery, defaultAuditQuery } from './constants';
 export { registrationRestrictedPermissions } from './constants';
-export { useProductAccess } from './use-access';
+export { useProductAccess, useProductAccessWithSnapshot } from './use-access';
 export { useProductInbox } from './use-inbox';
 export { AccountSecurityProvider, useAccountSecurityPort } from './account-security';
 export type { AccountSecurityPort, AccountSession } from './account-security';

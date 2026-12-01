@@ -8,6 +8,8 @@ export const systemUpdateMessages = {
         versionUnavailable: '无法读取当前运行的服务版本。',
         operations: '实例维护',
         accessHint: '需要系统管理的查看权限才能读取版本与更新状态。',
+        checkingAccess: '正在核对更新权限，已提交的任务继续运行。',
+        accessCheckFailed: '暂时无法核对更新权限。已填写的版本保留，可以重试。',
         disabled: '实例维护操作已禁用',
         statusUnavailable: '维护状态读取失败，请重试。',
         status: {
@@ -111,6 +113,9 @@ export const systemUpdateMessages = {
         operations: 'Instance maintenance',
         accessHint:
           'View access to system management is required to read the version and update status.',
+        checkingAccess: 'Checking update permissions. Submitted jobs continue to run.',
+        accessCheckFailed:
+          'Could not check update permissions. The version you entered is kept. Try again.',
         disabled: 'Instance maintenance actions are disabled',
         statusUnavailable: 'Could not read maintenance status. Try again.',
         status: {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
@@ -28,7 +28,8 @@ const releaseTagPattern = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8}
 export function NativeUpdateControls({
   initial,
   runtime,
-}: Readonly<{ initial: NativeUpdateStatus; runtime: RuntimePort }>) {
+  accessNotice,
+}: Readonly<{ initial: NativeUpdateStatus; runtime: RuntimePort; accessNotice?: ReactNode }>) {
   const { t } = useFrontendTranslation();
   const [status, setStatus] = useState(initial);
   const [intent, setIntent] = useState<Intent>();
@@ -114,7 +115,8 @@ export function NativeUpdateControls({
     rollback: t('systemUpdate.rollback'),
     cancel: t('systemUpdate.native.cancel'),
   };
-  const blocked = submitting || waitingForStatus || statusStale;
+  const checkingAccess = accessNotice != null;
+  const blocked = checkingAccess || submitting || waitingForStatus || statusStale;
   const allowed = {
     apply: !blocked && !running && status.canApply,
     rollback: !blocked && !running && status.canRollback,
@@ -177,6 +179,7 @@ export function NativeUpdateControls({
       <GitHubReleaseSection load={runtime.latestRelease} />
       <Section title={t('systemUpdate.operations')} density="compact" contentInset>
         <div className="space-y-2 text-sm">
+          {!intent ? accessNotice : null}
           {statusStale ? (
             <p role="status" className="text-ink-muted">
               {t('systemUpdate.native.statusStale')}
@@ -256,6 +259,7 @@ export function NativeUpdateControls({
               impact={
                 <div className="space-y-2">
                   <p>{versions}</p>
+                  {accessNotice}
                   {statusStale ? <p role="status">{t('systemUpdate.native.statusStale')}</p> : null}
                   {intent === 'apply' ? (
                     <TextField
@@ -265,7 +269,7 @@ export function NativeUpdateControls({
                       value={target}
                       maxLength={30}
                       autoComplete="off"
-                      disabled={submitting}
+                      disabled={submitting || checkingAccess}
                       onChange={(event) => setTarget(event.target.value)}
                     />
                   ) : null}

@@ -1,12 +1,13 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { FrontendMessages, useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRequiredAdministration } from '../../../src/administration/context';
-import { useProductAccess } from '../../../src/identity/use-access';
+import { useProductAccessWithSnapshot } from '../../../src/identity/use-access';
 import { NavigationIcon } from '../../../src/navigation-icon-presentation';
 import { GitHubReleaseSection } from './github-release-section';
 import { NativeUpdateControls } from './native-update-controls';
@@ -57,7 +58,7 @@ function UpdateSetupGuide() {
   );
 }
 
-function UpdateDetails() {
+function UpdateDetails({ accessNotice }: Readonly<{ accessNotice?: ReactNode }>) {
   const { t } = useFrontendTranslation();
   const { runtime } = useRequiredAdministration();
   const status = useUpdateAccess(runtime);
@@ -65,10 +66,13 @@ function UpdateDetails() {
   const entry = access ? updateEntry(access.kind) : undefined;
   const build = useCatalogRequest(runtime.build);
   if (access?.kind === 'available') {
-    return <NativeUpdateControls initial={access.status} runtime={runtime} />;
+    return (
+      <NativeUpdateControls initial={access.status} runtime={runtime} accessNotice={accessNotice} />
+    );
   }
   return (
     <>
+      {accessNotice}
       <Section title={t('systemUpdate.version')} density="compact" contentInset>
         {!build.result ? (
           <p role="status">{t('administration.loading')}</p>
@@ -132,15 +136,28 @@ function UpdateDetails() {
 
 function UpdateContent() {
   const { t } = useFrontendTranslation();
-  const access = useProductAccess();
+  const access = useProductAccessWithSnapshot();
   const title = t('systemUpdate.title');
+  const canRead = (access.data ?? access.retained)?.nativePermissions?.includes('management:read');
+  const accessNotice = access.retained ? (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role={access.error ? 'alert' : 'status'}>
+        {t(access.error ? 'systemUpdate.accessCheckFailed' : 'systemUpdate.checkingAccess')}
+      </p>
+      {access.error ? (
+        <Action variant="quiet" size="sm" onPress={access.reload}>
+          {t('administration.retry')}
+        </Action>
+      ) : null}
+    </div>
+  ) : null;
   return (
     <Page>
       <PageHeader title={title} description={t('systemUpdate.description')} />
-      {access.loading ? (
+      {canRead ? (
+        <UpdateDetails key={access.accountId} accessNotice={accessNotice} />
+      ) : access.loading ? (
         <p role="status">{t('administration.loading')}</p>
-      ) : access.data?.nativePermissions?.includes('management:read') ? (
-        <UpdateDetails />
       ) : (
         <StateSurface
           compact
