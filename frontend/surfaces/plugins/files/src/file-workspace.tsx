@@ -284,6 +284,11 @@ export function FileWorkspace({
       ],
     },
   ] as const;
+  const isTransferArea = navigationGroups.some(
+    (group) =>
+      group.id === 'activity' &&
+      group.items.some((item) => pathname === port.destinationHref(item.target)),
+  );
   const categoryItems = [
     { key: '', label: 'files.nav', icon: <Home /> },
     ...fileCategoryKeys.map((key) => ({
@@ -744,7 +749,7 @@ export function FileWorkspace({
       </div>
       <MobileNavigation
         label={t('files.workspace.mobileNavigation')}
-        value={isTransfers ? 'transfers' : isFiles ? 'files' : undefined}
+        value={isTransferArea ? 'transfers' : isFiles ? 'files' : undefined}
         items={[
           {
             id: 'files',
@@ -758,6 +763,7 @@ export function FileWorkspace({
             label: t('files.transferCenter'),
             icon: <Upload />,
             href: port.destinationHref('transfers'),
+            currentLocation: isTransferArea && !isTransfers,
           },
         ]}
         onSelect={(id) => {

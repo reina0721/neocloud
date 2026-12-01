@@ -6,6 +6,7 @@ export type MobileNavigationItem = Readonly<{
   label: string;
   icon: ReactNode;
   href?: string;
+  currentLocation?: boolean;
 }>;
 
 /** CSS 决定断点；仅在底部预留区可见时加载 Material 导航。 */

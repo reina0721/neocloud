@@ -7,7 +7,7 @@ import Paper from '@mui/material/Paper';
 import MenuItem from '@mui/material/MenuItem';
 import ListSubheader from '@mui/material/ListSubheader';
 import Divider from '@mui/material/Divider';
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 export type MenuAction = Readonly<{
   id: string;
   label: string;
@@ -258,7 +258,7 @@ export function MenuButton({
           },
           list: {
             'aria-label': stackedSubmenu?.label ?? menuLabel,
-            onKeyDown: (event) => {
+            onKeyDown: (event: KeyboardEvent<HTMLUListElement>) => {
               if (stackedSubmenu && event.key === 'ArrowLeft') {
                 event.preventDefault();
                 event.stopPropagation();

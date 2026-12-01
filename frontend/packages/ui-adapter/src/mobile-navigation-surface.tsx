@@ -32,13 +32,10 @@ export default function MobileNavigationSurface({
               {item.icon}
             </span>
           }
-          {...(item.href
-            ? {
-                component: 'a',
-                href: item.href,
-                'aria-current': value === item.id ? ('page' as const) : undefined,
-              }
-            : {})}
+          {...(item.href ? { component: 'a', href: item.href } : {})}
+          aria-current={
+            item.href && value === item.id ? (item.currentLocation ? 'location' : 'page') : undefined
+          }
           onClick={(event: MouseEvent<HTMLElement>) => {
             if (
               event.metaKey ||

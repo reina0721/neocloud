@@ -507,6 +507,21 @@ export function createFilesRuntime(
         )
           return;
         const target = event.target;
+        const command = event.ctrlKey || event.metaKey;
+        // 搜索可从普通控件进入，集合快捷键仍只交给文件区和文件条目。
+        if (event.key === '/' && !command && !event.altKey) {
+          if (
+            (accepted && !accepted.includes('search')) ||
+            (target instanceof Element &&
+              target.closest(
+                'input:not([type="checkbox"],[type="radio"]),textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[role="listbox"],[role="slider"],[role="treegrid"]',
+              ))
+          )
+            return;
+          event.preventDefault();
+          listener('search');
+          return;
+        }
         if (
           target instanceof Element &&
           target.closest('input,textarea,select,[contenteditable="true"],[role="treegrid"]')
@@ -520,7 +535,6 @@ export function createFilesRuntime(
         )
           return;
         let shortcut: FileShortcut | undefined;
-        const command = event.ctrlKey || event.metaKey;
         if (event.altKey && !command && event.key === 'ArrowUp') shortcut = 'parentFolder';
         else if (command && !event.altKey && event.key.toLowerCase() === 'c')
           shortcut = 'copySelection';
@@ -537,8 +551,7 @@ export function createFilesRuntime(
         else if (command && event.shiftKey && event.key.toLowerCase() === 'n')
           shortcut = 'newFolder';
         else if (!command && !event.altKey) {
-          if (event.key === '/') shortcut = 'search';
-          else if (event.key === 'F5') shortcut = 'refresh';
+          if (event.key === 'F5') shortcut = 'refresh';
           else if (event.key === 'F2') shortcut = 'rename';
           else if (event.key === 'Delete') shortcut = 'trash';
           else if (event.key === 'Escape') shortcut = 'clearSelection';
