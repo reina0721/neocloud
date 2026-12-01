@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextField, SelectField } from '@neocloud/ui-adapter/form-field';
@@ -18,6 +18,7 @@ import {
 import { useFiles, useTransfers, useTransferSnapshot } from '../../../src/files/runtime';
 import { Cloud } from '../../../src/files/icons';
 import { FileLink } from './file-link';
+import { OwnFolderPicker } from './own-folder-picker';
 import { useFileTime } from './use-file-time';
 
 function bytes(value: number) {
@@ -41,6 +42,9 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
     [name, setName] = useState('');
   const [directory, setDirectory] = useState<FileListing>(),
     [targetFailure, setTargetFailure] = useState('');
+  const targetReady =
+    directory !== undefined && (directory.breadcrumbs.at(-1)?.id ?? '') === parent;
+  const targetRequest = useRef<symbol>(undefined);
   const [limits, setLimits] = useState<Pick<FileListing, 'maxFileBytes' | 'concurrentUploads'>>();
   const errorText = (error: unknown) =>
     t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`);
@@ -80,30 +84,12 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
       current = false;
     };
   }, [port, compact, t]);
-  useEffect(() => {
-    if (!target) return;
-    const controller = new AbortController();
-    void files
-      .list(
-        { parent, category: '', search: '', trash: false, sort: 'name', desc: false },
-        controller.signal,
-      )
-      .then((value) => {
-        if (!controller.signal.aborted) setDirectory(value);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          setTargetFailure(
-            t(`files.errors.${error instanceof FilesError ? error.code : 'unavailable'}`),
-          );
-      });
-    return () => controller.abort();
-  }, [target, parent, files, t]);
-  function changeParent(id: string) {
-    setDirectory(undefined);
-    setTargetFailure('');
-    setParent(id);
-  }
+  useEffect(
+    () => () => {
+      targetRequest.current = undefined;
+    },
+    [],
+  );
   async function act(action: () => Promise<void>) {
     setBusy(true);
     setNotice('');
@@ -116,16 +102,23 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
     }
   }
   async function confirmTarget() {
-    if (!target) return;
+    if (!target || !targetReady || !name.trim()) throw new FilesError('invalid');
+    if (targetRequest.current) throw new FilesError('busy');
+    const request = Symbol();
+    targetRequest.current = request;
     setBusy(true);
     setTargetFailure('');
     try {
       await port.retarget(target.id, parent, name);
-      setTarget(undefined);
+      if (targetRequest.current !== request) throw new FilesError('canceled');
     } catch (error) {
-      setTargetFailure(errorText(error));
+      if (targetRequest.current === request) setTargetFailure(errorText(error));
+      throw error;
     } finally {
-      setBusy(false);
+      if (targetRequest.current === request) {
+        targetRequest.current = undefined;
+        setBusy(false);
+      }
     }
   }
   function failureText(code: string) {
@@ -378,7 +371,8 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
                     disabled={busy}
                     onPress={() => {
                       setTarget(item);
-                      changeParent(item.parentId);
+                      setParent(item.parentId);
+                      setDirectory(undefined);
                       setName(item.name);
                       setTargetFailure('');
                     }}
@@ -416,6 +410,7 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
       ) : null}
       {target ? (
         <DialogSurface
+          key={target.id}
           triggerLabel={t('files.retargetTransfer')}
           title={t('files.retargetTransfer')}
           description={t('files.retargetHint')}
@@ -423,49 +418,35 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
           confirmLabel={t('files.finishTransfer')}
           isOpen
           onOpenChange={(open) => {
-            if (!open) setTarget(undefined);
+            if (open) return;
+            if (targetRequest.current) {
+              targetRequest.current = undefined;
+              setBusy(false);
+            }
+            setTarget(undefined);
           }}
-          confirmDisabled={!directory || !name.trim() || busy}
+          confirmDisabled={!targetReady || !name.trim() || busy}
           {...(targetFailure ? { failureMessage: targetFailure } : {})}
           onConfirm={confirmTarget}
         >
-          <TextField
-            label={t('files.name')}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <div className="mt-4 space-y-3">
-            <Action size="sm" variant="quiet" onPress={() => changeParent('')}>
-              {t('files.nav')}
-            </Action>
-            {directory ? (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {directory.breadcrumbs.map((entry) => (
-                    <Action
-                      key={entry.id}
-                      size="sm"
-                      variant="quiet"
-                      onPress={() => changeParent(entry.id)}
-                    >
-                      {entry.name}
-                    </Action>
-                  ))}
-                </div>
-                <ul>
-                  {directory.items
-                    .filter((entry) => entry.kind === 'folder')
-                    .map((entry) => (
-                      <li key={entry.id}>
-                        <Action size="sm" variant="quiet" onPress={() => changeParent(entry.id)}>
-                          {entry.name}
-                        </Action>
-                      </li>
-                    ))}
-                </ul>
-              </>
-            ) : null}
-          </div>
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            <TextField
+              label={t('files.name')}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                setTargetFailure('');
+              }}
+            />
+            <OwnFolderPicker
+              value={parent}
+              onChange={(next) => {
+                setParent(next);
+                setTargetFailure('');
+              }}
+              onListing={setDirectory}
+            />
+          </fieldset>
         </DialogSurface>
       ) : null}
     </section>

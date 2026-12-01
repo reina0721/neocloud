@@ -21,6 +21,7 @@ import {
 import { Info, Package, RefreshCw } from '../../../src/files/icons';
 import { FilesError } from '../../../src/files/model';
 import { useArchives, useDownloads, useFiles } from '../../../src/files/runtime';
+import { encodeFileFilters } from '../../../src/files/search';
 import { DownloadTaskProgress } from './download-task-progress';
 import { openDownloadResult } from './download-result';
 import { FileLink } from './file-link';
@@ -120,8 +121,15 @@ export function ArchiveTasksPage() {
     setResultBusy(true);
     try {
       const { entry } = await files.detail(task.resultEntryId);
-      if (action === 'download') await files.download(entry);
-      else files.navigate('files', { parent: entry.parentId, search: entry.name });
+      if (action === 'download') {
+        await files.download(entry);
+      } else {
+        files.navigate('files', {
+          parent: entry.parentId,
+          search: entry.name,
+          filter: encodeFileFilters({ scope: 'folder', caseSensitive: true, kinds: ['file'] }),
+        });
+      }
     } catch (error) {
       setResultFailure(errorText(error));
     } finally {
