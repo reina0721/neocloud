@@ -54,7 +54,13 @@ export const systemUpdateMessages = {
             migrating: '备份或迁移阶段失败',
             handoff: '交接服务时失败',
           },
-          submitFailed: '请求未确认。请先查看当前任务，再决定是否重试。',
+          submitFailed: '请求未确认。页面正在重新读取当前任务。',
+          submissionReadback: {
+            matchingJob: '已读取到与请求参数相符的任务，提交回执仍未确认。请查看当前进度。',
+            otherJob: '已读取到另一项任务，本次请求仍未确认。请查看当前进度。',
+            originalJob: '已读取到原任务的最新状态。请查看当前进度和结果。',
+            unchanged: '已读取最新状态，仍未确认本次请求。核对后可再次确认。',
+          },
           confirm: {
             apply: '下载并验签兼容的正式整包，再一起切换 Go 和 Web。交接期间部分请求可能短暂等待。',
             rollback: '将 Go 和 Web 一起切换到上一兼容版本，保留文件和已提交的数据。',
@@ -157,7 +163,17 @@ export const systemUpdateMessages = {
             migrating: 'Failed during backup or migration',
             handoff: 'Failed while switching services',
           },
-          submitFailed: 'The request was not confirmed. Check the current task before retrying.',
+          submitFailed: 'The request is unconfirmed. The page is checking the current task.',
+          submissionReadback: {
+            matchingJob:
+              'A task matches the request parameters. The submission is still unconfirmed. Check its current progress.',
+            otherJob:
+              'Another task is visible. Your submission is still unconfirmed. Check the current progress.',
+            originalJob:
+              'The original task has a new status. Check its current progress and result.',
+            unchanged:
+              'The latest status could not confirm this request. Review it before confirming again.',
+          },
           confirm: {
             apply:
               'Download and verify a compatible release, then switch Go and Web together. Some requests may wait briefly during handoff.',

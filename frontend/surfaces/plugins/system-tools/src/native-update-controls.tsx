@@ -15,6 +15,14 @@ import {
 import { GitHubReleaseSection } from './github-release-section';
 
 type Intent = 'apply' | 'rollback' | 'cancel';
+type UpdateSubmission = Readonly<{
+  action: Intent;
+  previousJobId: string | undefined;
+  target: string | undefined;
+}>;
+type SubmissionReadback =
+  { kind: 'matchingJob' | 'otherJob' | 'originalJob'; jobId: string } | { kind: 'unchanged' };
+
 const releaseTagPattern = /^v(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 
 export function NativeUpdateControls({
@@ -30,6 +38,8 @@ export function NativeUpdateControls({
   const [statusStale, setStatusStale] = useState(false);
   const [accessLost, setAccessLost] = useState(false);
   const [submissionRevision, setSubmissionRevision] = useState(0);
+  const [submissionReadback, setSubmissionReadback] = useState<SubmissionReadback>();
+  const unresolvedSubmission = useRef<UpdateSubmission | null>(null);
   const statusReader = useRef<AbortController | null>(null);
   const running = status.job !== undefined && !status.job.done;
   const refresh = !accessLost && !submitting && (waitingForStatus || running);
@@ -55,6 +65,23 @@ export function NativeUpdateControls({
         if (value.kind !== 'available') {
           retry();
           return;
+        }
+        const submission = unresolvedSubmission.current;
+        if (submission) {
+          unresolvedSubmission.current = null;
+          const job = value.status.job;
+          if (job && job.id !== submission.previousJobId) {
+            const matches =
+              job.action === submission.action &&
+              (submission.target === undefined || job.target === submission.target);
+            setSubmissionReadback({ kind: matches ? 'matchingJob' : 'otherJob', jobId: job.id });
+            setIntent(undefined);
+          } else if (submission.action === 'cancel' && job && !value.status.canCancel) {
+            setSubmissionReadback({ kind: 'originalJob', jobId: job.id });
+            setIntent(undefined);
+          } else {
+            setSubmissionReadback({ kind: 'unchanged' });
+          }
         }
         setStatus(value.status);
         setStatusStale(false);
@@ -98,21 +125,25 @@ export function NativeUpdateControls({
 
   async function confirm() {
     if (!intent || !allowed[intent] || invalidTarget) return;
-    // Status read before a write cannot confirm whether the write took effect.
+    const submission: UpdateSubmission = {
+      action: intent,
+      previousJobId: status.job?.id,
+      target: intent === 'apply' && targetTag ? targetTag : undefined,
+    };
+    // Read back after the write rather than using a read already in progress.
     statusReader.current?.abort();
+    setSubmissionReadback(undefined);
     setSubmitting(true);
     try {
       if (intent === 'cancel') {
         await runtime.cancelNativeUpdate();
       } else {
-        const job = await runtime.startNativeUpdate(
-          intent,
-          intent === 'apply' && targetTag ? targetTag : undefined,
-        );
+        const job = await runtime.startNativeUpdate(intent, submission.target);
         setStatus((current) => ({ ...current, job }));
       }
       setIntent(undefined);
     } catch (error) {
+      unresolvedSubmission.current = submission;
       setStatusStale(true);
       throw error;
     } finally {
@@ -125,6 +156,10 @@ export function NativeUpdateControls({
   if (accessLost) return <p role="status">{t('systemUpdate.status.owner-required')}</p>;
 
   const job = status.job;
+  const observedTask =
+    submissionReadback && 'jobId' in submissionReadback && submissionReadback.jobId === job?.id
+      ? submissionReadback.kind
+      : undefined;
   const committedEnded = job?.phase === 'committed' && job.done;
   const failedDuring =
     job?.phase === 'failed' && job.done
@@ -145,6 +180,11 @@ export function NativeUpdateControls({
           {statusStale ? (
             <p role="status" className="text-ink-muted">
               {t('systemUpdate.native.statusStale')}
+            </p>
+          ) : null}
+          {observedTask ? (
+            <p role="status" className="text-ink-muted">
+              {t(`systemUpdate.native.submissionReadback.${observedTask}`)}
             </p>
           ) : null}
           {job ? (
@@ -234,7 +274,11 @@ export function NativeUpdateControls({
               cancelLabel={t('systemUpdate.native.dismiss')}
               confirmLabel={labels[intent]}
               confirmDisabled={!allowed[intent] || invalidTarget}
-              failureMessage={t('systemUpdate.native.submitFailed')}
+              failureMessage={t(
+                submissionReadback?.kind === 'unchanged'
+                  ? 'systemUpdate.native.submissionReadback.unchanged'
+                  : 'systemUpdate.native.submitFailed',
+              )}
               onOpenChange={(open) => {
                 if (!open) setIntent(undefined);
               }}
