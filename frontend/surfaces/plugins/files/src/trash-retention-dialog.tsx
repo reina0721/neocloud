@@ -4,7 +4,7 @@ import { useFrontendTranslation } from '@neocloud/i18n';
 import { Action } from '@neocloud/ui-adapter/action';
 import { TextField } from '@neocloud/ui-adapter/form-field';
 import { DialogSurface } from '@neocloud/ui-adapter/overlays';
-import { FilesError } from '../../../src/files/model';
+import { FilesError, type FilesErrorCode } from '../../../src/files/model';
 import { useFiles } from '../../../src/files/runtime';
 import {
   maxTrashRetentionDays,
@@ -13,31 +13,38 @@ import {
 } from '../../../src/files/trash-retention';
 
 export default function TrashRetentionDialog({ onClose }: { onClose: () => void }) {
-  const port = useFiles();
+  const { loadTrashRetention, saveTrashRetention } = useFiles();
   const { t } = useFrontendTranslation();
   const request = useRef<AbortController>(null);
   const [policy, setPolicy] = useState<TrashRetention>();
   const [days, setDays] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [failure, setFailure] = useState('');
-  const [retry, setRetry] = useState<'read' | 'conflict'>();
+  const [readFailure, setReadFailure] = useState<FilesErrorCode>();
+  const [conflict, setConflict] = useState(false);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     request.current = controller;
-    void port.loadTrashRetention(controller.signal).then(
-      (result) => {
+    void loadTrashRetention(controller.signal)
+      .then((result) => {
         if (controller.signal.aborted) return;
         setPolicy(result);
         setDays(String(result.days));
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setRetry('read');
-        setFailure(t('files.errors.' + (error instanceof FilesError ? error.code : 'unavailable')));
-      },
-    );
+        setFailure('');
+        setReadFailure(undefined);
+        setConflict(false);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted)
+          setReadFailure(error instanceof FilesError ? error.code : 'unavailable');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
-  }, [port, refresh, t]);
+  }, [loadTrashRetention, refresh]);
+  const waitingForPolicy = loading || conflict || Boolean(readFailure);
 
   return (
     <DialogSurface
@@ -47,14 +54,15 @@ export default function TrashRetentionDialog({ onClose }: { onClose: () => void 
       description={t('files.trashRetention.description')}
       cancelLabel={t('files.close')}
       confirmLabel={t('files.save')}
-      confirmDisabled={!policy || !!retry}
+      confirmDisabled={!policy || waitingForPolicy}
       failureMessage={failure}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       onConfirm={async () => {
         const signal = request.current?.signal;
-        if (!policy || !signal) throw new FilesError('canceled');
+        if (!policy || waitingForPolicy || !signal || signal.aborted)
+          throw new FilesError('canceled');
         const parsed = trashRetentionSchema.safeParse({
           days: /^\d+$/.test(days) ? Number(days) : Number.NaN,
           revision: policy.revision,
@@ -65,11 +73,11 @@ export default function TrashRetentionDialog({ onClose }: { onClose: () => void 
         }
         setFailure('');
         try {
-          await port.saveTrashRetention(parsed.data, signal);
+          await saveTrashRetention(parsed.data, signal);
         } catch (error) {
           if (!signal.aborted) {
             const conflict = error instanceof FilesError && error.code === 'conflict';
-            if (conflict) setRetry('conflict');
+            if (conflict) setConflict(true);
             setFailure(
               t(
                 conflict
@@ -83,28 +91,32 @@ export default function TrashRetentionDialog({ onClose }: { onClose: () => void 
       }}
     >
       <div className="min-w-0 space-y-4">
-        {!policy && !retry ? <p role="status">{t('files.trashRetention.loading')}</p> : null}
+        {loading ? <p role="status">{t('files.trashRetention.loading')}</p> : null}
         {policy ? (
           <TextField
             label={t('files.trashRetention.days')}
             hint={t('files.trashRetention.hint', { max: maxTrashRetentionDays })}
             inputMode="numeric"
             value={days}
-            disabled={!!retry}
+            disabled={waitingForPolicy}
             onChange={(event) => setDays(event.target.value)}
           />
         ) : null}
-        {retry ? (
+        {readFailure ? (
+          <p role="alert" className="text-sm text-danger">
+            {t('files.errors.' + readFailure)}
+          </p>
+        ) : null}
+        {!loading && (conflict || readFailure) ? (
           <Action
             variant="secondary"
             onPress={() => {
-              setRetry(undefined);
-              setPolicy(undefined);
-              setFailure('');
+              setReadFailure(undefined);
+              setLoading(true);
               setRefresh((value) => value + 1);
             }}
           >
-            {t(retry === 'conflict' ? 'files.retention.latest' : 'files.retention.retry')}
+            {t(conflict ? 'files.retention.latest' : 'files.retention.retry')}
           </Action>
         ) : null}
       </div>
