@@ -1,19 +1,12 @@
 /** Browser layout adapter: selection visibility and responsive orientation only. */
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import useMediaQuery from '@mui/material/useMediaQuery';
+import { useEffect, useRef, useState } from 'react';
 
 // 和 Tailwind md 布局互补，断点跟随浏览器设置的初始字号。
 const narrowLayoutQuery = '(width < 48rem)';
 
-function subscribeNarrow(notify: () => void) {
-  const query = window.matchMedia(narrowLayoutQuery);
-  query.addEventListener('change', notify);
-  return () => query.removeEventListener('change', notify);
-}
-
-const narrowSnapshot = () => window.matchMedia(narrowLayoutQuery).matches;
-
 export function useNarrowLayout(): boolean {
-  return useSyncExternalStore(subscribeNarrow, narrowSnapshot, () => false);
+  return useMediaQuery(narrowLayoutQuery, { defaultMatches: false });
 }
 
 /** Only move the collection viewport. Never scroll a page or steal keyboard focus. */
