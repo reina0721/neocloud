@@ -51,3 +51,26 @@ export function directoryChildren(snapshot: DirectoryTreeSnapshot, parent: strin
     ]),
   ];
 }
+
+export function visibleDirectoryLocation(
+  snapshot: DirectoryTreeSnapshot,
+  current: string | undefined,
+): string | undefined {
+  if (!snapshot.rootOpen || !current) return undefined;
+
+  const path = new Set<string>();
+  for (let id = current; id; ) {
+    const folder = snapshot.folders.get(id);
+    if (!folder || path.has(id)) return undefined;
+    path.add(id);
+    id = folder.parentId;
+  }
+
+  let visible: string | undefined;
+  for (const id of Array.from(path).reverse()) {
+    if (!directoryChildren(snapshot, visible ?? directoryTreeRoot).includes(id)) break;
+    visible = id;
+    if (!snapshot.expanded.has(id)) break;
+  }
+  return visible;
+}

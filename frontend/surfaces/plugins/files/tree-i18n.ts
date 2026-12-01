@@ -17,6 +17,7 @@ export const zhTree = {
   following: '正在定位当前目录',
   retryPath: '重新定位当前目录',
   path: '已访问目录',
+  currentInside: '当前目录在此分支',
   changed: '目录内容已变化，请刷新目录树后重试。',
   budget: '目录树的读取预算已满，请刷新重置，或继续使用文件列表和目录路径。',
 };
@@ -39,6 +40,7 @@ export const enTree: typeof zhTree = {
   following: 'Locating the current folder',
   retryPath: 'Locate the current folder again',
   path: 'Visited folder',
+  currentInside: 'Contains the current folder',
   changed: 'The folder contents changed. Refresh the folder tree and try again.',
   budget:
     'The folder tree read limit has been reached. Refresh to reset it, or use the file list and folder path.',

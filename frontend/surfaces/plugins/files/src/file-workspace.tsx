@@ -62,6 +62,7 @@ import {
   useTransferSnapshot,
 } from '../../../src/files/runtime';
 import { transferMatches } from '../../../src/files/transfers';
+import { visibleDirectoryLocation } from '../../../src/files/directory-tree';
 import {
   defaultFileSidebarPreferences,
   type FileSidebarPreferences,
@@ -196,6 +197,7 @@ export function FileWorkspace({
     directoryParent,
     sidebarSettings.autoExpandTree,
   );
+  const visibleTreeLocation = visibleDirectoryLocation(directoryTree.snapshot, directoryParent);
   const errorText = useCallback(
     (error: unknown) =>
       t('files.errors.' + (error instanceof FilesError ? error.code : 'unavailable')),
@@ -369,13 +371,11 @@ export function FileWorkspace({
                 (query.category ?? '') === item.key &&
                 (item.key !== '' || !query.parent);
               const currentLocation =
-                !mobile &&
                 !item.key &&
                 isFiles &&
                 !isTrash &&
-                Boolean(
-                  query.category || (query.parent && (rail || !directoryTree.snapshot.rootOpen)),
-                );
+                ((!mobile && Boolean(query.category)) ||
+                  (Boolean(directoryParent) && (rail || !visibleTreeLocation)));
               const link = (
                 <NavigationItem
                   key={item.key}
@@ -424,6 +424,7 @@ export function FileWorkspace({
                         snapshot={directoryTree.snapshot}
                         controller={directoryTree.controller}
                         currentParent={directoryParent}
+                        visibleLocation={visibleTreeLocation}
                         automatic={sidebarSettings.autoExpandTree}
                         onAutomaticChange={(autoExpandTree) =>
                           saveSidebar({ ...sidebarSettings, autoExpandTree })

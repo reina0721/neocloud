@@ -23,6 +23,7 @@ export function DirectoryTree({
   snapshot,
   controller,
   currentParent,
+  visibleLocation,
   automatic,
   onAutomaticChange,
   onNavigate,
@@ -30,6 +31,7 @@ export function DirectoryTree({
   snapshot: DirectoryTreeSnapshot;
   controller: ReturnType<typeof createDirectoryTreeController>;
   currentParent: string | undefined;
+  visibleLocation: string | undefined;
   automatic: boolean;
   onAutomaticChange: (value: boolean) => void;
   onNavigate: () => void;
@@ -65,13 +67,19 @@ export function DirectoryTree({
         child.phase !== 'ready' ||
         directoryChildren(snapshot, id).length > 0 ||
         child.items.length < child.total;
+      const description =
+        id === visibleLocation && id !== currentParent
+          ? t('files.tree.currentInside')
+          : branch.items.includes(id)
+            ? undefined
+            : t('files.tree.path');
       return [
         {
           id,
           label: folder.name,
           leadingIcon: <FileGlyph kind="folder" mediaType="" size="small" />,
           hasChildItems: hasChildren,
-          ...(!branch.items.includes(id) ? { description: t('files.tree.path') } : {}),
+          ...(description ? { description } : {}),
           children: snapshot.expanded.has(id) ? nodesFor(id, new Set([...ancestors, id])) : [],
         },
       ];
