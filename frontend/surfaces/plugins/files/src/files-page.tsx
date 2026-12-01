@@ -218,7 +218,7 @@ export function FilesPage({
   const [navigating, setNavigating] = useState(false);
   const [failure, setFailure] = useState<{
     message: string;
-    recovery?: 'clear-filters' | 'list-view';
+    recovery?: 'clear-filters' | 'list-view' | 'return-to-files';
   }>();
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useWorkspaceRevision();
@@ -439,7 +439,19 @@ export function FilesPage({
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
           setListingSnapshot(undefined);
-          if (error instanceof FilesError && error.code === 'large' && (hasFilters || gallery)) {
+          if (
+            error instanceof FilesError &&
+            error.code === 'missing' &&
+            listQuery.parent &&
+            !listQuery.trash &&
+            !listQuery.category
+          ) {
+            setFailure({ message: errorText(error), recovery: 'return-to-files' });
+          } else if (
+            error instanceof FilesError &&
+            error.code === 'large' &&
+            (hasFilters || gallery)
+          ) {
             setFailure({
               message: t(
                 hasFilters
@@ -2045,18 +2057,22 @@ export function FilesPage({
                 title={t('files.error')}
                 description={failure.message}
                 actionLabel={t(
-                  failure.recovery === 'clear-filters'
-                    ? 'files.clearFileFilters'
-                    : failure.recovery === 'list-view'
-                      ? 'files.discovery.useList'
-                      : 'files.retry',
+                  failure.recovery === 'return-to-files'
+                    ? 'files.discovery.returnToFiles'
+                    : failure.recovery === 'clear-filters'
+                      ? 'files.clearFileFilters'
+                      : failure.recovery === 'list-view'
+                        ? 'files.discovery.useList'
+                        : 'files.retry',
                 )}
                 onAction={
-                  failure.recovery === 'clear-filters'
-                    ? clearFilters
-                    : failure.recovery === 'list-view'
-                      ? () => applyPreferences({ ...preferences, view: 'list' })
-                      : reload
+                  failure.recovery === 'return-to-files'
+                    ? () => navigate({})
+                    : failure.recovery === 'clear-filters'
+                      ? clearFilters
+                      : failure.recovery === 'list-view'
+                        ? () => applyPreferences({ ...preferences, view: 'list' })
+                        : reload
                 }
               />
             ) : !listing?.items.length ? (

@@ -63,7 +63,7 @@ import {
   useTransferSnapshot,
 } from '../../../src/files/runtime';
 import { decodeFileFilters } from '../../../src/files/search';
-import { transferMatches } from '../../../src/files/transfers';
+import { transferMatches, transferNeedsAttention } from '../../../src/files/transfers';
 import { visibleDirectoryLocation } from '../../../src/files/directory-tree';
 import {
   defaultFileSidebarPreferences,
@@ -314,6 +314,8 @@ export function FileWorkspace({
     })),
   ];
   const activeCount = snapshot.items.filter((item) => transferMatches(item, 'active')).length;
+  const attentionCount = snapshot.items.filter(transferNeedsAttention).length;
+  const showQueueAttention = !isTransfers && attentionCount > 0;
   const searchQuery = (value: string): FileBrowseQuery => ({
     ...(isFiles ? query : {}),
     search: value,
@@ -749,6 +751,24 @@ export function FileWorkspace({
               {notice || t('files.workspace.readFailed')}
             </p>
           ) : null}
+          <div
+            className={
+              showQueueAttention
+                ? 'flex shrink-0 flex-wrap items-center justify-between gap-x-2 bg-warning-soft px-4 py-1 text-sm text-warning'
+                : 'sr-only'
+            }
+          >
+            <p role="status">
+              {showQueueAttention
+                ? t('files.workspace.queueAttention', { count: attentionCount })
+                : null}
+            </p>
+            {showQueueAttention ? (
+              <Action size="sm" variant="quiet" onPress={() => setTray(pathname)}>
+                {t('files.workspace.showQueue')}
+              </Action>
+            ) : null}
+          </div>
           <main
             id="main-content"
             tabIndex={-1}

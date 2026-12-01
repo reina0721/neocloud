@@ -112,11 +112,15 @@ export type TransfersPort = Readonly<{
   resumeAll(): Promise<void>;
 }>;
 
+export function transferNeedsAttention(item: TransferItem): boolean {
+  return item.phase === 'needs-source' || item.phase === 'attention' || item.phase === 'failed';
+}
+
 export function transferMatches(item: TransferItem, filter: TransferFilter): boolean {
   if (!filter) return true;
   if (filter === 'completed') return item.phase === 'completed';
   if (filter === 'attention')
-    return ['attention', 'needs-source', 'failed', 'expired', 'canceled'].includes(item.phase);
+    return transferNeedsAttention(item) || item.phase === 'expired' || item.phase === 'canceled';
   return [
     'waiting',
     'hashing',

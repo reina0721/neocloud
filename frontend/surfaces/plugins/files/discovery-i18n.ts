@@ -54,6 +54,7 @@ export const zhDiscovery = {
   page: '第 {{current}} / {{pages}} 页，共 {{total}} 项',
   outOfRange: '当前页已无项目，可返回上一页或第一页。',
   firstPage: '第一页',
+  returnToFiles: '返回我的文件',
   galleryBudget: '画廊每屏最多 {{count}} 项。',
   keyboardHint: 'Ctrl/⌘ 点击切换选择，Shift 选择连续范围；方向键或 Home/End 移动文件名焦点。',
   caseSensitive: '区分大小写',
@@ -119,6 +120,7 @@ export const enDiscovery = {
   page: 'Page {{current}} / {{pages}}, {{total}} items',
   outOfRange: 'This page is empty. Go to the previous or first page.',
   firstPage: 'First page',
+  returnToFiles: 'Back to My files',
   galleryBudget: 'Gallery shows at most {{count}} items per screen.',
   keyboardHint:
     'Ctrl/⌘ click toggles selection, Shift selects a range; arrows and Home/End move filename focus.',

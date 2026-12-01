@@ -11,6 +11,7 @@ import { FilesError, type FileListing } from '../../../src/files/model';
 import { formatFileBytes } from '../../../src/files/format';
 import {
   transferMatches,
+  transferNeedsAttention,
   type TransferFilter,
   type TransferItem,
 } from '../../../src/files/transfers';
@@ -134,9 +135,17 @@ export function TransferPanel({ compact = false }: Readonly<{ compact?: boolean 
       `files.errors.${['unavailable', 'unauthenticated', 'forbidden', 'missing', 'conflict', 'quota', 'large', 'busy', 'unsupported', 'invalid', 'locked', 'canceled', 'expired'].includes(code) ? code : 'unavailable'}`,
     );
   }
-  const visible = compact
-    ? snapshot.items.slice(-compactItemCount)
-    : snapshot.items.filter((item) => transferMatches(item, snapshot.filter));
+  let visible: readonly TransferItem[];
+  if (compact) {
+    const attention = snapshot.items.filter(transferNeedsAttention).slice(-compactItemCount);
+    const remaining = compactItemCount - attention.length;
+    const recent = remaining
+      ? snapshot.items.filter((item) => !transferNeedsAttention(item)).slice(-remaining)
+      : [];
+    visible = [...attention, ...recent];
+  } else {
+    visible = snapshot.items.filter((item) => transferMatches(item, snapshot.filter));
+  }
   return (
     <section
       aria-label={t('files.uploads')}
