@@ -76,6 +76,7 @@ export function PinnedLinks({
       {t('files.navigation.manage')}
     </Action>
   );
+  const rowClassName = 'flex min-h-control-sm min-w-0 items-center gap-1 rounded-control px-2 py-1';
   const links = (
     <>
       {failure ? (
@@ -101,7 +102,7 @@ export function PinnedLinks({
             <li key={pin.id}>
               {pin.available ? (
                 <a
-                  className={`flex min-w-0 items-center gap-1 rounded-control px-2 py-1.5 ${current ? 'bg-brand-soft font-semibold text-brand' : 'hover:bg-surface-muted'}`}
+                  className={`${rowClassName} ${current ? 'bg-brand-soft font-semibold text-brand' : 'hover:bg-surface-muted'}`}
                   href={nav.pinHref(pin)}
                   target={pin.targetKind === 'shortcut' ? '_blank' : undefined}
                   rel={pin.targetKind === 'shortcut' ? 'noopener noreferrer' : undefined}
@@ -128,8 +129,8 @@ export function PinnedLinks({
                   {pin.locked ? <span className="shrink-0">🔒</span> : null}
                 </a>
               ) : (
-                <span className="block truncate px-2 py-2 text-ink-muted" title={rowLabel}>
-                  {rowLabel}
+                <span className={`${rowClassName} text-ink-muted`} title={rowLabel}>
+                  <span className="min-w-0 truncate">{rowLabel}</span>
                 </span>
               )}
             </li>
