@@ -297,7 +297,7 @@ export function PublicSharePage() {
   return (
     <main
       id="main-content"
-      className="surface-public-share min-h-screen bg-canvas p-4 text-ink sm:p-6"
+      className="surface-public-share min-h-screen wrap-anywhere bg-canvas p-4 text-ink sm:p-6"
     >
       <Page>
         <ProductMasthead name={siteName} description={t('publicFiles.title')} />
@@ -547,9 +547,13 @@ export function PublicSharePage() {
                       {entry.name}
                     </span>
                   ) : (
-                    <Action key={entry.id} variant="quiet" onPress={() => openFolder(entry.id)}>
-                      {entry.name}
-                    </Action>
+                    <div key={entry.id} className="min-w-0 max-w-full">
+                      <Action variant="quiet" fullWidth onPress={() => openFolder(entry.id)}>
+                        <span className="min-w-0 max-w-40 truncate" title={entry.name}>
+                          {entry.name}
+                        </span>
+                      </Action>
+                    </div>
                   ),
                 )}
               </nav>
