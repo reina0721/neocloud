@@ -1,19 +1,18 @@
 'use client';
 
-import { useCallback } from 'react';
 import { FrontendMessages, useFrontendTranslation } from '@neocloud/i18n';
 import { Page, PageHeader, Section } from '@neocloud/surface-foundation/layout';
 import { Action } from '@neocloud/ui-adapter/action';
 import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRequiredAdministration } from '../../../src/administration/context';
-import { canOpenMaintenance } from '../../../src/administration/runtime-model';
 import { useProductAccess } from '../../../src/identity/use-access';
 import { NavigationIcon } from '../../../src/navigation-icon-presentation';
 import { GitHubReleaseSection } from './github-release-section';
 import { NativeUpdateControls } from './native-update-controls';
 import { systemUpdateMessages } from './system-update-messages';
 import { useCatalogRequest } from './use-catalog-request';
+import { updateEntry, useUpdateAccess } from './use-update-access';
 
 function UpdateSetupGuide() {
   const { t } = useFrontendTranslation();
@@ -61,20 +60,9 @@ function UpdateSetupGuide() {
 function UpdateDetails() {
   const { t } = useFrontendTranslation();
   const { runtime } = useRequiredAdministration();
-  const readAccess = useCallback(
-    async (signal: AbortSignal) => {
-      const native = await runtime.nativeUpdate(signal);
-      if (native.kind === 'available') return native;
-      return {
-        kind:
-          native.kind === 'owner-required' ? native.kind : await runtime.maintenanceAccess(signal),
-      };
-    },
-    [runtime],
-  );
-  const status = useCatalogRequest(readAccess);
+  const status = useUpdateAccess(runtime);
   const access = status.result && 'value' in status.result ? status.result.value : null;
-  const requestUpgrade = access?.kind === 'public-upgrade-request';
+  const entry = access ? updateEntry(access.kind) : undefined;
   const build = useCatalogRequest(runtime.build);
   if (access?.kind === 'available') {
     return <NativeUpdateControls initial={access.status} runtime={runtime} />;
@@ -108,11 +96,15 @@ function UpdateDetails() {
                 </Action>
               ) : null}
             </>
-          ) : requestUpgrade || canOpenMaintenance(access.kind) ? (
+          ) : entry ? (
             <>
               <p>{t(`systemUpdate.status.${access.kind}`)}</p>
               <a className="inline-block font-medium text-brand underline" href="/maintenance">
-                {t(requestUpgrade ? 'systemUpdate.requestUpgrade' : 'systemUpdate.open')}
+                {t(
+                  entry === 'public-upgrade-request'
+                    ? 'systemUpdate.requestUpgrade'
+                    : 'systemUpdate.open',
+                )}
               </a>
             </>
           ) : (

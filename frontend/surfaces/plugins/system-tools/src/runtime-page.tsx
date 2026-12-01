@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import Link from 'next/link';
 import { FrontendMessages, formatNumber, useFrontendTranslation } from '@neocloud/i18n';
 import { formatInstant } from '@neocloud/i18n/format';
 import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
@@ -13,7 +14,6 @@ import { StateSurface } from '@neocloud/ui-adapter/state-surface';
 import { StatusPill } from '@neocloud/ui-adapter/status-pill';
 import { useRequiredAdministration } from '../../../src/administration/context';
 import {
-  canOpenMaintenance,
   RuntimeReadError,
   type RuntimeDiagnostics,
 } from '../../../src/administration/runtime-model';
@@ -23,6 +23,7 @@ import { NavigationIcon } from '../../../src/navigation-icon-presentation';
 import type { Preferences } from '../../../src/preferences-model';
 import { runtimeMessages } from './runtime-messages';
 import { useCatalogRequest } from './use-catalog-request';
+import { updateEntry, useUpdateAccess } from './use-update-access';
 
 function useRuntimeText() {
   const { t, locale } = useFrontendTranslation();
@@ -468,18 +469,28 @@ function RuntimeContent() {
   const access = useProductAccess();
   const [revision, setRevision] = useState(0);
   const [security, setSecurity] = useState(false);
-  const maintenance = useCatalogRequest(port.runtime.maintenanceAccess);
-  const showMaintenance =
-    maintenance.result &&
-    'value' in maintenance.result &&
-    canOpenMaintenance(maintenance.result.value);
+  const maintenance = useUpdateAccess(
+    port.runtime,
+    access.data?.nativePermissions?.includes('management:read') ?? false,
+  );
+  const maintenanceResult = maintenance.result;
+  const entry =
+    maintenanceResult && 'value' in maintenanceResult
+      ? updateEntry(maintenanceResult.value.kind)
+      : undefined;
   return (
     <Page>
       <PageHeader
         title={label('title')}
         description={label('description')}
         actions={
-          <Action variant="quiet" onPress={() => setRevision((value) => value + 1)}>
+          <Action
+            variant="quiet"
+            onPress={() => {
+              setRevision((value) => value + 1);
+              maintenance.refresh();
+            }}
+          >
             {t('files.refresh')}
           </Action>
         }
@@ -497,11 +508,30 @@ function RuntimeContent() {
         </Section>
         <Metrics />
         <Deployment />
-        {showMaintenance ? (
-          <Section title={label('maintenance')} description={label('maintenanceHint')} contentInset>
-            <a className="text-sm font-medium text-brand underline" href="/maintenance">
-              {label('openMaintenance')}
-            </a>
+        {entry ? (
+          <Section
+            title={label('maintenance')}
+            description={label('maintenanceActions.' + entry + '.hint')}
+            contentInset
+          >
+            {entry === 'native-update' ? (
+              <Link
+                className="text-sm font-medium text-brand underline"
+                href="/system-tools/update"
+              >
+                {label('maintenanceActions.' + entry + '.label')}
+              </Link>
+            ) : (
+              <a className="text-sm font-medium text-brand underline" href="/maintenance">
+                {label('maintenanceActions.' + entry + '.label')}
+              </a>
+            )}
+          </Section>
+        ) : maintenanceResult && 'error' in maintenanceResult ? (
+          <Section title={label('maintenance')} contentInset>
+            <p role="status" className="text-sm text-ink-muted">
+              {label('maintenanceUnavailable')}
+            </p>
           </Section>
         ) : null}
         {access.data?.nativePermissions?.includes('auth:audit:read') ? (

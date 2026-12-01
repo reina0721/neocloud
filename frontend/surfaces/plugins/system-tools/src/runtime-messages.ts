@@ -4,8 +4,18 @@ export const runtimeMessages = {
       systemRuntime: {
         title: '服务运行状态',
         maintenance: '系统维护',
-        maintenanceHint: '打开维护页查看当前连接允许的操作。',
-        openMaintenance: '打开维护页',
+        maintenanceUnavailable: '暂时无法读取网页维护状态。',
+        maintenanceActions: {
+          'native-update': {
+            hint: '在系统更新页查看版本和更新进度。',
+            label: '打开系统更新',
+          },
+          'public-upgrade-request': {
+            hint: '可提交升级申请，由系统所有者通过受信连接批准。',
+            label: '申请升级',
+          },
+          gateway: { hint: '打开维护页查看当前连接允许的操作。', label: '打开维护页' },
+        },
         description: '查看服务可用性，沿依赖和运行单元查找故障线索。',
         snapshot: '每项检查独立读取，显示本次读取的结果；刷新以检查最新状态。',
         readiness: '接收请求',
@@ -126,8 +136,21 @@ export const runtimeMessages = {
       systemRuntime: {
         title: 'Service status',
         maintenance: 'System maintenance',
-        maintenanceHint: 'Open the maintenance page to see which actions this connection allows.',
-        openMaintenance: 'Open maintenance',
+        maintenanceUnavailable: 'Web maintenance status is temporarily unavailable.',
+        maintenanceActions: {
+          'native-update': {
+            hint: 'View versions and update progress on the System Update page.',
+            label: 'Open System Update',
+          },
+          'public-upgrade-request': {
+            hint: 'Request an upgrade for the system owner to approve over a trusted connection.',
+            label: 'Request an upgrade',
+          },
+          gateway: {
+            hint: 'Open the maintenance page to see which actions this connection allows.',
+            label: 'Open maintenance',
+          },
+        },
         description:
           'Check availability and follow dependencies and runtime units to investigate failures.',
         snapshot: 'Each check is read independently. Refresh to check the latest state.',
