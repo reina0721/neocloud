@@ -271,7 +271,6 @@ export function FileInventoryPage() {
             <SearchBox
               label={labels.filterName}
               placeholder={labels.filterName}
-              submitLabel={labels.filterName}
               value={draft.name}
               maxLength={255}
               onValueChange={(name) => setDraft({ ...draft, name })}

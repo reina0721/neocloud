@@ -15,7 +15,6 @@ import { useFrontendTranslation } from '@neocloud/i18n';
 import { type PersistResult } from '@neocloud/plugin-framework/preferences';
 import { route, RouteLink } from '@neocloud/plugin-framework/plugin';
 import { PageHeader } from '@neocloud/surface-foundation/layout';
-import { Action } from '@neocloud/ui-adapter/action';
 import { SearchBox } from '@neocloud/ui-adapter/search-box';
 
 import type { Ctx } from './category-sections';
@@ -66,11 +65,6 @@ export function SettingsSearch() {
         value={searchQuery}
         onValueChange={setSearchQuery}
       />
-      {searching ? (
-        <Action variant="quiet" size="sm" onPress={() => setSearchQuery('')}>
-          {t('settings.searchClear')}
-        </Action>
-      ) : null}
       {searching ? (
         <div className="grid gap-1">
           {searchResults.entries.length === 0 ? (

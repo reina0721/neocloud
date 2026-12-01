@@ -19,7 +19,6 @@ export const pluginI18nResources = {
         searchEmpty: '没有匹配的设置项',
         searchResults: '匹配的设置',
         searchResultHint: '选择以定位具体设置项',
-        searchClear: '清除搜索',
         searchNoResultsDescription: '换个关键词试试。',
         notSaved: '未保存到此浏览器',
         notSavedDescription:
@@ -370,7 +369,6 @@ export const pluginI18nResources = {
         searchEmpty: 'No matching settings',
         searchResults: 'Matching settings',
         searchResultHint: 'Select to jump to the category',
-        searchClear: 'Clear search',
         searchNoResultsDescription: 'Try a different keyword.',
         notSaved: 'Not saved to this browser',
         notSavedDescription:
