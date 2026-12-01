@@ -10,10 +10,10 @@ export function useFileSearchValidation(scope: string, value: string, limit: num
   const invalid = invalidScope === scope && fileSearchWordTooLong(value, limit);
   if (invalidScope !== undefined && !invalid) setInvalidScope(undefined);
 
-  const validate = () => {
+  const validate = ({ focus = true }: Readonly<{ focus?: boolean }> = {}) => {
     if (!fileSearchWordTooLong(value, limit)) return true;
     setInvalidScope(scope);
-    inputRef.current?.focus({ preventScroll: true });
+    if (focus) inputRef.current?.focus({ preventScroll: true });
     return false;
   };
 

@@ -59,18 +59,19 @@ export function FilesRuntime({
   const account = useAuth().session?.user.id;
   const router = useRouter();
   const [routing] = useState(() => {
-    let push = router.push.bind(router);
+    let currentRouter = router;
     return {
-      bind(next: typeof push) {
-        push = next;
+      bind(next: typeof router) {
+        currentRouter = next;
       },
-      navigate(href: string) {
-        push(href);
+      navigate(href: string, mode?: 'push' | 'replace') {
+        if (mode === 'replace') currentRouter.replace(href, { scroll: false });
+        else currentRouter.push(href, mode === 'push' ? { scroll: false } : undefined);
       },
     };
   });
   useLayoutEffect(() => {
-    routing.bind(router.push.bind(router));
+    routing.bind(router);
   }, [router, routing]);
   const { profile } = useSiteProfile();
   const addresses = profile?.siteAddresses;
@@ -81,7 +82,15 @@ export function FilesRuntime({
     return createFilesRuntime(
       config.apiBaseUrl,
       () => controller?.getState().session?.user.id ?? null,
-      (destination, query) => routing.navigate(fileDestinationHref(destination, query)),
+      (destination, query, history) => {
+        if (history) {
+          if (controller?.getState().session?.user.id !== account) return;
+          const params = new URLSearchParams(location.search).toString();
+          const currentHref = location.pathname + (params ? `?${params}` : '');
+          if (history.fromHref !== currentHref) return;
+        }
+        routing.navigate(fileDestinationHref(destination, query), history?.mode);
+      },
       (parent) =>
         routing.navigate(
           fileDestinationHrefs.files +

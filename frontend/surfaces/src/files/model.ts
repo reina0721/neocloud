@@ -226,8 +226,13 @@ export type FilesPort = Readonly<{
   clipboard: FileClipboardPort;
   versions: VersionsPort;
   annotations: AnnotationsPort;
-  navigate(destination: FilesDestination, query?: FileBrowseQuery): void;
+  navigate(
+    destination: FilesDestination,
+    query?: FileBrowseQuery,
+    history?: Readonly<{ fromHref: string; mode?: 'push' | 'replace' }>,
+  ): void;
   destinationHref(destination: FilesDestination, query?: FileBrowseQuery): string;
+  subscribeHistoryTraversal(listener: () => void): () => void;
   openFolder(parentId: string): void;
   listBackgroundTasks(
     query: BackgroundTaskQuery,

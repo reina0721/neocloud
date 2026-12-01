@@ -19,10 +19,11 @@ function WorkspaceRoute({ children }: { children: ReactNode }) {
       ? { fileId: file, application: app }
       : undefined;
   const query = params.toString();
+  const href = pathname + (query ? '?' + query : '');
   return (
     <ReaderWorkspace
       pathname={pathname}
-      href={pathname + (query ? '?' + query : '')}
+      href={href}
       target={target}
       goBack={() => router.back()}
       navigate={(href, replace) => {
@@ -32,6 +33,7 @@ function WorkspaceRoute({ children }: { children: ReactNode }) {
     >
       <FileWorkspace
         pathname={pathname}
+        href={href}
         query={{
           parent: params.get('parent') ?? '',
           category: params.get('category') ?? '',

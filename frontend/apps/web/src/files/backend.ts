@@ -80,7 +80,7 @@ export function createFilesRuntime(
   let limits: FileListing | undefined;
   let mediaTail = Promise.resolve();
   const directories = new Map<string, Promise<string>>();
-  const shortcutCleanups = new Set<() => void>();
+  const interactionCleanups = new Set<() => void>();
   const dropListeners = new Set<(candidates: readonly UploadCandidate[]) => void>();
   const native = '/native/files';
   function assertCurrent() {
@@ -348,6 +348,15 @@ export function createFilesRuntime(
     navigate,
     openFolder,
     destinationHref: fileDestinationHref,
+    subscribeHistoryTraversal: (listener) => {
+      window.addEventListener('popstate', listener);
+      const cleanup = () => {
+        window.removeEventListener('popstate', listener);
+        interactionCleanups.delete(cleanup);
+      };
+      interactionCleanups.add(cleanup);
+      return cleanup;
+    },
     listBackgroundTasks: async (query, signal) => {
       const params = new URLSearchParams({
         kind: query.kind,
@@ -589,9 +598,9 @@ export function createFilesRuntime(
       document.addEventListener('keydown', handle);
       const cleanup = () => {
         document.removeEventListener('keydown', handle);
-        shortcutCleanups.delete(cleanup);
+        interactionCleanups.delete(cleanup);
       };
-      shortcutCleanups.add(cleanup);
+      interactionCleanups.add(cleanup);
       return cleanup;
     },
     subscribeDrop: (listener) => {
@@ -808,7 +817,7 @@ export function createFilesRuntime(
       const stopping = transfers.dispose();
       directories.clear();
       limits = undefined;
-      for (const cleanup of shortcutCleanups) cleanup();
+      for (const cleanup of interactionCleanups) cleanup();
       for (const cancel of openPickers) cancel();
       sources.clear();
       dropListeners.clear();

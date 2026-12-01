@@ -1115,7 +1115,7 @@ export function ActionPreferencesSection({ ctx }: Readonly<{ ctx: Ctx }>) {
         />
         <RadioGroupField
           presentation="inline"
-          hint=""
+          hint={t('settings.actionPreferences.searchTriggerHint')}
           label={t('settings.actionPreferences.searchTrigger')}
           options={[
             { label: t('settings.actionPreferences.searchAuto'), value: 'auto' },

@@ -1,7 +1,9 @@
 'use client';
 import { WorkspaceBrand, WorkspaceHeader } from '@neocloud/surface-foundation/layout';
 import { useFrontendTranslation } from '@neocloud/i18n';
+import { usePreferencesPort } from '@neocloud/plugin-framework/preferences';
 import { CurrentSiteLogo, useSiteProfile } from '@neocloud/surface/administration/runtime';
+import type { Preferences } from '@neocloud/surface/preferences-model';
 import { useFileActionFeedback } from './use-file-action-feedback';
 import { Action } from '@neocloud/ui-adapter/action';
 import { useNarrowLayout } from '@neocloud/ui-adapter/browser-layout';
@@ -21,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 import { formatFileBytes } from '../../../src/files/format';
@@ -64,7 +67,6 @@ import {
 } from '../../../src/files/runtime';
 import { decodeFileFilters } from '../../../src/files/search';
 import { fileSearchQueryLimits } from '../../../src/files/search-query-limits.generated';
-import { useFileSearchValidation } from '../../../src/files/use-file-search-validation';
 import { transferMatches, transferNeedsAttention } from '../../../src/files/transfers';
 import { visibleDirectoryLocation } from '../../../src/files/directory-tree';
 import {
@@ -78,7 +80,7 @@ import { FileLink } from './file-link';
 import { FileCategoryMenu } from './file-categories';
 import { fileCategoryKeys } from './file-category-keys';
 import { PinnedLinks } from './pinned-links';
-import { useSearchDraft } from './use-search-draft';
+import { useWorkspaceSearch } from './use-workspace-search';
 import { useReaderWorkspace } from './reader-workspace-context';
 import type { CreateAction } from './workspace-create';
 import type { TrashPurgeSelection } from '../../../src/files/trash-purge';
@@ -101,10 +103,12 @@ type SidebarPreferenceState = {
 
 export function FileWorkspace({
   pathname,
+  href,
   query,
   children,
 }: {
   pathname: string;
+  href: string;
   query: FileBrowseQuery;
   children: ReactNode;
 }) {
@@ -231,12 +235,24 @@ export function FileWorkspace({
       : sidebar.warning
         ? errorText(sidebar.warning.error)
         : '';
-  const scope = pathname + JSON.stringify(query);
-  const [search, setSearch, resetSearch] = useSearchDraft(
-    scope,
-    isFiles ? (query.search ?? '') : '',
+  const preferences = usePreferencesPort<Preferences>();
+  const searchTrigger = useSyncExternalStore(
+    (onChange) => preferences.subscribe(onChange),
+    () => preferences.getSnapshot().actionPreferences.searchTrigger,
+    () => preferences.getSnapshot().actionPreferences.searchTrigger,
   );
-  const searchValidation = useFileSearchValidation(scope, search, fileSearchQueryLimits.files);
+  const {
+    search,
+    validation: searchValidation,
+    change: changeSearch,
+    formEvents: searchFormEvents,
+  } = useWorkspaceSearch({
+    port,
+    href,
+    query,
+    isFiles,
+    automatic: isFiles && !reader.foreground && searchTrigger === 'auto',
+  });
   useEffect(() => {
     const controller = new AbortController();
     void port
@@ -331,12 +347,6 @@ export function FileWorkspace({
   const activeCount = snapshot.items.filter((item) => transferMatches(item, 'active')).length;
   const attentionCount = snapshot.items.filter(transferNeedsAttention).length;
   const showQueueAttention = !isTransfers && attentionCount > 0;
-  const searchQuery = (value: string): FileBrowseQuery => ({
-    ...(isFiles ? query : {}),
-    search: value,
-    page: '',
-    cursor: '',
-  });
   function toggleSidebar() {
     saveSidebar({ ...sidebarSettings, collapsed: !collapsed });
   }
@@ -666,20 +676,7 @@ export function FileWorkspace({
                     role="search"
                     aria-label={t('files.search')}
                     className="min-w-0 flex-1 md:max-w-md"
-                    onKeyDownCapture={(event) => {
-                      if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-                        event.preventDefault();
-                        searchValidation.reset();
-                        resetSearch();
-                        port.focusFiles();
-                      }
-                    }}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (!searchValidation.validate()) return;
-                      resetSearch();
-                      port.navigate('files', searchQuery(search));
-                    }}
+                    {...searchFormEvents}
                   >
                     <SearchBox
                       presentation="bar"
@@ -688,12 +685,7 @@ export function FileWorkspace({
                       submitLabel={t('files.search')}
                       value={search}
                       {...searchValidation.inputProps}
-                      onValueChange={(nextValue) => {
-                        if (!nextValue && isFiles && query.search) {
-                          resetSearch();
-                          port.navigate('files', searchQuery(''));
-                        } else setSearch(nextValue);
-                      }}
+                      onValueChange={changeSearch}
                     />
                   </form>
                   <div className={isFiles ? 'relative' : 'relative hidden md:block'}>

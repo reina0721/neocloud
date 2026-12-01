@@ -440,6 +440,7 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
     category: 'actionPreferences',
     fieldId: 'searchTrigger',
     nameKey: 'settings.actionPreferences.searchTrigger',
+    descriptionKey: 'settings.actionPreferences.searchTriggerHint',
     categoryLabelKey: 'settings.categories.actionPreferences',
     synonyms: [],
   },
